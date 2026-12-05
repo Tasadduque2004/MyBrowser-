@@ -42,8 +42,13 @@ import androidx.webkit.WebViewFeature
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import org.json.JSONArray
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.Executors
 import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
@@ -52,6 +57,8 @@ class MainActivity : AppCompatActivity() {
         private const val HOME_URL = "https://mybrowser.local/"
         private const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }
+
+    data class SuggestionItem(val text: String, val url: String, val isHistory: Boolean)
 
     private lateinit var rootLayout: LinearLayout
     private lateinit var fullscreenContainer: FrameLayout
@@ -68,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnFindClose: ImageButton
     private lateinit var progressBar: ProgressBar
     private lateinit var webContainer: FrameLayout
+    private lateinit var lvSuggestions: ListView
     private lateinit var llBottomOuter: LinearLayout
     private lateinit var llBottomDock: LinearLayout
     private lateinit var btnBack: ImageButton
@@ -84,16 +92,21 @@ class MainActivity : AppCompatActivity() {
     private val tabs = mutableListOf<WebView>()
     private val loadingTabs = mutableSetOf<WebView>()
     private var currentTabIndex = -1
-    private var isDarkMode = true
+    private var isDarkMode = false
     private var isDesktopMode = false
     private var textZoomPercent = 100
+
+    private val suggestExecutor = Executors.newSingleThreadExecutor()
+    private val suggestionItems = mutableListOf<SuggestionItem>()
+    private lateinit var suggestionAdapter: BaseAdapter
+    private var latestSuggestQuery = ""
+    private var suppressSuggestChange = false
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingChooserParams: WebChromeClient.FileChooserParams? = null
     private var cameraPhotoUri: Uri? = null
     private var cameraPhotoFile: File? = null
     private var pendingWebPermissionRequest: PermissionRequest? = null
-
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
@@ -120,15 +133,12 @@ class MainActivity : AppCompatActivity() {
         val uris = mutableListOf<Uri>()
         val clip = data?.clipData
         if (clip != null) {
-            for (i in 0 until clip.itemCount) {
-                clip.getItemAt(i)?.uri?.let { uris.add(it) }
-            }
+            for (i in 0 until clip.itemCount) clip.getItemAt(i)?.uri?.let { uris.add(it) }
         } else if (data?.data != null) {
             uris.add(data.data!!)
         } else if (camUri != null && camFile != null && camFile.exists() && camFile.length() > 0) {
             uris.add(camUri)
         }
-
         if (uris.isEmpty() || (data?.data != null || clip != null)) {
             if (camUri != null && !uris.contains(camUri)) camFile?.delete()
         }
@@ -161,15 +171,13 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun onBlobError() {
-            runOnUiThread {
-                Toast.makeText(this@MainActivity, "Download failed for this file", Toast.LENGTH_SHORT).show()
-            }
+            runOnUiThread { Toast.makeText(this@MainActivity, "Download failed", Toast.LENGTH_SHORT).show() }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val prefs = getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE)
-        isDarkMode = prefs.getBoolean("dark_mode", true)
+        isDarkMode = prefs.getBoolean("dark_mode_v2", false)
         textZoomPercent = prefs.getInt("text_zoom", 100)
         AppCompatDelegate.setDefaultNightMode(
             if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
@@ -197,6 +205,7 @@ class MainActivity : AppCompatActivity() {
         btnFindClose = findViewById(R.id.btnFindClose)
         progressBar = findViewById(R.id.progressBar)
         webContainer = findViewById(R.id.webContainer)
+        lvSuggestions = findViewById(R.id.lvSuggestions)
         llBottomOuter = findViewById(R.id.llBottomOuter)
         llBottomDock = findViewById(R.id.llBottomDock)
         btnBack = findViewById(R.id.btnBack)
@@ -209,6 +218,7 @@ class MainActivity : AppCompatActivity() {
         val btnNewTab: FrameLayout = findViewById(R.id.btnNewTab)
         val btnTabs: FrameLayout = findViewById(R.id.btnTabs)
 
+        setupSuggestionsList()
         isDesktopMode = savedInstanceState?.getBoolean("saved_desktop", false) ?: false
         applyTheme()
 
@@ -227,6 +237,7 @@ class MainActivity : AppCompatActivity() {
 
         etUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
+                lvSuggestions.visibility = View.GONE
                 loadUrlOrSearch(etUrl.text.toString().trim())
                 hideKeyboard(etUrl)
                 true
@@ -235,24 +246,29 @@ class MainActivity : AppCompatActivity() {
 
         etUrl.setOnFocusChangeListener { _, hasFocus ->
             val currentUrl = getCurrentWebView()?.url ?: ""
+            suppressSuggestChange = true
             if (hasFocus) {
-                if (currentUrl.startsWith(HOME_URL) || currentUrl == "about:blank") {
-                    etUrl.setText("")
-                } else {
-                    etUrl.setText(currentUrl)
-                    etUrl.selectAll()
-                }
+                val display = getEditUrlText(currentUrl)
+                etUrl.setText(display)
+                if (display.isNotEmpty()) etUrl.selectAll()
                 btnClearUrl.visibility = if (etUrl.text.isNotEmpty()) View.VISIBLE else View.GONE
+                suppressSuggestChange = false
+                updateSuggestions("")
             } else {
                 btnClearUrl.visibility = View.GONE
                 etUrl.setText(getDisplayUrl(currentUrl))
+                suppressSuggestChange = false
+                lvSuggestions.visibility = View.GONE
             }
         }
 
         etUrl.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                btnClearUrl.visibility = if (etUrl.hasFocus() && !s.isNullOrEmpty()) View.VISIBLE else View.GONE
+                if (suppressSuggestChange) return
+                val q = s?.toString()?.trim() ?: ""
+                btnClearUrl.visibility = if (etUrl.hasFocus() && q.isNotEmpty()) View.VISIBLE else View.GONE
+                if (etUrl.hasFocus()) updateSuggestions(q)
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -260,6 +276,7 @@ class MainActivity : AppCompatActivity() {
         btnClearUrl.setOnClickListener {
             etUrl.setText("")
             etUrl.requestFocus()
+            updateSuggestions("")
         }
 
         etFindQuery.addTextChangedListener(object : TextWatcher {
@@ -315,6 +332,11 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (lvSuggestions.visibility == View.VISIBLE) {
+                    lvSuggestions.visibility = View.GONE
+                    hideKeyboard(etUrl)
+                    return
+                }
                 if (customView != null) {
                     hideCustomVideoView()
                     return
@@ -329,11 +351,136 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun setupSuggestionsList() {
+        suggestionAdapter = object : BaseAdapter() {
+            override fun getCount(): Int = suggestionItems.size
+            override fun getItem(position: Int): SuggestionItem = suggestionItems[position]
+            override fun getItemId(position: Int): Long = position.toLong()
+
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = convertView ?: LayoutInflater.from(this@MainActivity).inflate(R.layout.item_suggestion, parent, false)
+                val tvIcon: TextView = view.findViewById(R.id.tvSugIcon)
+                val tvTitle: TextView = view.findViewById(R.id.tvSugTitle)
+                val tvSub: TextView = view.findViewById(R.id.tvSugSub)
+                val btnFill: TextView = view.findViewById(R.id.btnSugFill)
+
+                val item = suggestionItems[position]
+                tvIcon.text = if (item.isHistory) "🕒" else "🔍"
+                tvTitle.text = item.text
+                tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
+
+                if (item.isHistory && item.url.isNotEmpty()) {
+                    tvSub.visibility = View.VISIBLE
+                    tvSub.text = item.url
+                    tvSub.setTextColor(Color.parseColor(if (isDarkMode) "#38BDF8" else "#2563EB"))
+                } else {
+                    tvSub.visibility = View.GONE
+                }
+
+                btnFill.setTextColor(Color.parseColor(cTextSecondary()))
+                btnFill.setOnClickListener {
+                    etUrl.setText(item.text)
+                    etUrl.setSelection(item.text.length)
+                }
+
+                view.setOnClickListener {
+                    lvSuggestions.visibility = View.GONE
+                    hideKeyboard(etUrl)
+                    if (item.isHistory && item.url.isNotEmpty()) {
+                        getCurrentWebView()?.loadUrl(item.url)
+                    } else {
+                        loadUrlOrSearch(item.text)
+                    }
+                }
+                return view
+            }
+        }
+        lvSuggestions.adapter = suggestionAdapter
+    }
+
+    private fun showSuggestionItems(items: List<SuggestionItem>) {
+        suggestionItems.clear()
+        suggestionItems.addAll(items)
+        suggestionAdapter.notifyDataSetChanged()
+        lvSuggestions.visibility = if (etUrl.hasFocus() && suggestionItems.isNotEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun updateSuggestions(query: String) {
+        latestSuggestQuery = query
+        val historyMatches = dbHelper.getAllHistory()
+            .filter { query.isEmpty() || it.title.contains(query, true) || it.url.contains(query, true) }
+            .distinctBy { it.url }
+            .take(if (query.isEmpty()) 6 else 3)
+            .map {
+                val qParam = extractGoogleQuery(it.url)
+                val label = qParam ?: it.title.ifBlank { it.url }
+                SuggestionItem(label, it.url, isHistory = true)
+            }
+
+        showSuggestionItems(historyMatches)
+        if (query.length < 2) return
+
+        suggestExecutor.execute {
+            val liveList = mutableListOf<SuggestionItem>()
+            try {
+                val encoded = URLEncoder.encode(query, "UTF-8")
+                val conn = URL("https://suggestqueries.google.com/complete/search?client=firefox&q=$encoded")
+                    .openConnection() as HttpURLConnection
+                conn.connectTimeout = 2500
+                conn.readTimeout = 2500
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val arr = JSONArray(body).optJSONArray(1)
+                if (arr != null) {
+                    for (i in 0 until minOf(arr.length(), 6)) {
+                        val text = arr.optString(i, "").trim()
+                        if (text.isNotEmpty()) liveList.add(SuggestionItem(text, "", isHistory = false))
+                    }
+                }
+            } catch (_: Exception) { }
+
+            runOnUiThread {
+                if (etUrl.hasFocus() && latestSuggestQuery == query) {
+                    val combined = (historyMatches + liveList)
+                        .distinctBy { it.text.lowercase() }
+                        .take(8)
+                    showSuggestionItems(combined)
+                }
+            }
+        }
+    }
+
+    private fun extractGoogleQuery(url: String?): String? {
+        if (url.isNullOrEmpty()) return null
+        return try {
+            val uri = Uri.parse(url)
+            val host = uri.host ?: ""
+            if (host.contains("google.") && uri.path?.startsWith("/search") == true) {
+                uri.getQueryParameter("q")?.takeIf { it.isNotBlank() }
+            } else null
+        } catch (_: Exception) { null }
+    }
+
+    private fun getDisplayUrl(url: String?): String {
+        if (url.isNullOrEmpty() || url.startsWith(HOME_URL) || url == "about:blank") return ""
+        extractGoogleQuery(url)?.let { return it }
+        return try {
+            val host = Uri.parse(url).host
+            if (!host.isNullOrBlank()) host.removePrefix("www.") else url
+        } catch (_: Exception) { url }
+    }
+
+    private fun getEditUrlText(url: String?): String {
+        if (url.isNullOrEmpty() || url.startsWith(HOME_URL) || url == "about:blank") return ""
+        extractGoogleQuery(url)?.let { return it }
+        return url
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val url = extractIncomingUrl(intent)
-        if (url != null) createNewTab(url)
+        extractIncomingUrl(intent)?.let { createNewTab(it) }
     }
 
     private fun extractIncomingUrl(intent: Intent?): String? {
@@ -416,9 +563,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val chooser = Intent.createChooser(contentIntent, "Camera ya Gallery/Files chunein")
-        if (extraIntents.isNotEmpty()) {
-            chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, extraIntents.toTypedArray())
-        }
+        if (extraIntents.isNotEmpty()) chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, extraIntents.toTypedArray())
 
         try {
             fileChooserLauncher.launch(chooser)
@@ -455,8 +600,7 @@ class MainActivity : AppCompatActivity() {
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, cleanName)
             }
-            val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            dm.enqueue(request)
+            (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
             Toast.makeText(this, "⬇️ Downloading $cleanName...", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Download error: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
@@ -465,9 +609,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveDataUrlToDownloads(dataUrl: String, fallbackMime: String, rawFileName: String) {
         if (!ensureLegacyStoragePermission()) {
-            runOnUiThread {
-                Toast.makeText(this, "Allow Storage permission and tap Download again", Toast.LENGTH_SHORT).show()
-            }
+            runOnUiThread { Toast.makeText(this, "Allow Storage permission and try again", Toast.LENGTH_SHORT).show() }
             return
         }
         try {
@@ -509,13 +651,9 @@ class MainActivity : AppCompatActivity() {
                 FileOutputStream(File(dir, finalName)).use { it.write(bytes) }
             }
 
-            runOnUiThread {
-                Toast.makeText(this, "✅ Saved to Downloads: $finalName", Toast.LENGTH_LONG).show()
-            }
+            runOnUiThread { Toast.makeText(this, "✅ Saved to Downloads: $finalName", Toast.LENGTH_LONG).show() }
         } catch (e: Exception) {
-            runOnUiThread {
-                Toast.makeText(this, "Save failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
-            }
+            runOnUiThread { Toast.makeText(this, "Save failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show() }
         }
     }
 
@@ -526,9 +664,7 @@ class MainActivity : AppCompatActivity() {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp)
             setColor(Color.parseColor(fillHex))
-            if (strokeHex != null) {
-                setStroke(dp(strokeDp).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
-            }
+            if (strokeHex != null) setStroke(dp(strokeDp).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
         }
     }
 
@@ -555,6 +691,7 @@ class MainActivity : AppCompatActivity() {
         llBottomOuter.setBackgroundColor(bgColor)
 
         llUrlPill.background = roundedBg(cSurface(), 24f, cCardStroke(), 1f)
+        lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
         llFindBar.background = roundedBg(cSurface(), 0f, cCardStroke(), 1f)
         etFindQuery.setTextColor(textColor)
         etFindQuery.setHintTextColor(secColor)
@@ -589,14 +726,9 @@ class MainActivity : AppCompatActivity() {
         val settings = wv.settings
         wv.setBackgroundColor(Color.parseColor(cBgMain()))
 
+        // Never force-invert websites that do not support Dark Mode
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-            WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, isDarkMode)
-        } else if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
-            @Suppress("DEPRECATION")
-            WebSettingsCompat.setForceDark(
-                settings,
-                if (isDarkMode) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
-            )
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)
         }
 
         settings.userAgentString = if (isDesktopMode) DESKTOP_UA else null
@@ -613,16 +745,6 @@ class MainActivity : AppCompatActivity() {
             .replace("://m.facebook.com", "://www.facebook.com")
             .replace("://mobile.twitter.com", "://x.com")
             .replace(".m.wikipedia.org", ".wikipedia.org")
-    }
-
-    private fun getDisplayUrl(url: String?): String {
-        if (url.isNullOrEmpty() || url.startsWith(HOME_URL) || url == "about:blank") return ""
-        return try {
-            val host = Uri.parse(url).host
-            if (!host.isNullOrBlank()) host.removePrefix("www.") else url
-        } catch (_: Exception) {
-            url
-        }
     }
 
     private fun getAvatarColor(key: String): String = badgeColors[abs(key.hashCode()) % badgeColors.size]
@@ -797,9 +919,9 @@ class MainActivity : AppCompatActivity() {
               body { margin: 0; padding: 28px 20px; background: $bg; color: $text; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
               .hero { text-align: center; margin-top: 24px; margin-bottom: 26px; }
               .orb { width: 64px; height: 64px; border-radius: 22px; margin: 0 auto 14px; background: linear-gradient(135deg, #6366F1, #06B6D4); display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 26px rgba(99,102,241,0.35); font-size: 28px; color: #fff; font-weight: 800; }
-              .title { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; margin: 0; background: linear-gradient(90deg, #818CF8, #22D3EE); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+              .title { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; margin: 0; background: linear-gradient(90deg, #4F46E5, #0891B2); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
               .sub { font-size: 13px; color: $sub; margin-top: 6px; }
-              .search-box { width: 100%; max-width: 440px; display: flex; background: $card; border: 1.5px solid $border; border-radius: 28px; padding: 6px 8px 6px 18px; box-shadow: 0 8px 24px rgba(0,0,0,0.12); margin-bottom: 30px; }
+              .search-box { width: 100%; max-width: 440px; display: flex; background: $card; border: 1.5px solid $border; border-radius: 28px; padding: 6px 8px 6px 18px; box-shadow: 0 6px 20px rgba(0,0,0,0.06); margin-bottom: 30px; }
               .search-box input { flex: 1; border: none; outline: none; background: transparent; color: $text; font-size: 15px; }
               .search-box button { border: none; border-radius: 22px; background: linear-gradient(135deg, #6366F1, #06B6D4); color: #fff; font-weight: 700; padding: 10px 18px; font-size: 13px; }
               .grid { width: 100%; max-width: 440px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
@@ -807,7 +929,7 @@ class MainActivity : AppCompatActivity() {
               .badge { width: 42px; height: 42px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 18px; margin-bottom: 8px; }
               .label { font-size: 12px; font-weight: 600; }
             </style></head><body>
-              <div class="hero"><div class="orb">T</div><h1 class="title">Tasadduque Browser</h1><div class="sub">Protected • Cloud Synced • Camera &amp; Upload Ready</div></div>
+              <div class="hero"><div class="orb">T</div><h1 class="title">Tasadduque Browser</h1><div class="sub">Fast • Cloud Synced • Camera &amp; Upload Ready</div></div>
               <form class="search-box" onsubmit="goSearch(event)"><input id="q" type="text" placeholder="Search Google or type URL..." autocomplete="off"><button type="submit">Go</button></form>
               <div class="grid">
                 <a class="tile" href="https://www.google.com"><div class="badge" style="background:#4285F4">G</div><span class="label">Google</span></a>
@@ -885,23 +1007,17 @@ class MainActivity : AppCompatActivity() {
                     view?.let { loadHomePage(it) }
                     return true
                 }
-                if (targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) {
-                    return false
-                }
+                if (targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) return false
                 if (targetUrl.startsWith("intent://")) {
                     return try {
                         val intent = Intent.parseUri(targetUrl, Intent.URI_INTENT_SCHEME)
-                        try {
-                            startActivity(intent)
-                        } catch (_: Exception) {
+                        try { startActivity(intent) } catch (_: Exception) {
                             val fallback = intent.getStringExtra("browser_fallback_url")
                             if (!fallback.isNullOrEmpty()) view?.loadUrl(fallback)
                             else Toast.makeText(this@MainActivity, "No app found to open this link", Toast.LENGTH_SHORT).show()
                         }
                         true
-                    } catch (_: Exception) {
-                        true
-                    }
+                    } catch (_: Exception) { true }
                 }
                 return try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
@@ -929,12 +1045,17 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                     if (view == getCurrentWebView()) {
-                        if (!etUrl.hasFocus()) etUrl.setText(getDisplayUrl(loadedUrl))
+                        if (!etUrl.hasFocus()) {
+                            suppressSuggestChange = true
+                            etUrl.setText(getDisplayUrl(loadedUrl))
+                            suppressSuggestChange = false
+                        }
                         updateNavButtons()
                     }
                     if (!loadedUrl.startsWith(HOME_URL) && view?.tag != loadedUrl) {
                         view?.tag = loadedUrl
-                        val pageTitle = view?.title?.ifBlank { loadedUrl } ?: loadedUrl
+                        val q = extractGoogleQuery(loadedUrl)
+                        val pageTitle = q ?: (view?.title?.ifBlank { loadedUrl } ?: loadedUrl)
                         saveHistoryAndCloud(pageTitle, loadedUrl)
                     }
                 }
@@ -947,9 +1068,7 @@ class MainActivity : AppCompatActivity() {
                     if (newProgress < 100) {
                         progressBar.visibility = View.VISIBLE
                         progressBar.progress = newProgress
-                    } else {
-                        progressBar.visibility = View.GONE
-                    }
+                    } else progressBar.visibility = View.GONE
                 }
             }
 
@@ -977,10 +1096,7 @@ class MainActivity : AppCompatActivity() {
                 if (request == null) return
                 runOnUiThread {
                     val wantsCam = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
-                    if (!wantsCam) {
-                        request.deny()
-                        return@runOnUiThread
-                    }
+                    if (!wantsCam) { request.deny(); return@runOnUiThread }
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Camera Permission")
                         .setMessage("Kya aap is website ko apna Live Camera use karne ki permission dena chahte hain?")
@@ -999,10 +1115,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                if (customView != null) {
-                    callback?.onCustomViewHidden()
-                    return
-                }
+                if (customView != null) { callback?.onCustomViewHidden(); return }
                 customView = view
                 customViewCallback = callback
                 rootLayout.visibility = View.GONE
@@ -1010,9 +1123,7 @@ class MainActivity : AppCompatActivity() {
                 fullscreenContainer.visibility = View.VISIBLE
             }
 
-            override fun onHideCustomView() {
-                hideCustomVideoView()
-            }
+            override fun onHideCustomView() { hideCustomVideoView() }
         }
 
         webContainer.addView(webView)
@@ -1026,18 +1137,16 @@ class MainActivity : AppCompatActivity() {
         currentTabIndex = index
         for (i in tabs.indices) tabs[i].visibility = if (i == index) View.VISIBLE else View.GONE
         etUrl.clearFocus()
+        suppressSuggestChange = true
         etUrl.setText(getDisplayUrl(tabs[index].url))
+        suppressSuggestChange = false
         tvTabCount.text = "${tabs.size}"
         updateNavButtons()
     }
 
     private fun closeTab(index: Int) {
         if (index !in tabs.indices) return
-        if (tabs.size <= 1) {
-            loadHomePage(tabs[0])
-            switchToTab(0)
-            return
-        }
+        if (tabs.size <= 1) { loadHomePage(tabs[0]); switchToTab(0); return }
         val wv = tabs.removeAt(index)
         loadingTabs.remove(wv)
         webContainer.removeView(wv)
@@ -1079,7 +1188,7 @@ class MainActivity : AppCompatActivity() {
                 val wv = tabs[position]
                 val rawUrl = wv.url ?: HOME_URL
                 val isHome = rawUrl.startsWith(HOME_URL)
-                val titleText = if (isHome) "Tasadduque Browser" else (wv.title?.ifBlank { getDisplayUrl(rawUrl) } ?: "New Tab")
+                val titleText = if (isHome) "Tasadduque Browser" else (extractGoogleQuery(rawUrl) ?: wv.title?.ifBlank { getDisplayUrl(rawUrl) } ?: "New Tab")
                 val domainText = if (isHome) "Home Page" else getDisplayUrl(rawUrl).ifBlank { rawUrl }
 
                 tvTitle.text = titleText
@@ -1272,6 +1381,7 @@ class MainActivity : AppCompatActivity() {
             tvTileCopy.setTextColor(tc)
             tvTileShare.setTextColor(tc)
             tvThemeLabel.setTextColor(tc)
+            tvThemeLabel.text = "Browser Dark Mode"
             tvDesktopLabel.setTextColor(tc)
             tvFindLabel.setTextColor(tc)
             tvZoomLabel.setTextColor(tc)
@@ -1323,7 +1433,7 @@ class MainActivity : AppCompatActivity() {
         }
         btnTheme.setOnClickListener {
             isDarkMode = !isDarkMode
-            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("dark_mode", isDarkMode).apply()
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("dark_mode_v2", isDarkMode).apply()
             dialog.dismiss()
             AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
             Toast.makeText(this, if (isDarkMode) "🌙 Dark Mode ON" else "☀️ Light Mode ON", Toast.LENGTH_SHORT).show()
@@ -1362,11 +1472,12 @@ class MainActivity : AppCompatActivity() {
         if (input.isEmpty()) return
         val url = if (input.startsWith("http://") || input.startsWith("https://")) input
         else if (Patterns.WEB_URL.matcher(input).matches() && !input.contains(" ")) "https://$input"
-        else "https://www.google.com/search?q=${input.replace(" ", "+")}"
+        else "https://www.google.com/search?q=${URLEncoder.encode(input, "UTF-8")}"
         getCurrentWebView()?.loadUrl(toDesktopOrMobileUrl(url, isDesktopMode))
     }
 
     override fun onDestroy() {
+        suggestExecutor.shutdownNow()
         for (wv in tabs) wv.destroy()
         tabs.clear()
         super.onDestroy()
