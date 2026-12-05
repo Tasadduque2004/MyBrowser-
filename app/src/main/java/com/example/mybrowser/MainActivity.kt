@@ -2,6 +2,7 @@ package com.example.mybrowser
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.Dialog
 import android.app.DownloadManager
 import android.content.ClipData
@@ -35,6 +36,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.FileProvider
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.google.firebase.auth.FirebaseAuth
@@ -87,6 +89,11 @@ class MainActivity : AppCompatActivity() {
     private var textZoomPercent = 100
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingChooserParams: WebChromeClient.FileChooserParams? = null
+    private var cameraPhotoUri: Uri? = null
+    private var cameraPhotoFile: File? = null
+    private var pendingWebPermissionRequest: PermissionRequest? = null
+
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
@@ -97,24 +104,53 @@ class MainActivity : AppCompatActivity() {
     ) { result ->
         val callback = filePathCallback
         filePathCallback = null
-        if (callback == null) return@registerForActivityResult
+        val camUri = cameraPhotoUri
+        val camFile = cameraPhotoFile
+        cameraPhotoUri = null
+        cameraPhotoFile = null
 
-        if (result.resultCode != Activity.RESULT_OK || result.data == null) {
+        if (callback == null) return@registerForActivityResult
+        if (result.resultCode != Activity.RESULT_OK) {
+            camFile?.delete()
             callback.onReceiveValue(null)
             return@registerForActivityResult
         }
 
-        val data = result.data!!
+        val data = result.data
         val uris = mutableListOf<Uri>()
-        val clip = data.clipData
+        val clip = data?.clipData
         if (clip != null) {
             for (i in 0 until clip.itemCount) {
                 clip.getItemAt(i)?.uri?.let { uris.add(it) }
             }
-        } else {
-            data.data?.let { uris.add(it) }
+        } else if (data?.data != null) {
+            uris.add(data.data!!)
+        } else if (camUri != null && camFile != null && camFile.exists() && camFile.length() > 0) {
+            uris.add(camUri)
+        }
+
+        if (uris.isEmpty() || (data?.data != null || clip != null)) {
+            if (camUri != null && !uris.contains(camUri)) camFile?.delete()
         }
         callback.onReceiveValue(if (uris.isNotEmpty()) uris.toTypedArray() else null)
+    }
+
+    private val cameraPermForChooser = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        val params = pendingChooserParams
+        pendingChooserParams = null
+        launchFileAndCameraChooser(params)
+    }
+
+    private val cameraPermForWebRtc = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val req = pendingWebPermissionRequest
+        pendingWebPermissionRequest = null
+        if (req != null) {
+            if (granted) req.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) else req.deny()
+        }
     }
 
     inner class BlobBridge {
@@ -176,13 +212,15 @@ class MainActivity : AppCompatActivity() {
         isDesktopMode = savedInstanceState?.getBoolean("saved_desktop", false) ?: false
         applyTheme()
 
+        val incomingUrl = extractIncomingUrl(intent)
         val savedUrls = savedInstanceState?.getStringArrayList("saved_tabs")
         if (!savedUrls.isNullOrEmpty()) {
             for (u in savedUrls) createNewTab(u)
             val idx = savedInstanceState.getInt("saved_tab_index", 0)
             if (idx in tabs.indices) switchToTab(idx)
+            if (incomingUrl != null) createNewTab(incomingUrl)
         } else {
-            createNewTab(HOME_URL)
+            createNewTab(incomingUrl ?: HOME_URL)
         }
 
         if (auth.currentUser == null) showAuthDialog() else syncFromCloud()
@@ -291,6 +329,21 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val url = extractIncomingUrl(intent)
+        if (url != null) createNewTab(url)
+    }
+
+    private fun extractIncomingUrl(intent: Intent?): String? {
+        if (intent?.action == Intent.ACTION_VIEW && intent.data != null) {
+            val u = intent.data.toString()
+            if (u.startsWith("http://") || u.startsWith("https://")) return u
+        }
+        return null
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         val urls = ArrayList<String>()
@@ -328,6 +381,51 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return if (mimes.isEmpty()) arrayOf("*/*") else mimes.toTypedArray()
+    }
+
+    private fun launchFileAndCameraChooser(params: WebChromeClient.FileChooserParams?) {
+        val mimes = resolveAcceptMime(params?.acceptTypes)
+        val contentIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = if (mimes.size == 1) mimes[0] else "*/*"
+            if (mimes.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, mimes)
+            if (params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            }
+        }
+
+        val wantsImage = mimes.any { it == "*/*" || it.startsWith("image/") }
+        val hasCameraPerm = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val extraIntents = mutableListOf<Intent>()
+
+        if (wantsImage && hasCameraPerm) {
+            try {
+                val photoFile = File(cacheDir, "cam_${System.currentTimeMillis()}.jpg")
+                val photoUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", photoFile)
+                cameraPhotoFile = photoFile
+                cameraPhotoUri = photoUri
+                val camIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                    putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
+                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                extraIntents.add(camIntent)
+            } catch (_: Exception) {
+                cameraPhotoFile = null
+                cameraPhotoUri = null
+            }
+        }
+
+        val chooser = Intent.createChooser(contentIntent, "Camera ya Gallery/Files chunein")
+        if (extraIntents.isNotEmpty()) {
+            chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, extraIntents.toTypedArray())
+        }
+
+        try {
+            fileChooserLauncher.launch(chooser)
+        } catch (_: Exception) {
+            filePathCallback?.onReceiveValue(null)
+            filePathCallback = null
+        }
     }
 
     private fun ensureLegacyStoragePermission(): Boolean {
@@ -709,7 +807,7 @@ class MainActivity : AppCompatActivity() {
               .badge { width: 42px; height: 42px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 18px; margin-bottom: 8px; }
               .label { font-size: 12px; font-weight: 600; }
             </style></head><body>
-              <div class="hero"><div class="orb">T</div><h1 class="title">Tasadduque Browser</h1><div class="sub">Protected • Cloud Synced • Upload &amp; Download</div></div>
+              <div class="hero"><div class="orb">T</div><h1 class="title">Tasadduque Browser</h1><div class="sub">Protected • Cloud Synced • Camera &amp; Upload Ready</div></div>
               <form class="search-box" onsubmit="goSearch(event)"><input id="q" type="text" placeholder="Search Google or type URL..." autocomplete="off"><button type="submit">Go</button></form>
               <div class="grid">
                 <a class="tile" href="https://www.google.com"><div class="badge" style="background:#4285F4">G</div><span class="label">Google</span></a>
@@ -738,6 +836,7 @@ class MainActivity : AppCompatActivity() {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
+        settings.mediaPlaybackRequiresUserGesture = false
         settings.loadWithOverviewMode = true
         settings.useWideViewPort = true
         settings.builtInZoomControls = true
@@ -786,7 +885,31 @@ class MainActivity : AppCompatActivity() {
                     view?.let { loadHomePage(it) }
                     return true
                 }
-                return !(targetUrl.startsWith("http://") || targetUrl.startsWith("https://"))
+                if (targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) {
+                    return false
+                }
+                if (targetUrl.startsWith("intent://")) {
+                    return try {
+                        val intent = Intent.parseUri(targetUrl, Intent.URI_INTENT_SCHEME)
+                        try {
+                            startActivity(intent)
+                        } catch (_: Exception) {
+                            val fallback = intent.getStringExtra("browser_fallback_url")
+                            if (!fallback.isNullOrEmpty()) view?.loadUrl(fallback)
+                            else Toast.makeText(this@MainActivity, "No app found to open this link", Toast.LENGTH_SHORT).show()
+                        }
+                        true
+                    } catch (_: Exception) {
+                        true
+                    }
+                }
+                return try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                    true
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Is link ke liye phone mein app nahi mila", Toast.LENGTH_SHORT).show()
+                    true
+                }
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
@@ -837,23 +960,41 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 filePathCallback?.onReceiveValue(null)
                 filePathCallback = callback
-
                 val mimes = resolveAcceptMime(fileChooserParams?.acceptTypes)
-                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = if (mimes.size == 1) mimes[0] else "*/*"
-                    if (mimes.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, mimes)
-                    if (fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
-                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                    }
+                val wantsImage = mimes.any { it == "*/*" || it.startsWith("image/") }
+                val hasCam = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+                if (wantsImage && !hasCam) {
+                    pendingChooserParams = fileChooserParams
+                    cameraPermForChooser.launch(Manifest.permission.CAMERA)
+                } else {
+                    launchFileAndCameraChooser(fileChooserParams)
                 }
-                return try {
-                    fileChooserLauncher.launch(Intent.createChooser(intent, "Select Photo, Video or File"))
-                    true
-                } catch (_: Exception) {
-                    filePathCallback?.onReceiveValue(null)
-                    filePathCallback = null
-                    false
+                return true
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                if (request == null) return
+                runOnUiThread {
+                    val wantsCam = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                    if (!wantsCam) {
+                        request.deny()
+                        return@runOnUiThread
+                    }
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Camera Permission")
+                        .setMessage("Kya aap is website ko apna Live Camera use karne ki permission dena chahte hain?")
+                        .setPositiveButton("Allow") { _, _ ->
+                            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                            } else {
+                                pendingWebPermissionRequest = request
+                                cameraPermForWebRtc.launch(Manifest.permission.CAMERA)
+                            }
+                        }
+                        .setNegativeButton("Deny") { _, _ -> request.deny() }
+                        .setOnCancelListener { request.deny() }
+                        .show()
                 }
             }
 
