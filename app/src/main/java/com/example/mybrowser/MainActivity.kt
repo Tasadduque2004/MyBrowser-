@@ -1,9 +1,14 @@
 package com.example.mybrowser
 
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -18,42 +23,71 @@ import android.webkit.*
 import android.widget.*
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var webContainer: FrameLayout
-    private lateinit var etUrl: EditText
+    companion object {
+        private const val HOME_URL = "https://mybrowser.local/"
+        private const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    }
+
+    private lateinit var rootLayout: LinearLayout
+    private lateinit var llUrlPill: LinearLayout
     private lateinit var ivSecurity: ImageView
+    private lateinit var etUrl: EditText
     private lateinit var btnClearUrl: ImageButton
+    private lateinit var btnRefresh: ImageButton
     private lateinit var progressBar: ProgressBar
+    private lateinit var webContainer: FrameLayout
+    private lateinit var llBottomOuter: LinearLayout
+    private lateinit var llBottomDock: LinearLayout
     private lateinit var btnBack: ImageButton
     private lateinit var btnForward: ImageButton
+    private lateinit var ivNewTab: ImageView
     private lateinit var tvTabCount: TextView
+    private lateinit var btnHistory: ImageButton
+    private lateinit var btnMenu: ImageButton
     private lateinit var dbHelper: HistoryDbHelper
 
     private val tabs = mutableListOf<WebView>()
+    private val loadingTabs = mutableSetOf<WebView>()
     private var currentTabIndex = -1
+    private var isDarkMode = true
+    private var isDesktopMode = false
+
+    private val badgeColors = arrayOf("#6366F1", "#06B6D4", "#EC4899", "#10B981", "#F59E0B", "#8B5CF6")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        val prefs = getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE)
+        isDarkMode = prefs.getBoolean("dark_mode", true)
+
         dbHelper = HistoryDbHelper(this)
-        webContainer = findViewById(R.id.webContainer)
-        etUrl = findViewById(R.id.etUrl)
+        rootLayout = findViewById(R.id.rootLayout)
+        llUrlPill = findViewById(R.id.llUrlPill)
         ivSecurity = findViewById(R.id.ivSecurity)
+        etUrl = findViewById(R.id.etUrl)
         btnClearUrl = findViewById(R.id.btnClearUrl)
+        btnRefresh = findViewById(R.id.btnRefresh)
         progressBar = findViewById(R.id.progressBar)
+        webContainer = findViewById(R.id.webContainer)
+        llBottomOuter = findViewById(R.id.llBottomOuter)
+        llBottomDock = findViewById(R.id.llBottomDock)
         btnBack = findViewById(R.id.btnBack)
         btnForward = findViewById(R.id.btnForward)
+        ivNewTab = findViewById(R.id.ivNewTab)
         tvTabCount = findViewById(R.id.tvTabCount)
+        btnHistory = findViewById(R.id.btnHistory)
+        btnMenu = findViewById(R.id.btnMenu)
 
-        val btnRefresh: ImageButton = findViewById(R.id.btnRefresh)
-        val btnNewTab: ImageButton = findViewById(R.id.btnNewTab)
+        val btnNewTab: FrameLayout = findViewById(R.id.btnNewTab)
         val btnTabs: FrameLayout = findViewById(R.id.btnTabs)
-        val btnHistory: ImageButton = findViewById(R.id.btnHistory)
 
-        createNewTab("https://www.google.com")
+        applyTheme()
+        createNewTab(HOME_URL)
 
         etUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -66,7 +100,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         etUrl.setOnFocusChangeListener { _, hasFocus ->
-            btnClearUrl.visibility = if (hasFocus && etUrl.text.isNotEmpty()) View.VISIBLE else View.GONE
+            val currentUrl = getCurrentWebView()?.url ?: ""
+            if (hasFocus) {
+                if (currentUrl.startsWith(HOME_URL) || currentUrl == "about:blank") {
+                    etUrl.setText("")
+                } else {
+                    etUrl.setText(currentUrl)
+                    etUrl.selectAll()
+                }
+                btnClearUrl.visibility = if (etUrl.text.isNotEmpty()) View.VISIBLE else View.GONE
+            } else {
+                btnClearUrl.visibility = View.GONE
+                etUrl.setText(getDisplayUrl(currentUrl))
+            }
         }
 
         etUrl.addTextChangedListener(object : TextWatcher {
@@ -92,10 +138,23 @@ class MainActivity : AppCompatActivity() {
             if (wv != null && wv.canGoForward()) wv.goForward()
         }
 
-        btnRefresh.setOnClickListener { getCurrentWebView()?.reload() }
-        btnNewTab.setOnClickListener { createNewTab("https://www.google.com") }
+        btnRefresh.setOnClickListener {
+            val wv = getCurrentWebView() ?: return@setOnClickListener
+            if (wv in loadingTabs) {
+                wv.stopLoading()
+                loadingTabs.remove(wv)
+                updateNavButtons()
+            } else if (wv.url?.startsWith(HOME_URL) == true) {
+                loadHomePage(wv)
+            } else {
+                wv.reload()
+            }
+        }
+
+        btnNewTab.setOnClickListener { createNewTab(HOME_URL) }
         btnTabs.setOnClickListener { showTabsDialog() }
         btnHistory.setOnClickListener { showHistoryDialog() }
+        btnMenu.setOnClickListener { showQuickMenuDialog() }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -107,6 +166,80 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    private fun dp(value: Float): Float = value * resources.displayMetrics.density
+
+    private fun roundedBg(fillHex: String, radiusDp: Float, strokeHex: String? = null, strokeDp: Float = 1f): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp)
+            setColor(Color.parseColor(fillHex))
+            if (strokeHex != null) {
+                setStroke(dp(strokeDp).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+            }
+        }
+    }
+
+    private fun cBgMain() = if (isDarkMode) "#0B0F19" else "#F1F5F9"
+    private fun cSurface() = if (isDarkMode) "#151B2B" else "#FFFFFF"
+    private fun cCard() = if (isDarkMode) "#1C2438" else "#FFFFFF"
+    private fun cCardStroke() = if (isDarkMode) "#2A354F" else "#E2E8F0"
+    private fun cTextPrimary() = if (isDarkMode) "#F8FAFC" else "#0F172A"
+    private fun cTextSecondary() = if (isDarkMode) "#94A3B8" else "#64748B"
+    private fun cPillMuted() = if (isDarkMode) "#252F47" else "#E2E8F0"
+
+    private fun applyTheme() {
+        val bgColor = Color.parseColor(cBgMain())
+        val textColor = Color.parseColor(cTextPrimary())
+        val mutedIconColor = Color.parseColor(if (isDarkMode) "#E2E8F0" else "#334155")
+
+        window.statusBarColor = bgColor
+        window.navigationBarColor = bgColor
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = if (isDarkMode) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+
+        rootLayout.setBackgroundColor(bgColor)
+        llBottomOuter.setBackgroundColor(bgColor)
+
+        llUrlPill.background = roundedBg(cSurface(), 24f, cCardStroke(), 1f)
+        llBottomDock.background = roundedBg(cSurface(), 28f, cCardStroke(), 1f)
+        ivNewTab.background = roundedBg("#6366F1", 19f)
+        tvTabCount.background = roundedBg(cSurface(), 6f, if (isDarkMode) "#E2E8F0" else "#334155", 1.8f)
+        tvTabCount.setTextColor(mutedIconColor)
+
+        etUrl.setTextColor(textColor)
+        etUrl.setHintTextColor(Color.parseColor(cTextSecondary()))
+
+        btnBack.setColorFilter(mutedIconColor)
+        btnForward.setColorFilter(mutedIconColor)
+        btnRefresh.setColorFilter(mutedIconColor)
+        btnClearUrl.setColorFilter(Color.parseColor(cTextSecondary()))
+        btnHistory.setColorFilter(mutedIconColor)
+        btnMenu.setColorFilter(mutedIconColor)
+        ivNewTab.setColorFilter(Color.WHITE)
+
+        // Refresh start page theme if currently visible
+        for (wv in tabs) {
+            if (wv.url?.startsWith(HOME_URL) == true) {
+                loadHomePage(wv)
+            }
+        }
+    }
+
+    private fun getDisplayUrl(url: String?): String {
+        if (url.isNullOrEmpty() || url.startsWith(HOME_URL) || url == "about:blank") return ""
+        return try {
+            val host = Uri.parse(url).host
+            if (!host.isNullOrBlank()) host.removePrefix("www.") else url
+        } catch (_: Exception) {
+            url
+        }
+    }
+
+    private fun getAvatarColor(key: String): String {
+        val idx = abs(key.hashCode()) % badgeColors.size
+        return badgeColors[idx]
     }
 
     private fun hideKeyboardAndClearFocus() {
@@ -126,8 +259,84 @@ class MainActivity : AppCompatActivity() {
         btnForward.alpha = if (wv?.canGoForward() == true) 1.0f else 0.3f
         val currentUrl = wv?.url ?: ""
         ivSecurity.setImageResource(
-            if (currentUrl.startsWith("https://")) R.drawable.ic_lock else R.drawable.ic_globe
+            if (currentUrl.startsWith("https://") && !currentUrl.startsWith(HOME_URL)) {
+                R.drawable.ic_lock
+            } else {
+                R.drawable.ic_globe
+            }
         )
+        btnRefresh.setImageResource(
+            if (wv != null && wv in loadingTabs) R.drawable.ic_close else R.drawable.ic_refresh
+        )
+    }
+
+    private fun buildHomeHtml(): String {
+        val bg = if (isDarkMode) "#0B0F19" else "#F1F5F9"
+        val card = if (isDarkMode) "#151B2B" else "#FFFFFF"
+        val border = if (isDarkMode) "#26314A" else "#E2E8F0"
+        val text = if (isDarkMode) "#F8FAFC" else "#0F172A"
+        val sub = if (isDarkMode) "#94A3B8" else "#64748B"
+
+        return """
+            <!DOCTYPE html>
+            <html>
+            <head>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+            <style>
+              * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+              body { margin: 0; padding: 28px 20px; background: $bg; color: $text; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+              .hero { text-align: center; margin-top: 24px; margin-bottom: 26px; }
+              .orb { width: 64px; height: 64px; border-radius: 22px; margin: 0 auto 14px; background: linear-gradient(135deg, #6366F1, #06B6D4); display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 26px rgba(99,102,241,0.35); font-size: 28px; color: #fff; font-weight: 800; }
+              .title { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; margin: 0; background: linear-gradient(90deg, #818CF8, #22D3EE); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+              .sub { font-size: 13px; color: $sub; margin-top: 6px; }
+              .search-box { width: 100%; max-width: 440px; display: flex; background: $card; border: 1.5px solid $border; border-radius: 28px; padding: 6px 8px 6px 18px; box-shadow: 0 8px 24px rgba(0,0,0,0.12); margin-bottom: 30px; }
+              .search-box input { flex: 1; border: none; outline: none; background: transparent; color: $text; font-size: 15px; }
+              .search-box button { border: none; border-radius: 22px; background: linear-gradient(135deg, #6366F1, #06B6D4); color: #fff; font-weight: 700; padding: 10px 18px; font-size: 13px; }
+              .grid { width: 100%; max-width: 440px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+              .tile { background: $card; border: 1px solid $border; border-radius: 18px; padding: 16px 8px; text-align: center; text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; }
+              .badge { width: 42px; height: 42px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 18px; margin-bottom: 8px; }
+              .label { font-size: 12px; font-weight: 600; }
+            </style>
+            </head>
+            <body>
+              <div class="hero">
+                <div class="orb">M</div>
+                <h1 class="title">MyBrowser</h1>
+                <div class="sub">Fast • Private-Free • Always Saved</div>
+              </div>
+              <form class="search-box" onsubmit="goSearch(event)">
+                <input id="q" type="text" placeholder="Search Google or type URL..." autocomplete="off">
+                <button type="submit">Go</button>
+              </form>
+              <div class="grid">
+                <a class="tile" href="https://www.google.com"><div class="badge" style="background:#4285F4">G</div><span class="label">Google</span></a>
+                <a class="tile" href="https://m.youtube.com"><div class="badge" style="background:#EF4444">Y</div><span class="label">YouTube</span></a>
+                <a class="tile" href="https://en.m.wikipedia.org"><div class="badge" style="background:#64748B">W</div><span class="label">Wikipedia</span></a>
+                <a class="tile" href="https://chatgpt.com"><div class="badge" style="background:#10A37F">C</div><span class="label">ChatGPT</span></a>
+                <a class="tile" href="https://news.google.com"><div class="badge" style="background:#F59E0B">N</div><span class="label">News</span></a>
+                <a class="tile" href="https://github.com"><div class="badge" style="background:#6366F1">H</div><span class="label">GitHub</span></a>
+              </div>
+              <script>
+                function goSearch(e) {
+                  e.preventDefault();
+                  var v = document.getElementById('q').value.trim();
+                  if (!v) return;
+                  if (v.indexOf(' ') === -1 && (v.indexOf('http://') === 0 || v.indexOf('https://') === 0)) {
+                    window.location.href = v;
+                  } else if (v.indexOf(' ') === -1 && v.indexOf('.') > 0) {
+                    window.location.href = 'https://' + v;
+                  } else {
+                    window.location.href = 'https://www.google.com/search?q=' + encodeURIComponent(v);
+                  }
+                }
+              </script>
+            </body>
+            </html>
+        """.trimIndent()
+    }
+
+    private fun loadHomePage(webView: WebView) {
+        webView.loadDataWithBaseURL(HOME_URL, buildHomeHtml(), "text/html", "UTF-8", HOME_URL)
     }
 
     private fun createNewTab(url: String) {
@@ -146,6 +355,7 @@ class MainActivity : AppCompatActivity() {
         settings.builtInZoomControls = true
         settings.displayZoomControls = false
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        if (isDesktopMode) settings.userAgentString = DESKTOP_UA
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
@@ -153,17 +363,28 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val targetUrl = request?.url.toString()
+                if (targetUrl.startsWith(HOME_URL)) {
+                    view?.let { loadHomePage(it) }
+                    return true
+                }
                 return !(targetUrl.startsWith("http://") || targetUrl.startsWith("https://"))
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (view != null) loadingTabs.add(view)
+                if (view == getCurrentWebView()) updateNavButtons()
             }
 
             override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                 super.onPageFinished(view, loadedUrl)
+                if (view != null) loadingTabs.remove(view)
                 if (!loadedUrl.isNullOrEmpty() && loadedUrl != "about:blank") {
                     if (view == getCurrentWebView()) {
-                        if (!etUrl.hasFocus()) etUrl.setText(loadedUrl)
+                        if (!etUrl.hasFocus()) etUrl.setText(getDisplayUrl(loadedUrl))
                         updateNavButtons()
                     }
-                    if (view?.tag != loadedUrl) {
+                    if (!loadedUrl.startsWith(HOME_URL) && view?.tag != loadedUrl) {
                         view?.tag = loadedUrl
                         val pageTitle = view?.title?.ifBlank { loadedUrl } ?: loadedUrl
                         dbHelper.addHistory(pageTitle, loadedUrl)
@@ -188,7 +409,11 @@ class MainActivity : AppCompatActivity() {
         webContainer.addView(webView)
         tabs.add(webView)
         switchToTab(tabs.size - 1)
-        webView.loadUrl(url)
+        if (url == HOME_URL) {
+            loadHomePage(webView)
+        } else {
+            webView.loadUrl(url)
+        }
     }
 
     private fun switchToTab(index: Int) {
@@ -197,7 +422,8 @@ class MainActivity : AppCompatActivity() {
         for (i in tabs.indices) {
             tabs[i].visibility = if (i == index) View.VISIBLE else View.GONE
         }
-        etUrl.setText(tabs[index].url ?: "")
+        etUrl.clearFocus()
+        etUrl.setText(getDisplayUrl(tabs[index].url))
         tvTabCount.text = "${tabs.size}"
         updateNavButtons()
     }
@@ -205,10 +431,12 @@ class MainActivity : AppCompatActivity() {
     private fun closeTab(index: Int) {
         if (index !in tabs.indices) return
         if (tabs.size <= 1) {
-            tabs[0].loadUrl("https://www.google.com")
+            loadHomePage(tabs[0])
+            switchToTab(0)
             return
         }
         val wv = tabs.removeAt(index)
+        loadingTabs.remove(wv)
         webContainer.removeView(wv)
         wv.destroy()
 
@@ -226,10 +454,14 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
 
+        val root: LinearLayout = dialog.findViewById(R.id.tabsDialogRoot)
         val tvHeader: TextView = dialog.findViewById(R.id.tvTabsHeader)
         val btnNewTab: TextView = dialog.findViewById(R.id.btnDialogNewTab)
         val lvTabs: ListView = dialog.findViewById(R.id.lvTabs)
 
+        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f)
+        tvHeader.setTextColor(Color.parseColor(cTextPrimary()))
+        btnNewTab.background = roundedBg("#6366F1", 20f)
         tvHeader.text = "Open Tabs (${tabs.size})"
 
         val adapter = object : BaseAdapter() {
@@ -241,19 +473,39 @@ class MainActivity : AppCompatActivity() {
                 val view = convertView ?: LayoutInflater.from(this@MainActivity)
                     .inflate(R.layout.item_tab, parent, false)
 
-                val root: LinearLayout = view.findViewById(R.id.tabCardRoot)
+                val cardRoot: LinearLayout = view.findViewById(R.id.tabCardRoot)
+                val tvAvatar: TextView = view.findViewById(R.id.tvTabAvatar)
                 val tvTitle: TextView = view.findViewById(R.id.tvTabTitle)
                 val tvUrl: TextView = view.findViewById(R.id.tvTabUrl)
                 val tvBadge: TextView = view.findViewById(R.id.tvActiveBadge)
                 val btnClose: ImageButton = view.findViewById(R.id.btnCloseTab)
 
                 val wv = tabs[position]
-                tvTitle.text = wv.title?.ifBlank { "New Tab" } ?: "New Tab"
-                tvUrl.text = wv.url ?: "about:blank"
+                val rawUrl = wv.url ?: HOME_URL
+                val isHome = rawUrl.startsWith(HOME_URL)
+                val titleText = if (isHome) "MyBrowser Start" else (wv.title?.ifBlank { getDisplayUrl(rawUrl) } ?: "New Tab")
+                val domainText = if (isHome) "Home Page" else getDisplayUrl(rawUrl).ifBlank { rawUrl }
+
+                tvTitle.text = titleText
+                tvUrl.text = domainText
+                tvAvatar.text = titleText.firstOrNull()?.uppercaseChar()?.toString() ?: "M"
+                tvAvatar.background = roundedBg(getAvatarColor(domainText), 19f)
 
                 val isActive = position == currentTabIndex
-                root.setBackgroundResource(if (isActive) R.drawable.bg_card_active else R.drawable.bg_card)
+                cardRoot.background = if (isActive) {
+                    roundedBg(if (isDarkMode) "#1E2642" else "#EEF2FF", 16f, "#6366F1", 2f)
+                } else {
+                    roundedBg(cCard(), 16f, cCardStroke(), 1f)
+                }
+
+                tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
+                tvUrl.setTextColor(Color.parseColor(cTextSecondary()))
                 tvBadge.visibility = if (isActive) View.VISIBLE else View.GONE
+                tvBadge.background = roundedBg("#6366F1", 10f)
+                tvBadge.setTextColor(Color.WHITE)
+
+                btnClose.background = roundedBg(cPillMuted(), 16f)
+                btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
 
                 view.setOnClickListener {
                     switchToTab(position)
@@ -273,7 +525,7 @@ class MainActivity : AppCompatActivity() {
         lvTabs.adapter = adapter
 
         btnNewTab.setOnClickListener {
-            createNewTab("https://www.google.com")
+            createNewTab(HOME_URL)
             dialog.dismiss()
         }
 
@@ -287,13 +539,26 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.window?.setLayout(
             (resources.displayMetrics.widthPixels * 0.94).toInt(),
-            (resources.displayMetrics.heightPixels * 0.82).toInt()
+            (resources.displayMetrics.heightPixels * 0.84).toInt()
         )
 
+        val root: LinearLayout = dialog.findViewById(R.id.historyDialogRoot)
+        val tvTitle: TextView = dialog.findViewById(R.id.tvHistoryTitle)
+        val tvSub: TextView = dialog.findViewById(R.id.tvHistorySubtitle)
         val btnClose: ImageButton = dialog.findViewById(R.id.btnCloseHistory)
         val etSearch: EditText = dialog.findViewById(R.id.etHistorySearch)
         val tvEmpty: TextView = dialog.findViewById(R.id.tvEmptyHistory)
         val lvHistory: ListView = dialog.findViewById(R.id.lvHistory)
+
+        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f)
+        tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
+        tvSub.setTextColor(Color.parseColor(cTextSecondary()))
+        btnClose.background = roundedBg(cPillMuted(), 17f)
+        btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
+        etSearch.background = roundedBg(cCard(), 14f, cCardStroke(), 1f)
+        etSearch.setTextColor(Color.parseColor(cTextPrimary()))
+        etSearch.setHintTextColor(Color.parseColor(cTextSecondary()))
+        tvEmpty.setTextColor(Color.parseColor(cTextSecondary()))
 
         val allHistory = dbHelper.getAllHistory()
         val filteredHistory = allHistory.toMutableList()
@@ -312,16 +577,32 @@ class MainActivity : AppCompatActivity() {
                 val view = convertView ?: LayoutInflater.from(this@MainActivity)
                     .inflate(R.layout.item_history, parent, false)
 
-                val tvTitle: TextView = view.findViewById(R.id.tvHistTitle)
+                val cardRoot: LinearLayout = view.findViewById(R.id.histCardRoot)
+                val tvAvatar: TextView = view.findViewById(R.id.tvHistAvatar)
+                val tvItemTitle: TextView = view.findViewById(R.id.tvHistTitle)
                 val tvUrl: TextView = view.findViewById(R.id.tvHistUrl)
                 val tvTime: TextView = view.findViewById(R.id.tvHistTime)
                 val btnOpen: TextView = view.findViewById(R.id.btnOpenHist)
                 val btnOpenNewTab: TextView = view.findViewById(R.id.btnOpenHistNewTab)
 
                 val item = filteredHistory[position]
-                tvTitle.text = item.title.ifBlank { item.url }
+                val titleText = item.title.ifBlank { getDisplayUrl(item.url).ifBlank { item.url } }
+                val domain = getDisplayUrl(item.url).ifBlank { item.url }
+
+                cardRoot.background = roundedBg(cCard(), 16f, cCardStroke(), 1f)
+                tvAvatar.text = titleText.firstOrNull()?.uppercaseChar()?.toString() ?: "W"
+                tvAvatar.background = roundedBg(getAvatarColor(domain), 18f)
+
+                tvItemTitle.text = titleText
+                tvItemTitle.setTextColor(Color.parseColor(cTextPrimary()))
                 tvUrl.text = item.url
+                tvUrl.setTextColor(Color.parseColor(if (isDarkMode) "#38BDF8" else "#2563EB"))
                 tvTime.text = item.time
+                tvTime.setTextColor(Color.parseColor(cTextSecondary()))
+
+                btnOpenNewTab.background = roundedBg(cPillMuted(), 14f)
+                btnOpenNewTab.setTextColor(Color.parseColor(cTextPrimary()))
+                btnOpen.background = roundedBg("#6366F1", 14f)
 
                 val openInCurrent: (View) -> Unit = {
                     getCurrentWebView()?.loadUrl(item.url)
@@ -361,6 +642,115 @@ class MainActivity : AppCompatActivity() {
         })
 
         btnClose.setOnClickListener { dialog.dismiss() }
+        dialog.show()
+    }
+
+    private fun showQuickMenuDialog() {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(R.layout.dialog_menu)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.90).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+
+        val root: LinearLayout = dialog.findViewById(R.id.menuDialogRoot)
+        val tvTitle: TextView = dialog.findViewById(R.id.tvMenuTitle)
+        val btnHome: LinearLayout = dialog.findViewById(R.id.btnMenuHome)
+        val tvHomeLabel: TextView = dialog.findViewById(R.id.tvMenuHomeLabel)
+        val btnTheme: LinearLayout = dialog.findViewById(R.id.btnMenuTheme)
+        val tvThemeIcon: TextView = dialog.findViewById(R.id.tvMenuThemeIcon)
+        val tvThemeLabel: TextView = dialog.findViewById(R.id.tvMenuThemeLabel)
+        val tvThemeBadge: TextView = dialog.findViewById(R.id.tvMenuThemeBadge)
+        val btnDesktop: LinearLayout = dialog.findViewById(R.id.btnMenuDesktop)
+        val tvDesktopLabel: TextView = dialog.findViewById(R.id.tvMenuDesktopLabel)
+        val tvDesktopBadge: TextView = dialog.findViewById(R.id.tvMenuDesktopBadge)
+        val btnCopy: LinearLayout = dialog.findViewById(R.id.btnMenuCopy)
+        val tvCopyLabel: TextView = dialog.findViewById(R.id.tvMenuCopyLabel)
+        val btnShare: LinearLayout = dialog.findViewById(R.id.btnMenuShare)
+        val tvShareLabel: TextView = dialog.findViewById(R.id.tvMenuShareLabel)
+
+        fun styleMenu() {
+            root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f)
+            tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
+
+            val rowBg = { roundedBg(cCard(), 14f, cCardStroke(), 1f) }
+            btnHome.background = rowBg()
+            btnTheme.background = rowBg()
+            btnDesktop.background = rowBg()
+            btnCopy.background = rowBg()
+            btnShare.background = rowBg()
+
+            val tc = Color.parseColor(cTextPrimary())
+            tvHomeLabel.setTextColor(tc)
+            tvThemeLabel.setTextColor(tc)
+            tvDesktopLabel.setTextColor(tc)
+            tvCopyLabel.setTextColor(tc)
+            tvShareLabel.setTextColor(tc)
+
+            tvThemeIcon.text = if (isDarkMode) "🌙" else "☀️"
+            tvThemeBadge.text = if (isDarkMode) "DARK" else "LIGHT"
+            tvThemeBadge.background = roundedBg("#6366F1", 12f)
+
+            tvDesktopBadge.text = if (isDesktopMode) "ON" else "OFF"
+            tvDesktopBadge.background = roundedBg(if (isDesktopMode) "#06B6D4" else cPillMuted(), 12f)
+            tvDesktopBadge.setTextColor(if (isDesktopMode) Color.WHITE else tc)
+        }
+
+        styleMenu()
+
+        btnHome.setOnClickListener {
+            getCurrentWebView()?.let { loadHomePage(it) }
+            dialog.dismiss()
+        }
+
+        btnTheme.setOnClickListener {
+            isDarkMode = !isDarkMode
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE)
+                .edit().putBoolean("dark_mode", isDarkMode).apply()
+            applyTheme()
+            styleMenu()
+        }
+
+        btnDesktop.setOnClickListener {
+            isDesktopMode = !isDesktopMode
+            for (wv in tabs) {
+                wv.settings.userAgentString = if (isDesktopMode) DESKTOP_UA else null
+            }
+            val current = getCurrentWebView()
+            if (current != null && current.url?.startsWith(HOME_URL) == false) {
+                current.reload()
+            }
+            styleMenu()
+        }
+
+        btnCopy.setOnClickListener {
+            val url = getCurrentWebView()?.url ?: ""
+            if (url.isNotEmpty() && !url.startsWith(HOME_URL)) {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("URL", url))
+                Toast.makeText(this, "Link copied!", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Open a website first", Toast.LENGTH_SHORT).show()
+            }
+            dialog.dismiss()
+        }
+
+        btnShare.setOnClickListener {
+            val url = getCurrentWebView()?.url ?: ""
+            if (url.isNotEmpty() && !url.startsWith(HOME_URL)) {
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, url)
+                }
+                startActivity(Intent.createChooser(intent, "Share link via"))
+            } else {
+                Toast.makeText(this, "Open a website first", Toast.LENGTH_SHORT).show()
+            }
+            dialog.dismiss()
+        }
+
         dialog.show()
     }
 

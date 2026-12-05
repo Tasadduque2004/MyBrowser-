@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/historyDialogRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_dialog"
     android:orientation="vertical"
     android:padding="16dp">
 
@@ -20,18 +20,18 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/tvHistoryTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Permanent History"
-                android:textColor="#0F172A"
                 android:textSize="18sp"
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/tvHistorySubtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Saved automatically • Cannot be deleted"
-                android:textColor="#64748B"
+                android:text="Auto-saved • Cannot be deleted"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -39,7 +39,6 @@
             android:id="@+id/btnCloseHistory"
             android:layout_width="34dp"
             android:layout_height="34dp"
-            android:background="@drawable/bg_pill_grey"
             android:padding="7dp"
             android:src="@drawable/ic_close" />
     </LinearLayout>
@@ -47,14 +46,11 @@
     <EditText
         android:id="@+id/etHistorySearch"
         android:layout_width="match_parent"
-        android:layout_height="40dp"
+        android:layout_height="42dp"
         android:layout_marginBottom="10dp"
-        android:background="@drawable/bg_card"
         android:hint="Search history..."
-        android:paddingHorizontal="12dp"
+        android:paddingHorizontal="14dp"
         android:singleLine="true"
-        android:textColor="#0F172A"
-        android:textColorHint="#94A3B8"
         android:textSize="13sp" />
 
     <TextView
@@ -64,7 +60,6 @@
         android:gravity="center"
         android:padding="32dp"
         android:text="No history found."
-        android:textColor="#64748B"
         android:textSize="14sp"
         android:visibility="gone" />
 
@@ -74,7 +69,7 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:divider="@android:color/transparent"
-        android:dividerHeight="8dp"
+        android:dividerHeight="10dp"
         android:scrollbars="none" />
 
 </LinearLayout>

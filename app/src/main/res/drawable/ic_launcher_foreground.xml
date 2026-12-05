@@ -4,27 +4,19 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer Globe Ring -->
+    <!-- Glowing Orbital Ring -->
     <path
-        android:fillColor="#1D4ED8"
-        android:strokeColor="#FFFFFF"
+        android:fillColor="#1E1B4B"
+        android:strokeColor="#38BDF8"
         android:strokeWidth="3.2"
-        android:pathData="M54,28A26,26 0,1 1,53.99 28Z" />
-    <!-- Equator & Meridian -->
+        android:pathData="M54,27A27,27 0,1 1,53.99 27Z" />
+    <!-- Tilted Orbit Accent -->
     <path
-        android:strokeColor="#93C5FD"
-        android:strokeWidth="2"
-        android:pathData="M29,54L79,54" />
-    <path
-        android:strokeColor="#93C5FD"
-        android:strokeWidth="2"
-        android:pathData="M54,28C41,38 41,70 54,80" />
-    <path
-        android:strokeColor="#93C5FD"
-        android:strokeWidth="2"
-        android:pathData="M54,28C67,38 67,70 54,80" />
-    <!-- Compass Needle (NE Cyan / SW White) -->
-    <path android:fillColor="#38BDF8" android:pathData="M67,41L58,58L50,50Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M41,67L50,50L58,58Z" />
-    <path android:fillColor="#0F172A" android:pathData="M54,54m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
+        android:strokeColor="#818CF8"
+        android:strokeWidth="2.2"
+        android:pathData="M29,63C38,44 70,38 79,45" />
+    <!-- Sleek Diamond Compass -->
+    <path android:fillColor="#22D3EE" android:pathData="M68,40L58,58L50,50Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M40,68L50,50L58,58Z" />
+    <path android:fillColor="#090D16" android:pathData="M54,54m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
 </vector>
