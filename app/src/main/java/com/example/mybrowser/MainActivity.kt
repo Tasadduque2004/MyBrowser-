@@ -596,7 +596,7 @@ class MainActivity : AppCompatActivity() {
                 if (!cookies.isNullOrEmpty()) addRequestHeader("Cookie", cookies)
                 if (!userAgent.isNullOrEmpty()) addRequestHeader("User-Agent", userAgent)
                 setTitle(cleanName)
-                setDescription("Downloading via Tasadduque's Browser")
+                setDescription("Downloading via Tasadduque Browser")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, cleanName)
             }
@@ -929,7 +929,7 @@ class MainActivity : AppCompatActivity() {
               .badge { width: 42px; height: 42px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 18px; margin-bottom: 8px; }
               .label { font-size: 12px; font-weight: 600; }
             </style></head><body>
-              <div class="hero"><div class="orb">T</div><h1 class="title">Tasadduque's Browser</h1><div class="sub">Fast • Cloud Synced • Camera &amp; Upload Ready</div></div>
+              <div class="hero"><div class="orb">T</div><h1 class="title">Tasadduque Browser</h1><div class="sub">Fast • Cloud Synced • Camera &amp; Upload Ready</div></div>
               <form class="search-box" onsubmit="goSearch(event)"><input id="q" type="text" placeholder="Search Google or type URL..." autocomplete="off"><button type="submit">Go</button></form>
               <div class="grid">
                 <a class="tile" href="https://www.google.com"><div class="badge" style="background:#4285F4">G</div><span class="label">Google</span></a>
@@ -1188,7 +1188,7 @@ class MainActivity : AppCompatActivity() {
                 val wv = tabs[position]
                 val rawUrl = wv.url ?: HOME_URL
                 val isHome = rawUrl.startsWith(HOME_URL)
-                val titleText = if (isHome) "Tasadduque's Browser" else (extractGoogleQuery(rawUrl) ?: wv.title?.ifBlank { getDisplayUrl(rawUrl) } ?: "New Tab")
+                val titleText = if (isHome) "Tasadduque Browser" else (extractGoogleQuery(rawUrl) ?: wv.title?.ifBlank { getDisplayUrl(rawUrl) } ?: "New Tab")
                 val domainText = if (isHome) "Home Page" else getDisplayUrl(rawUrl).ifBlank { rawUrl }
 
                 tvTitle.text = titleText
