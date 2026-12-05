@@ -586,8 +586,8 @@ class MainActivity : AppCompatActivity() {
             </head>
             <body>
               <div class="hero">
-                <div class="orb">M</div>
-                <h1 class="title">MyBrowser</h1>
+                <div class="orb">T</div>
+                <h1 class="title">Tasadduque Browser</h1>
                 <div class="sub">Protected • Cloud Synced • HTTPS Only</div>
               </div>
               <form class="search-box" onsubmit="goSearch(event)">
@@ -794,12 +794,12 @@ class MainActivity : AppCompatActivity() {
                 val wv = tabs[position]
                 val rawUrl = wv.url ?: HOME_URL
                 val isHome = rawUrl.startsWith(HOME_URL)
-                val titleText = if (isHome) "MyBrowser Start" else (wv.title?.ifBlank { getDisplayUrl(rawUrl) } ?: "New Tab")
+                val titleText = if (isHome) "Tasadduque Browser" else (wv.title?.ifBlank { getDisplayUrl(rawUrl) } ?: "New Tab")
                 val domainText = if (isHome) "Home Page" else getDisplayUrl(rawUrl).ifBlank { rawUrl }
 
                 tvTitle.text = titleText
                 tvUrl.text = domainText
-                tvAvatar.text = titleText.firstOrNull()?.uppercaseChar()?.toString() ?: "M"
+                tvAvatar.text = titleText.firstOrNull()?.uppercaseChar()?.toString() ?: "T"
                 tvAvatar.background = roundedBg(getAvatarColor(domainText), 19f)
 
                 val isActive = position == currentTabIndex

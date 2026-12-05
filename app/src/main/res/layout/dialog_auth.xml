@@ -13,7 +13,7 @@
         android:layout_gravity="center_horizontal"
         android:layout_marginBottom="12dp"
         android:gravity="center"
-        android:text="M"
+        android:text="T"
         android:textColor="#FFFFFF"
         android:textSize="22sp"
         android:textStyle="bold" />
@@ -23,7 +23,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:text="Sign In to Sync History"
+        android:text="Tasadduque Browser"
         android:textSize="19sp"
         android:textStyle="bold" />
 
