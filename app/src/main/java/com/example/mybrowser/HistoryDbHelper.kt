@@ -27,7 +27,7 @@ class HistoryDbHelper(context: Context) : SQLiteOpenHelper(context, "BrowserHist
         onCreate(db)
     }
 
-    fun addHistory(title: String, url: String) {
+    fun addHistory(title: String, url: String): String {
         val db = writableDatabase
         val currentTime = SimpleDateFormat("dd-MM-yyyy hh:mm a", Locale.getDefault()).format(Date())
         val values = ContentValues().apply {
@@ -36,6 +36,32 @@ class HistoryDbHelper(context: Context) : SQLiteOpenHelper(context, "BrowserHist
             put("visited_at", currentTime)
         }
         db.insert("history", null, values)
+        db.close()
+        return currentTime
+    }
+
+    fun addHistoryIfMissing(title: String, url: String, time: String) {
+        val db = writableDatabase
+        val cursor = db.rawQuery(
+            "SELECT id FROM history WHERE url = ? AND visited_at = ? LIMIT 1",
+            arrayOf(url, time)
+        )
+        val exists = cursor.moveToFirst()
+        cursor.close()
+        if (!exists) {
+            val values = ContentValues().apply {
+                put("title", title)
+                put("url", url)
+                put("visited_at", time)
+            }
+            db.insert("history", null, values)
+        }
+        db.close()
+    }
+
+    fun clearLocalCache() {
+        val db = writableDatabase
+        db.execSQL("DELETE FROM history")
         db.close()
     }
 

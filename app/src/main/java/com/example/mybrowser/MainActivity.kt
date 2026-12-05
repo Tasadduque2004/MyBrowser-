@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.Patterns
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -24,6 +25,9 @@ import android.webkit.*
 import android.widget.*
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
 import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
@@ -51,6 +55,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnMenu: ImageButton
     private lateinit var dbHelper: HistoryDbHelper
 
+    private lateinit var auth: FirebaseAuth
+    private lateinit var firestore: FirebaseFirestore
+
     private val tabs = mutableListOf<WebView>()
     private val loadingTabs = mutableSetOf<WebView>()
     private var currentTabIndex = -1
@@ -67,6 +74,9 @@ class MainActivity : AppCompatActivity() {
         isDarkMode = prefs.getBoolean("dark_mode", true)
 
         dbHelper = HistoryDbHelper(this)
+        auth = FirebaseAuth.getInstance()
+        firestore = FirebaseFirestore.getInstance()
+
         rootLayout = findViewById(R.id.rootLayout)
         llUrlPill = findViewById(R.id.llUrlPill)
         ivSecurity = findViewById(R.id.ivSecurity)
@@ -89,6 +99,12 @@ class MainActivity : AppCompatActivity() {
 
         applyTheme()
         createNewTab(HOME_URL)
+
+        if (auth.currentUser == null) {
+            showAuthDialog()
+        } else {
+            syncFromCloud()
+        }
 
         etUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -220,7 +236,6 @@ class MainActivity : AppCompatActivity() {
         btnMenu.setColorFilter(mutedIconColor)
         ivNewTab.setColorFilter(Color.WHITE)
 
-        // Refresh start page theme if currently visible
         for (wv in tabs) {
             if (wv.url?.startsWith(HOME_URL) == true) {
                 loadHomePage(wv)
@@ -271,6 +286,171 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun saveHistoryAndCloud(title: String, url: String) {
+        val timeStr = dbHelper.addHistory(title, url)
+        val uid = auth.currentUser?.uid ?: return
+        val data = hashMapOf(
+            "title" to title,
+            "url" to url,
+            "time" to timeStr,
+            "timestamp" to System.currentTimeMillis()
+        )
+        firestore.collection("users").document(uid).collection("history").add(data)
+    }
+
+    private fun syncFromCloud(onDone: (() -> Unit)? = null) {
+        val uid = auth.currentUser?.uid
+        if (uid == null) {
+            onDone?.invoke()
+            return
+        }
+        firestore.collection("users").document(uid).collection("history")
+            .orderBy("timestamp", Query.Direction.DESCENDING)
+            .limit(300)
+            .get()
+            .addOnSuccessListener { snap ->
+                for (doc in snap.documents.reversed()) {
+                    val t = doc.getString("title") ?: ""
+                    val u = doc.getString("url") ?: ""
+                    val tm = doc.getString("time") ?: ""
+                    if (u.isNotBlank()) {
+                        dbHelper.addHistoryIfMissing(t, u, tm)
+                    }
+                }
+                onDone?.invoke()
+            }
+            .addOnFailureListener {
+                onDone?.invoke()
+            }
+    }
+
+    private fun showAuthDialog() {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(R.layout.dialog_auth)
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        dialog.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                finish()
+                true
+            } else false
+        }
+
+        val root: LinearLayout = dialog.findViewById(R.id.authDialogRoot)
+        val tvOrb: TextView = dialog.findViewById(R.id.tvAuthOrb)
+        val tvTitle: TextView = dialog.findViewById(R.id.tvAuthTitle)
+        val tvSub: TextView = dialog.findViewById(R.id.tvAuthSubtitle)
+        val etEmail: EditText = dialog.findViewById(R.id.etAuthEmail)
+        val etPassword: EditText = dialog.findViewById(R.id.etAuthPassword)
+        val tvError: TextView = dialog.findViewById(R.id.tvAuthError)
+        val pbAuth: ProgressBar = dialog.findViewById(R.id.pbAuth)
+        val btnSignUp: TextView = dialog.findViewById(R.id.btnAuthSignUp)
+        val btnSignIn: TextView = dialog.findViewById(R.id.btnAuthSignIn)
+        val tvForgot: TextView = dialog.findViewById(R.id.tvAuthForgot)
+
+        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f)
+        tvOrb.background = roundedBg("#6366F1", 18f)
+        tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
+        tvSub.setTextColor(Color.parseColor(cTextSecondary()))
+        etEmail.background = roundedBg(cCard(), 14f, cCardStroke(), 1f)
+        etEmail.setTextColor(Color.parseColor(cTextPrimary()))
+        etEmail.setHintTextColor(Color.parseColor(cTextSecondary()))
+        etPassword.background = roundedBg(cCard(), 14f, cCardStroke(), 1f)
+        etPassword.setTextColor(Color.parseColor(cTextPrimary()))
+        etPassword.setHintTextColor(Color.parseColor(cTextSecondary()))
+        btnSignUp.background = roundedBg(cPillMuted(), 14f, cCardStroke(), 1f)
+        btnSignUp.setTextColor(Color.parseColor(cTextPrimary()))
+        btnSignIn.background = roundedBg("#6366F1", 14f)
+        tvForgot.setTextColor(Color.parseColor(if (isDarkMode) "#38BDF8" else "#2563EB"))
+
+        fun setBusy(busy: Boolean) {
+            pbAuth.visibility = if (busy) View.VISIBLE else View.GONE
+            btnSignIn.isEnabled = !busy
+            btnSignUp.isEnabled = !busy
+        }
+
+        fun onAuthSuccess(uid: String) {
+            val prefs = getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE)
+            val lastUid = prefs.getString("last_uid", "") ?: ""
+            if (lastUid.isNotEmpty() && lastUid != uid) {
+                dbHelper.clearLocalCache()
+            }
+            prefs.edit().putString("last_uid", uid).apply()
+            syncFromCloud {
+                setBusy(false)
+                dialog.dismiss()
+                Toast.makeText(this, "Synced with ${auth.currentUser?.email}", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnSignIn.setOnClickListener {
+            val email = etEmail.text.toString().trim()
+            val pass = etPassword.text.toString()
+            if (email.isEmpty() || pass.length < 6) {
+                tvError.text = "Enter valid email and password (min 6 chars)"
+                tvError.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            tvError.visibility = View.GONE
+            setBusy(true)
+            auth.signInWithEmailAndPassword(email, pass)
+                .addOnSuccessListener { res ->
+                    onAuthSuccess(res.user?.uid ?: "")
+                }
+                .addOnFailureListener { e ->
+                    setBusy(false)
+                    tvError.text = e.localizedMessage ?: "Sign in failed"
+                    tvError.visibility = View.VISIBLE
+                }
+        }
+
+        btnSignUp.setOnClickListener {
+            val email = etEmail.text.toString().trim()
+            val pass = etPassword.text.toString()
+            if (email.isEmpty() || pass.length < 6) {
+                tvError.text = "Enter valid email and password (min 6 chars)"
+                tvError.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            tvError.visibility = View.GONE
+            setBusy(true)
+            auth.createUserWithEmailAndPassword(email, pass)
+                .addOnSuccessListener { res ->
+                    onAuthSuccess(res.user?.uid ?: "")
+                }
+                .addOnFailureListener { e ->
+                    setBusy(false)
+                    tvError.text = e.localizedMessage ?: "Account creation failed"
+                    tvError.visibility = View.VISIBLE
+                }
+        }
+
+        tvForgot.setOnClickListener {
+            val email = etEmail.text.toString().trim()
+            if (email.isEmpty()) {
+                tvError.text = "Pehle apna email upar box mein likhein"
+                tvError.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            auth.sendPasswordResetEmail(email)
+                .addOnSuccessListener {
+                    Toast.makeText(this, "Password reset email sent to $email", Toast.LENGTH_LONG).show()
+                }
+                .addOnFailureListener { e ->
+                    tvError.text = e.localizedMessage ?: "Reset failed"
+                    tvError.visibility = View.VISIBLE
+                }
+        }
+
+        dialog.show()
+    }
+
     private fun buildHomeHtml(): String {
         val bg = if (isDarkMode) "#0B0F19" else "#F1F5F9"
         val card = if (isDarkMode) "#151B2B" else "#FFFFFF"
@@ -303,7 +483,7 @@ class MainActivity : AppCompatActivity() {
               <div class="hero">
                 <div class="orb">M</div>
                 <h1 class="title">MyBrowser</h1>
-                <div class="sub">Fast • Private-Free • Always Saved</div>
+                <div class="sub">Protected • Cloud Synced • HTTPS Only</div>
               </div>
               <form class="search-box" onsubmit="goSearch(event)">
                 <input id="q" type="text" placeholder="Search Google or type URL..." autocomplete="off">
@@ -358,8 +538,11 @@ class MainActivity : AppCompatActivity() {
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         settings.allowFileAccess = false
         settings.allowContentAccess = false
+        @Suppress("DEPRECATION")
         settings.allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
         settings.allowUniversalAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
         settings.setGeolocationEnabled(false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             settings.safeBrowsingEnabled = true
@@ -396,7 +579,7 @@ class MainActivity : AppCompatActivity() {
                     if (!loadedUrl.startsWith(HOME_URL) && view?.tag != loadedUrl) {
                         view?.tag = loadedUrl
                         val pageTitle = view?.title?.ifBlank { loadedUrl } ?: loadedUrl
-                        dbHelper.addHistory(pageTitle, loadedUrl)
+                        saveHistoryAndCloud(pageTitle, loadedUrl)
                     }
                 }
             }
@@ -569,7 +752,10 @@ class MainActivity : AppCompatActivity() {
         etSearch.setHintTextColor(Color.parseColor(cTextSecondary()))
         tvEmpty.setTextColor(Color.parseColor(cTextSecondary()))
 
-        val allHistory = dbHelper.getAllHistory()
+        val emailLabel = auth.currentUser?.email ?: "Local"
+        tvSub.text = "Syncing with $emailLabel..."
+
+        var allHistory = dbHelper.getAllHistory()
         val filteredHistory = allHistory.toMutableList()
 
         fun refreshEmptyState() {
@@ -632,23 +818,34 @@ class MainActivity : AppCompatActivity() {
         lvHistory.adapter = adapter
         refreshEmptyState()
 
+        fun applyFilter(q: String) {
+            filteredHistory.clear()
+            if (q.isEmpty()) {
+                filteredHistory.addAll(allHistory)
+            } else {
+                filteredHistory.addAll(allHistory.filter {
+                    it.title.contains(q, ignoreCase = true) || it.url.contains(q, ignoreCase = true)
+                })
+            }
+            adapter.notifyDataSetChanged()
+            refreshEmptyState()
+        }
+
         etSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val q = s?.toString()?.trim() ?: ""
-                filteredHistory.clear()
-                if (q.isEmpty()) {
-                    filteredHistory.addAll(allHistory)
-                } else {
-                    filteredHistory.addAll(allHistory.filter {
-                        it.title.contains(q, ignoreCase = true) || it.url.contains(q, ignoreCase = true)
-                    })
-                }
-                adapter.notifyDataSetChanged()
-                refreshEmptyState()
+                applyFilter(s?.toString()?.trim() ?: "")
             }
             override fun afterTextChanged(s: Editable?) {}
         })
+
+        syncFromCloud {
+            if (dialog.isShowing) {
+                allHistory = dbHelper.getAllHistory()
+                applyFilter(etSearch.text?.toString()?.trim() ?: "")
+                tvSub.text = "Synced: $emailLabel • Cannot delete"
+            }
+        }
 
         btnClose.setOnClickListener { dialog.dismiss() }
         dialog.show()
@@ -666,6 +863,10 @@ class MainActivity : AppCompatActivity() {
 
         val root: LinearLayout = dialog.findViewById(R.id.menuDialogRoot)
         val tvTitle: TextView = dialog.findViewById(R.id.tvMenuTitle)
+        val llAccountCard: LinearLayout = dialog.findViewById(R.id.llMenuAccountCard)
+        val tvAccountEmail: TextView = dialog.findViewById(R.id.tvMenuAccountEmail)
+        val btnSync: TextView = dialog.findViewById(R.id.btnMenuSync)
+        val btnSwitchAccount: TextView = dialog.findViewById(R.id.btnMenuSwitchAccount)
         val btnHome: LinearLayout = dialog.findViewById(R.id.btnMenuHome)
         val tvHomeLabel: TextView = dialog.findViewById(R.id.tvMenuHomeLabel)
         val btnTheme: LinearLayout = dialog.findViewById(R.id.btnMenuTheme)
@@ -685,6 +886,7 @@ class MainActivity : AppCompatActivity() {
             tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
 
             val rowBg = { roundedBg(cCard(), 14f, cCardStroke(), 1f) }
+            llAccountCard.background = rowBg()
             btnHome.background = rowBg()
             btnTheme.background = rowBg()
             btnDesktop.background = rowBg()
@@ -692,6 +894,12 @@ class MainActivity : AppCompatActivity() {
             btnShare.background = rowBg()
 
             val tc = Color.parseColor(cTextPrimary())
+            tvAccountEmail.setTextColor(tc)
+            tvAccountEmail.text = "👤 ${auth.currentUser?.email ?: "Not signed in"}"
+            btnSync.background = roundedBg("#6366F1", 12f)
+            btnSwitchAccount.background = roundedBg(cPillMuted(), 12f)
+            btnSwitchAccount.setTextColor(tc)
+
             tvHomeLabel.setTextColor(tc)
             tvThemeLabel.setTextColor(tc)
             tvDesktopLabel.setTextColor(tc)
@@ -708,6 +916,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         styleMenu()
+
+        btnSync.setOnClickListener {
+            Toast.makeText(this, "Syncing history...", Toast.LENGTH_SHORT).show()
+            syncFromCloud {
+                Toast.makeText(this, "Cloud history synced!", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnSwitchAccount.setOnClickListener {
+            auth.signOut()
+            dialog.dismiss()
+            showAuthDialog()
+        }
 
         btnHome.setOnClickListener {
             getCurrentWebView()?.let { loadHomePage(it) }
