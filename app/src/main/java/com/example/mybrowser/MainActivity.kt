@@ -25,6 +25,9 @@ import android.webkit.*
 import android.widget.*
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
@@ -43,6 +46,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etUrl: EditText
     private lateinit var btnClearUrl: ImageButton
     private lateinit var btnRefresh: ImageButton
+    private lateinit var llFindBar: LinearLayout
+    private lateinit var etFindQuery: EditText
+    private lateinit var tvFindCount: TextView
+    private lateinit var btnFindPrev: TextView
+    private lateinit var btnFindNext: TextView
+    private lateinit var btnFindClose: ImageButton
     private lateinit var progressBar: ProgressBar
     private lateinit var webContainer: FrameLayout
     private lateinit var llBottomOuter: LinearLayout
@@ -63,15 +72,20 @@ class MainActivity : AppCompatActivity() {
     private var currentTabIndex = -1
     private var isDarkMode = true
     private var isDesktopMode = false
+    private var textZoomPercent = 100
 
     private val badgeColors = arrayOf("#6366F1", "#06B6D4", "#EC4899", "#10B981", "#F59E0B", "#8B5CF6")
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
-
         val prefs = getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE)
         isDarkMode = prefs.getBoolean("dark_mode", true)
+        textZoomPercent = prefs.getInt("text_zoom", 100)
+        AppCompatDelegate.setDefaultNightMode(
+            if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+        )
+
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
 
         dbHelper = HistoryDbHelper(this)
         auth = FirebaseAuth.getInstance()
@@ -83,6 +97,12 @@ class MainActivity : AppCompatActivity() {
         etUrl = findViewById(R.id.etUrl)
         btnClearUrl = findViewById(R.id.btnClearUrl)
         btnRefresh = findViewById(R.id.btnRefresh)
+        llFindBar = findViewById(R.id.llFindBar)
+        etFindQuery = findViewById(R.id.etFindQuery)
+        tvFindCount = findViewById(R.id.tvFindCount)
+        btnFindPrev = findViewById(R.id.btnFindPrev)
+        btnFindNext = findViewById(R.id.btnFindNext)
+        btnFindClose = findViewById(R.id.btnFindClose)
         progressBar = findViewById(R.id.progressBar)
         webContainer = findViewById(R.id.webContainer)
         llBottomOuter = findViewById(R.id.llBottomOuter)
@@ -97,8 +117,19 @@ class MainActivity : AppCompatActivity() {
         val btnNewTab: FrameLayout = findViewById(R.id.btnNewTab)
         val btnTabs: FrameLayout = findViewById(R.id.btnTabs)
 
+        isDesktopMode = savedInstanceState?.getBoolean("saved_desktop", false) ?: false
         applyTheme()
-        createNewTab(HOME_URL)
+
+        val savedUrls = savedInstanceState?.getStringArrayList("saved_tabs")
+        if (!savedUrls.isNullOrEmpty()) {
+            for (u in savedUrls) {
+                createNewTab(u)
+            }
+            val idx = savedInstanceState.getInt("saved_tab_index", 0)
+            if (idx in tabs.indices) switchToTab(idx)
+        } else {
+            createNewTab(HOME_URL)
+        }
 
         if (auth.currentUser == null) {
             showAuthDialog()
@@ -109,7 +140,7 @@ class MainActivity : AppCompatActivity() {
         etUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
                 loadUrlOrSearch(etUrl.text.toString().trim())
-                hideKeyboardAndClearFocus()
+                hideKeyboard(etUrl)
                 true
             } else {
                 false
@@ -145,6 +176,29 @@ class MainActivity : AppCompatActivity() {
             etUrl.requestFocus()
         }
 
+        etFindQuery.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val q = s?.toString() ?: ""
+                if (q.isEmpty()) {
+                    getCurrentWebView()?.clearMatches()
+                    tvFindCount.text = "0/0"
+                } else {
+                    getCurrentWebView()?.findAllAsync(q)
+                }
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        btnFindNext.setOnClickListener { getCurrentWebView()?.findNext(true) }
+        btnFindPrev.setOnClickListener { getCurrentWebView()?.findNext(false) }
+        btnFindClose.setOnClickListener {
+            getCurrentWebView()?.clearMatches()
+            etFindQuery.setText("")
+            llFindBar.visibility = View.GONE
+            hideKeyboard(etFindQuery)
+        }
+
         btnBack.setOnClickListener {
             val wv = getCurrentWebView()
             if (wv != null && wv.canGoBack()) wv.goBack()
@@ -175,6 +229,10 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (llFindBar.visibility == View.VISIBLE) {
+                    btnFindClose.performClick()
+                    return
+                }
                 val wv = getCurrentWebView()
                 if (wv != null && wv.canGoBack()) {
                     wv.goBack()
@@ -183,6 +241,17 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val urls = ArrayList<String>()
+        for (wv in tabs) {
+            urls.add(wv.url ?: HOME_URL)
+        }
+        outState.putStringArrayList("saved_tabs", urls)
+        outState.putInt("saved_tab_index", currentTabIndex)
+        outState.putBoolean("saved_desktop", isDesktopMode)
     }
 
     private fun dp(value: Float): Float = value * resources.displayMetrics.density
@@ -209,6 +278,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyTheme() {
         val bgColor = Color.parseColor(cBgMain())
         val textColor = Color.parseColor(cTextPrimary())
+        val secColor = Color.parseColor(cTextSecondary())
         val mutedIconColor = Color.parseColor(if (isDarkMode) "#E2E8F0" else "#334155")
 
         window.statusBarColor = bgColor
@@ -220,27 +290,66 @@ class MainActivity : AppCompatActivity() {
         llBottomOuter.setBackgroundColor(bgColor)
 
         llUrlPill.background = roundedBg(cSurface(), 24f, cCardStroke(), 1f)
+        llFindBar.background = roundedBg(cSurface(), 0f, cCardStroke(), 1f)
+        etFindQuery.setTextColor(textColor)
+        etFindQuery.setHintTextColor(secColor)
+        tvFindCount.setTextColor(secColor)
+        btnFindPrev.setTextColor(textColor)
+        btnFindNext.setTextColor(textColor)
+        btnFindClose.setColorFilter(secColor)
+
         llBottomDock.background = roundedBg(cSurface(), 28f, cCardStroke(), 1f)
         ivNewTab.background = roundedBg("#6366F1", 19f)
         tvTabCount.background = roundedBg(cSurface(), 6f, if (isDarkMode) "#E2E8F0" else "#334155", 1.8f)
         tvTabCount.setTextColor(mutedIconColor)
 
         etUrl.setTextColor(textColor)
-        etUrl.setHintTextColor(Color.parseColor(cTextSecondary()))
+        etUrl.setHintTextColor(secColor)
 
         btnBack.setColorFilter(mutedIconColor)
         btnForward.setColorFilter(mutedIconColor)
         btnRefresh.setColorFilter(mutedIconColor)
-        btnClearUrl.setColorFilter(Color.parseColor(cTextSecondary()))
+        btnClearUrl.setColorFilter(secColor)
         btnHistory.setColorFilter(mutedIconColor)
         btnMenu.setColorFilter(mutedIconColor)
         ivNewTab.setColorFilter(Color.WHITE)
 
         for (wv in tabs) {
+            applyWebViewDarkAndDesktop(wv)
             if (wv.url?.startsWith(HOME_URL) == true) {
                 loadHomePage(wv)
             }
         }
+    }
+
+    private fun applyWebViewDarkAndDesktop(wv: WebView) {
+        val settings = wv.settings
+        wv.setBackgroundColor(Color.parseColor(cBgMain()))
+
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, isDarkMode)
+        } else if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+            @Suppress("DEPRECATION")
+            WebSettingsCompat.setForceDark(
+                settings,
+                if (isDarkMode) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
+            )
+        }
+
+        settings.userAgentString = if (isDesktopMode) DESKTOP_UA else null
+        settings.useWideViewPort = true
+        settings.loadWithOverviewMode = true
+        settings.textZoom = textZoomPercent
+        wv.setInitialScale(if (isDesktopMode) 50 else 0)
+    }
+
+    private fun toDesktopOrMobileUrl(url: String, toDesktop: Boolean): String {
+        if (!toDesktop) return url
+        return url
+            .replace("://m.youtube.com", "://www.youtube.com")
+            .replace("://m.facebook.com", "://www.facebook.com")
+            .replace("://mobile.twitter.com", "://x.com")
+            .replace(".m.wikipedia.org", ".wikipedia.org")
     }
 
     private fun getDisplayUrl(url: String?): String {
@@ -258,11 +367,11 @@ class MainActivity : AppCompatActivity() {
         return badgeColors[idx]
     }
 
-    private fun hideKeyboardAndClearFocus() {
-        etUrl.clearFocus()
+    private fun hideKeyboard(target: EditText) {
+        target.clearFocus()
         getCurrentWebView()?.requestFocus()
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.hideSoftInputFromWindow(etUrl.windowToken, 0)
+        imm.hideSoftInputFromWindow(target.windowToken, 0)
     }
 
     private fun getCurrentWebView(): WebView? {
@@ -400,9 +509,7 @@ class MainActivity : AppCompatActivity() {
             tvError.visibility = View.GONE
             setBusy(true)
             auth.signInWithEmailAndPassword(email, pass)
-                .addOnSuccessListener { res ->
-                    onAuthSuccess(res.user?.uid ?: "")
-                }
+                .addOnSuccessListener { res -> onAuthSuccess(res.user?.uid ?: "") }
                 .addOnFailureListener { e ->
                     setBusy(false)
                     tvError.text = e.localizedMessage ?: "Sign in failed"
@@ -421,9 +528,7 @@ class MainActivity : AppCompatActivity() {
             tvError.visibility = View.GONE
             setBusy(true)
             auth.createUserWithEmailAndPassword(email, pass)
-                .addOnSuccessListener { res ->
-                    onAuthSuccess(res.user?.uid ?: "")
-                }
+                .addOnSuccessListener { res -> onAuthSuccess(res.user?.uid ?: "") }
                 .addOnFailureListener { e ->
                     setBusy(false)
                     tvError.text = e.localizedMessage ?: "Account creation failed"
@@ -491,8 +596,8 @@ class MainActivity : AppCompatActivity() {
               </form>
               <div class="grid">
                 <a class="tile" href="https://www.google.com"><div class="badge" style="background:#4285F4">G</div><span class="label">Google</span></a>
-                <a class="tile" href="https://m.youtube.com"><div class="badge" style="background:#EF4444">Y</div><span class="label">YouTube</span></a>
-                <a class="tile" href="https://en.m.wikipedia.org"><div class="badge" style="background:#64748B">W</div><span class="label">Wikipedia</span></a>
+                <a class="tile" href="https://www.youtube.com"><div class="badge" style="background:#EF4444">Y</div><span class="label">YouTube</span></a>
+                <a class="tile" href="https://en.wikipedia.org"><div class="badge" style="background:#64748B">W</div><span class="label">Wikipedia</span></a>
                 <a class="tile" href="https://chatgpt.com"><div class="badge" style="background:#10A37F">C</div><span class="label">ChatGPT</span></a>
                 <a class="tile" href="https://news.google.com"><div class="badge" style="background:#F59E0B">N</div><span class="label">News</span></a>
                 <a class="tile" href="https://github.com"><div class="badge" style="background:#6366F1">H</div><span class="label">GitHub</span></a>
@@ -547,10 +652,18 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             settings.safeBrowsingEnabled = true
         }
-        if (isDesktopMode) settings.userAgentString = DESKTOP_UA
+
+        applyWebViewDarkAndDesktop(webView)
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
+
+        webView.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+            if (webView == getCurrentWebView()) {
+                val current = if (numberOfMatches > 0) activeMatchOrdinal + 1 else 0
+                tvFindCount.text = "$current/$numberOfMatches"
+            }
+        }
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -572,6 +685,12 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, loadedUrl)
                 if (view != null) loadingTabs.remove(view)
                 if (!loadedUrl.isNullOrEmpty() && loadedUrl != "about:blank") {
+                    if (isDesktopMode && !loadedUrl.startsWith(HOME_URL)) {
+                        view?.evaluateJavascript(
+                            "(function(){var m=document.querySelector('meta[name=\"viewport\"]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.setAttribute('content','width=1280, initial-scale=0.35');})();",
+                            null
+                        )
+                    }
                     if (view == getCurrentWebView()) {
                         if (!etUrl.hasFocus()) etUrl.setText(getDisplayUrl(loadedUrl))
                         updateNavButtons()
@@ -601,10 +720,10 @@ class MainActivity : AppCompatActivity() {
         webContainer.addView(webView)
         tabs.add(webView)
         switchToTab(tabs.size - 1)
-        if (url == HOME_URL) {
+        if (url.startsWith(HOME_URL)) {
             loadHomePage(webView)
         } else {
-            webView.loadUrl(url)
+            webView.loadUrl(toDesktopOrMobileUrl(url, isDesktopMode))
         }
     }
 
@@ -857,7 +976,7 @@ class MainActivity : AppCompatActivity() {
         dialog.setContentView(R.layout.dialog_menu)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.window?.setLayout(
-            (resources.displayMetrics.widthPixels * 0.90).toInt(),
+            (resources.displayMetrics.widthPixels * 0.92).toInt(),
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
 
@@ -867,19 +986,33 @@ class MainActivity : AppCompatActivity() {
         val tvAccountEmail: TextView = dialog.findViewById(R.id.tvMenuAccountEmail)
         val btnSync: TextView = dialog.findViewById(R.id.btnMenuSync)
         val btnSwitchAccount: TextView = dialog.findViewById(R.id.btnMenuSwitchAccount)
-        val btnHome: LinearLayout = dialog.findViewById(R.id.btnMenuHome)
-        val tvHomeLabel: TextView = dialog.findViewById(R.id.tvMenuHomeLabel)
+
+        val btnTileHome: LinearLayout = dialog.findViewById(R.id.btnTileHome)
+        val tvTileHome: TextView = dialog.findViewById(R.id.tvTileHome)
+        val btnTileReload: LinearLayout = dialog.findViewById(R.id.btnTileReload)
+        val tvTileReload: TextView = dialog.findViewById(R.id.tvTileReload)
+        val btnTileCopy: LinearLayout = dialog.findViewById(R.id.btnTileCopy)
+        val tvTileCopy: TextView = dialog.findViewById(R.id.tvTileCopy)
+        val btnTileShare: LinearLayout = dialog.findViewById(R.id.btnTileShare)
+        val tvTileShare: TextView = dialog.findViewById(R.id.tvTileShare)
+
         val btnTheme: LinearLayout = dialog.findViewById(R.id.btnMenuTheme)
         val tvThemeIcon: TextView = dialog.findViewById(R.id.tvMenuThemeIcon)
         val tvThemeLabel: TextView = dialog.findViewById(R.id.tvMenuThemeLabel)
         val tvThemeBadge: TextView = dialog.findViewById(R.id.tvMenuThemeBadge)
+
         val btnDesktop: LinearLayout = dialog.findViewById(R.id.btnMenuDesktop)
         val tvDesktopLabel: TextView = dialog.findViewById(R.id.tvMenuDesktopLabel)
         val tvDesktopBadge: TextView = dialog.findViewById(R.id.tvMenuDesktopBadge)
-        val btnCopy: LinearLayout = dialog.findViewById(R.id.btnMenuCopy)
-        val tvCopyLabel: TextView = dialog.findViewById(R.id.tvMenuCopyLabel)
-        val btnShare: LinearLayout = dialog.findViewById(R.id.btnMenuShare)
-        val tvShareLabel: TextView = dialog.findViewById(R.id.tvMenuShareLabel)
+
+        val btnFind: LinearLayout = dialog.findViewById(R.id.btnMenuFind)
+        val tvFindLabel: TextView = dialog.findViewById(R.id.tvMenuFindLabel)
+
+        val llZoomRow: LinearLayout = dialog.findViewById(R.id.llMenuZoomRow)
+        val tvZoomLabel: TextView = dialog.findViewById(R.id.tvMenuZoomLabel)
+        val btnZoomMinus: TextView = dialog.findViewById(R.id.btnZoomMinus)
+        val tvZoomValue: TextView = dialog.findViewById(R.id.tvZoomValue)
+        val btnZoomPlus: TextView = dialog.findViewById(R.id.btnZoomPlus)
 
         fun styleMenu() {
             root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f)
@@ -887,11 +1020,14 @@ class MainActivity : AppCompatActivity() {
 
             val rowBg = { roundedBg(cCard(), 14f, cCardStroke(), 1f) }
             llAccountCard.background = rowBg()
-            btnHome.background = rowBg()
+            btnTileHome.background = rowBg()
+            btnTileReload.background = rowBg()
+            btnTileCopy.background = rowBg()
+            btnTileShare.background = rowBg()
             btnTheme.background = rowBg()
             btnDesktop.background = rowBg()
-            btnCopy.background = rowBg()
-            btnShare.background = rowBg()
+            btnFind.background = rowBg()
+            llZoomRow.background = rowBg()
 
             val tc = Color.parseColor(cTextPrimary())
             tvAccountEmail.setTextColor(tc)
@@ -900,15 +1036,26 @@ class MainActivity : AppCompatActivity() {
             btnSwitchAccount.background = roundedBg(cPillMuted(), 12f)
             btnSwitchAccount.setTextColor(tc)
 
-            tvHomeLabel.setTextColor(tc)
+            tvTileHome.setTextColor(tc)
+            tvTileReload.setTextColor(tc)
+            tvTileCopy.setTextColor(tc)
+            tvTileShare.setTextColor(tc)
             tvThemeLabel.setTextColor(tc)
             tvDesktopLabel.setTextColor(tc)
-            tvCopyLabel.setTextColor(tc)
-            tvShareLabel.setTextColor(tc)
+            tvFindLabel.setTextColor(tc)
+            tvZoomLabel.setTextColor(tc)
+            tvZoomValue.setTextColor(tc)
+
+            btnZoomMinus.background = roundedBg(cPillMuted(), 10f)
+            btnZoomMinus.setTextColor(tc)
+            btnZoomPlus.background = roundedBg(cPillMuted(), 10f)
+            btnZoomPlus.setTextColor(tc)
+            tvZoomValue.text = "$textZoomPercent%"
 
             tvThemeIcon.text = if (isDarkMode) "🌙" else "☀️"
-            tvThemeBadge.text = if (isDarkMode) "DARK" else "LIGHT"
-            tvThemeBadge.background = roundedBg("#6366F1", 12f)
+            tvThemeBadge.text = if (isDarkMode) "ON" else "OFF"
+            tvThemeBadge.background = roundedBg(if (isDarkMode) "#6366F1" else cPillMuted(), 12f)
+            tvThemeBadge.setTextColor(if (isDarkMode) Color.WHITE else tc)
 
             tvDesktopBadge.text = if (isDesktopMode) "ON" else "OFF"
             tvDesktopBadge.background = roundedBg(if (isDesktopMode) "#06B6D4" else cPillMuted(), 12f)
@@ -930,32 +1077,20 @@ class MainActivity : AppCompatActivity() {
             showAuthDialog()
         }
 
-        btnHome.setOnClickListener {
+        btnTileHome.setOnClickListener {
             getCurrentWebView()?.let { loadHomePage(it) }
             dialog.dismiss()
         }
 
-        btnTheme.setOnClickListener {
-            isDarkMode = !isDarkMode
-            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE)
-                .edit().putBoolean("dark_mode", isDarkMode).apply()
-            applyTheme()
-            styleMenu()
+        btnTileReload.setOnClickListener {
+            val wv = getCurrentWebView()
+            if (wv != null) {
+                if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv) else wv.reload()
+            }
+            dialog.dismiss()
         }
 
-        btnDesktop.setOnClickListener {
-            isDesktopMode = !isDesktopMode
-            for (wv in tabs) {
-                wv.settings.userAgentString = if (isDesktopMode) DESKTOP_UA else null
-            }
-            val current = getCurrentWebView()
-            if (current != null && current.url?.startsWith(HOME_URL) == false) {
-                current.reload()
-            }
-            styleMenu()
-        }
-
-        btnCopy.setOnClickListener {
+        btnTileCopy.setOnClickListener {
             val url = getCurrentWebView()?.url ?: ""
             if (url.isNotEmpty() && !url.startsWith(HOME_URL)) {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -967,7 +1102,7 @@ class MainActivity : AppCompatActivity() {
             dialog.dismiss()
         }
 
-        btnShare.setOnClickListener {
+        btnTileShare.setOnClickListener {
             val url = getCurrentWebView()?.url ?: ""
             if (url.isNotEmpty() && !url.startsWith(HOME_URL)) {
                 val intent = Intent(Intent.ACTION_SEND).apply {
@@ -981,6 +1116,65 @@ class MainActivity : AppCompatActivity() {
             dialog.dismiss()
         }
 
+        btnTheme.setOnClickListener {
+            isDarkMode = !isDarkMode
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE)
+                .edit().putBoolean("dark_mode", isDarkMode).apply()
+            dialog.dismiss()
+            AppCompatDelegate.setDefaultNightMode(
+                if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+            )
+            Toast.makeText(
+                this,
+                if (isDarkMode) "🌙 Dark Mode ON" else "☀️ Light Mode ON",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        btnDesktop.setOnClickListener {
+            isDesktopMode = !isDesktopMode
+            for (wv in tabs) {
+                applyWebViewDarkAndDesktop(wv)
+            }
+            val current = getCurrentWebView()
+            val curUrl = current?.url ?: ""
+            if (current != null && curUrl.isNotEmpty() && !curUrl.startsWith(HOME_URL)) {
+                val target = toDesktopOrMobileUrl(curUrl, isDesktopMode)
+                if (target != curUrl) {
+                    current.loadUrl(target)
+                } else {
+                    current.reload()
+                }
+            }
+            Toast.makeText(
+                this,
+                if (isDesktopMode) "💻 Desktop Site ON" else "📱 Mobile Site ON",
+                Toast.LENGTH_SHORT
+            ).show()
+            dialog.dismiss()
+        }
+
+        btnFind.setOnClickListener {
+            dialog.dismiss()
+            llFindBar.visibility = View.VISIBLE
+            etFindQuery.requestFocus()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(etFindQuery, InputMethodManager.SHOW_IMPLICIT)
+        }
+
+        fun updateZoom(delta: Int) {
+            textZoomPercent = (textZoomPercent + delta).coerceIn(70, 160)
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE)
+                .edit().putInt("text_zoom", textZoomPercent).apply()
+            for (wv in tabs) {
+                wv.settings.textZoom = textZoomPercent
+            }
+            tvZoomValue.text = "$textZoomPercent%"
+        }
+
+        btnZoomMinus.setOnClickListener { updateZoom(-10) }
+        btnZoomPlus.setOnClickListener { updateZoom(10) }
+
         dialog.show()
     }
 
@@ -993,7 +1187,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             "https://www.google.com/search?q=${input.replace(" ", "+")}"
         }
-        getCurrentWebView()?.loadUrl(url)
+        getCurrentWebView()?.loadUrl(toDesktopOrMobileUrl(url, isDesktopMode))
     }
 
     override fun onDestroy() {

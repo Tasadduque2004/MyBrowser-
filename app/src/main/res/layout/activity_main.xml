@@ -65,7 +65,65 @@
             android:src="@drawable/ic_refresh" />
     </LinearLayout>
 
-    <!-- Indigo-Cyan Gradient Loading Bar -->
+    <!-- Find in Page Bar -->
+    <LinearLayout
+        android:id="@+id/llFindBar"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:visibility="gone">
+
+        <EditText
+            android:id="@+id/etFindQuery"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:background="@null"
+            android:hint="Find on page..."
+            android:imeOptions="actionSearch"
+            android:singleLine="true"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/tvFindCount"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="8dp"
+            android:text="0/0"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btnFindPrev"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="▲"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/btnFindNext"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="▼"
+            android:textSize="13sp" />
+
+        <ImageButton
+            android:id="@+id/btnFindClose"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:padding="6dp"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+    <!-- Gradient Loading Bar -->
     <ProgressBar
         android:id="@+id/progressBar"
         style="?android:attr/progressBarStyleHorizontal"
