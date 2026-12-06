@@ -233,7 +233,8 @@ class MainActivity : AppCompatActivity() {
             if (incomingUrl != null) createNewTab(incomingUrl)
         } else createNewTab(incomingUrl ?: HOME_URL)
 
-        if (auth.currentUser == null) showAuthDialog() else syncFromCloud()
+        val isGuest = prefs.getBoolean("guest_mode", false)
+        if (auth.currentUser == null && !isGuest) showAuthDialog() else if (auth.currentUser != null) syncFromCloud()
 
         etUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -622,7 +623,7 @@ class MainActivity : AppCompatActivity() {
         val llPassBox: LinearLayout = dialog.findViewById(R.id.llPassBox); val etPassword: EditText = dialog.findViewById(R.id.etAuthPassword); val btnTogglePass: ImageButton = dialog.findViewById(R.id.btnTogglePass)
         val llConfirmBox: LinearLayout = dialog.findViewById(R.id.llConfirmPassBox); val etConfirm: EditText = dialog.findViewById(R.id.etAuthConfirmPassword); val btnToggleConfirm: ImageButton = dialog.findViewById(R.id.btnToggleConfirmPass)
         val tvError: TextView = dialog.findViewById(R.id.tvAuthError); val pbAuth: ProgressBar = dialog.findViewById(R.id.pbAuth)
-        val btnSubmit: TextView = dialog.findViewById(R.id.btnAuthSubmit); val tvForgot: TextView = dialog.findViewById(R.id.tvAuthForgot)
+        val btnSubmit: TextView = dialog.findViewById(R.id.btnAuthSubmit); val tvForgot: TextView = dialog.findViewById(R.id.tvAuthForgot); val btnGuest: TextView = dialog.findViewById(R.id.btnAuthGuest)
 
         var isSignUp = false; var showPass = false; var showConfirm = false
         root.background = roundedBg(cBgMain(), 26f, cCardStroke(), 1.2f); tvOrb.background = gradientBg(accStart(), accEnd(), 18f)
@@ -633,7 +634,7 @@ class MainActivity : AppCompatActivity() {
         etPassword.setTextColor(Color.parseColor(cTextPrimary())); etPassword.setHintTextColor(Color.parseColor(cTextSecondary()))
         etConfirm.setTextColor(Color.parseColor(cTextPrimary())); etConfirm.setHintTextColor(Color.parseColor(cTextSecondary()))
         btnTogglePass.setColorFilter(Color.parseColor(cTextSecondary())); btnToggleConfirm.setColorFilter(Color.parseColor(cTextSecondary()))
-        btnSubmit.background = gradientBg(accStart(), accEnd(), 15f); tvForgot.setTextColor(Color.parseColor(accStart()))
+        btnSubmit.background = gradientBg(accStart(), accEnd(), 15f); tvForgot.setTextColor(Color.parseColor(accStart())); btnGuest.setTextColor(Color.parseColor(cTextSecondary()))
         animateDialogEntry(root)
 
         fun updateMode() {
@@ -671,7 +672,7 @@ class MainActivity : AppCompatActivity() {
         fun onAuthSuccess(uid: String) {
             val prefs = getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE); val lastUid = prefs.getString("last_uid", "") ?: ""
             if (lastUid.isNotEmpty() && lastUid != uid) dbHelper.clearLocalCache()
-            prefs.edit().putString("last_uid", uid).apply()
+            prefs.edit().putString("last_uid", uid).putBoolean("guest_mode", false).apply()
             syncFromCloud { setBusy(false); dialog.dismiss(); Toast.makeText(this, "Synced with ${auth.currentUser?.email}", Toast.LENGTH_SHORT).show() }
         }
 
@@ -685,6 +686,7 @@ class MainActivity : AppCompatActivity() {
             task.addOnSuccessListener { onAuthSuccess(it.user?.uid ?: "") }.addOnFailureListener { setBusy(false); tvError.text = it.localizedMessage ?: "Authentication failed"; tvError.visibility = View.VISIBLE }
         }
 
+        btnGuest.setOnClickListener { getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("guest_mode", true).apply(); dialog.dismiss(); Toast.makeText(this, "Guest Local Mode ON", Toast.LENGTH_SHORT).show() }
         tvForgot.setOnClickListener {
             val em = etEmail.text.toString().trim(); if (em.isEmpty()) { tvError.text = "Pehle apna email upar likhein"; tvError.visibility = View.VISIBLE; return@setOnClickListener }
             auth.sendPasswordResetEmail(em).addOnSuccessListener { Toast.makeText(this, "Reset link sent to $em", Toast.LENGTH_LONG).show() }.addOnFailureListener { tvError.text = it.localizedMessage ?: "Reset failed"; tvError.visibility = View.VISIBLE }
@@ -1132,8 +1134,8 @@ class MainActivity : AppCompatActivity() {
             llAccentRow.background = rowBg(); btnDownloads.background = rowBg(); btnBookmarksList.background = rowBg()
             btnReader.background = rowBg(); btnPdf.background = rowBg(); btnFind.background = rowBg(); btnAdBlock.background = rowBg(); btnTheme.background = rowBg(); btnDesktop.background = rowBg(); llZoomRow.background = rowBg()
             val tc = Color.parseColor(cTextPrimary())
-            tvAccountEmail.setTextColor(tc); tvAccountEmail.text = "👤 ${auth.currentUser?.email ?: "Not signed in"}"
-            btnSync.background = gradientBg(accStart(), accEnd(), 12f); btnSwitchAccount.background = roundedBg(cPillMuted(), 12f); btnSwitchAccount.setTextColor(tc)
+            tvAccountEmail.setTextColor(tc); tvAccountEmail.text = "👤 ${auth.currentUser?.email ?: "Guest (Local Mode)"}"
+            btnSync.background = gradientBg(accStart(), accEnd(), 12f); btnSwitchAccount.background = roundedBg(cPillMuted(), 12f); btnSwitchAccount.setTextColor(tc); btnSwitchAccount.text = if (auth.currentUser == null) "Sign In" else "Switch"
             val curUrl = getCurrentWebView()?.url ?: ""
             val savedBm = curUrl.isNotEmpty() && !curUrl.startsWith(HOME_URL) && dbHelper.isBookmarked(curUrl)
             tvTileBookmarkIcon.text = if (savedBm) "🌟" else "⭐"; tvTileBookmark.text = if (savedBm) "Saved" else "Save"
