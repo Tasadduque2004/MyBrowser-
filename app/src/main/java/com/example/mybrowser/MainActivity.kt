@@ -22,6 +22,8 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.provider.MediaStore
 import android.speech.RecognizerIntent
 import android.text.Editable
@@ -941,6 +943,18 @@ class MainActivity : AppCompatActivity() {
         refreshEmpty(); btnClose.setOnClickListener { dialog.dismiss() }; dialog.show()
     }
 
+    private fun savePageAsPdf() {
+        val wv = getCurrentWebView() ?: return
+        val curUrl = wv.url ?: ""
+        if (curUrl.isEmpty() || curUrl.startsWith(HOME_URL)) {
+            Toast.makeText(this, "PDF save karne ke liye pehle koi page ya form kholein", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val pm = getSystemService(Context.PRINT_SERVICE) as PrintManager
+        val title = (wv.title ?: "Tasadduque_Page").replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val jobName = "${title}_${System.currentTimeMillis() / 1000}"
+        pm.print(jobName, wv.createPrintDocumentAdapter(jobName), PrintAttributes.Builder().build())
+    }
     private fun openReaderMode() {
         val wv = getCurrentWebView() ?: return; val curUrl = wv.url ?: ""
         if (curUrl.isEmpty() || curUrl.startsWith(HOME_URL)) { Toast.makeText(this, "Reader Mode ke liye pehle koi article kholein", Toast.LENGTH_SHORT).show(); return }
@@ -1102,6 +1116,7 @@ class MainActivity : AppCompatActivity() {
         val btnDownloads: LinearLayout = dialog.findViewById(R.id.btnMenuDownloads); val tvDownloadsLabel: TextView = dialog.findViewById(R.id.tvMenuDownloadsLabel); val tvDownloadsCount: TextView = dialog.findViewById(R.id.tvMenuDownloadsCount)
         val btnBookmarksList: LinearLayout = dialog.findViewById(R.id.btnMenuBookmarksList); val tvBookmarksLabel: TextView = dialog.findViewById(R.id.tvMenuBookmarksLabel); val tvBookmarksCount: TextView = dialog.findViewById(R.id.tvMenuBookmarksCount)
         val btnReader: LinearLayout = dialog.findViewById(R.id.btnMenuReader); val tvReaderLabel: TextView = dialog.findViewById(R.id.tvMenuReaderLabel)
+        val btnPdf: LinearLayout = dialog.findViewById(R.id.btnMenuPdf); val tvPdfLabel: TextView = dialog.findViewById(R.id.tvMenuPdfLabel)
         val btnFind: LinearLayout = dialog.findViewById(R.id.btnMenuFind); val tvFindLabel: TextView = dialog.findViewById(R.id.tvMenuFindLabel)
         val btnAdBlock: LinearLayout = dialog.findViewById(R.id.btnMenuAdBlock); val tvAdBlockLabel: TextView = dialog.findViewById(R.id.tvMenuAdBlockLabel); val tvAdBlockBadge: TextView = dialog.findViewById(R.id.tvMenuAdBlockBadge)
         val btnTheme: LinearLayout = dialog.findViewById(R.id.btnMenuTheme); val tvThemeIcon: TextView = dialog.findViewById(R.id.tvMenuThemeIcon); val tvThemeLabel: TextView = dialog.findViewById(R.id.tvMenuThemeLabel); val tvThemeBadge: TextView = dialog.findViewById(R.id.tvMenuThemeBadge)
@@ -1115,7 +1130,7 @@ class MainActivity : AppCompatActivity() {
             val rowBg = { roundedBg(cCard(), 14f, cCardStroke(), 1f) }
             llAccountCard.background = rowBg(); btnTileHome.background = rowBg(); btnTileBookmark.background = rowBg(); btnTileCopy.background = rowBg(); btnTileShare.background = rowBg()
             llAccentRow.background = rowBg(); btnDownloads.background = rowBg(); btnBookmarksList.background = rowBg()
-            btnReader.background = rowBg(); btnFind.background = rowBg(); btnAdBlock.background = rowBg(); btnTheme.background = rowBg(); btnDesktop.background = rowBg(); llZoomRow.background = rowBg()
+            btnReader.background = rowBg(); btnPdf.background = rowBg(); btnFind.background = rowBg(); btnAdBlock.background = rowBg(); btnTheme.background = rowBg(); btnDesktop.background = rowBg(); llZoomRow.background = rowBg()
             val tc = Color.parseColor(cTextPrimary())
             tvAccountEmail.setTextColor(tc); tvAccountEmail.text = "👤 ${auth.currentUser?.email ?: "Not signed in"}"
             btnSync.background = gradientBg(accStart(), accEnd(), 12f); btnSwitchAccount.background = roundedBg(cPillMuted(), 12f); btnSwitchAccount.setTextColor(tc)
@@ -1127,7 +1142,7 @@ class MainActivity : AppCompatActivity() {
             for (i in dots.indices) dots[i].background = gradientBg(ACCENTS[i].startHex, ACCENTS[i].endHex, 12f, if (i == accentIdx) cTextPrimary() else null, if (i == accentIdx) 2.5f else 0f)
             tvDownloadsLabel.setTextColor(tc); tvDownloadsCount.text = "${dbHelper.getAllDownloads().size}"; tvDownloadsCount.background = roundedBg(cPillMuted(), 10f); tvDownloadsCount.setTextColor(tc)
             tvBookmarksLabel.setTextColor(tc); tvBookmarksCount.text = "${dbHelper.getAllBookmarks().size}"; tvBookmarksCount.background = roundedBg(cPillMuted(), 10f); tvBookmarksCount.setTextColor(tc)
-            tvReaderLabel.setTextColor(tc); tvFindLabel.setTextColor(tc)
+            tvReaderLabel.setTextColor(tc); tvPdfLabel.setTextColor(tc); tvFindLabel.setTextColor(tc)
             tvAdBlockLabel.setTextColor(tc); tvAdBlockLabel.text = "Ad Blocker (${blockedAdsCount.get()} blocked)"
             tvAdBlockBadge.text = if (isAdBlockEnabled) "ON" else "OFF"; tvAdBlockBadge.background = roundedBg(if (isAdBlockEnabled) "#10B981" else cPillMuted(), 12f); tvAdBlockBadge.setTextColor(if (isAdBlockEnabled) Color.WHITE else tc)
             tvThemeLabel.setTextColor(tc); tvDesktopLabel.setTextColor(tc); tvZoomLabel.setTextColor(tc); tvZoomValue.setTextColor(tc)
@@ -1148,6 +1163,7 @@ class MainActivity : AppCompatActivity() {
         btnDownloads.setOnClickListener { dialog.dismiss(); showDownloadsDialog() }
         btnBookmarksList.setOnClickListener { dialog.dismiss(); showBookmarksDialog() }
         btnReader.setOnClickListener { dialog.dismiss(); openReaderMode() }
+        btnPdf.setOnClickListener { dialog.dismiss(); savePageAsPdf() }
         btnAdBlock.setOnClickListener {
             isAdBlockEnabled = !isAdBlockEnabled; getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("ad_block", isAdBlockEnabled).apply()
             styleMenu(); getCurrentWebView()?.let { if (it.url?.startsWith(HOME_URL) == false) it.reload() }

@@ -14,13 +14,29 @@ android {
         applicationId = "com.example.mybrowser"
         minSdk = 24
         targetSdk = 34
-        versionCode = 5
-        versionName = "3.1"
+        versionCode = 6
+        versionName = "3.2"
+    }
+
+    signingConfigs {
+        create("release") {
+            val ks = file("release.p12")
+            if (ks.exists()) {
+                storeFile = ks
+                storePassword = System.getenv("KEYSTORE_PASS") ?: "TasadduqueKey2026"
+                keyAlias = "tasadduque"
+                keyPassword = System.getenv("KEYSTORE_PASS") ?: "TasadduqueKey2026"
+                storeType = "PKCS12"
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (file("release.p12").exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

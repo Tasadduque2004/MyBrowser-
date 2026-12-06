@@ -49,11 +49,14 @@
             <TextView android:id="@+id/tvMenuBookmarksCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingHorizontal="10dp" android:paddingVertical="3dp" android:text="0" android:textSize="11sp" android:textStyle="bold" />
         </LinearLayout>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:orientation="horizontal">
-            <LinearLayout android:id="@+id/btnMenuReader" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="4dp" android:layout_weight="1" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="horizontal" android:padding="12dp">
-                <TextView android:id="@+id/tvMenuReaderLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📖 Reader Mode" android:textSize="13sp" android:textStyle="bold" />
+            <LinearLayout android:id="@+id/btnMenuReader" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="3dp" android:layout_weight="1" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="horizontal" android:paddingVertical="12dp">
+                <TextView android:id="@+id/tvMenuReaderLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📖 Reader" android:textSize="12sp" android:textStyle="bold" />
             </LinearLayout>
-            <LinearLayout android:id="@+id/btnMenuFind" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_weight="1" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="horizontal" android:padding="12dp">
-                <TextView android:id="@+id/tvMenuFindLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔍 Find Page" android:textSize="13sp" android:textStyle="bold" />
+            <LinearLayout android:id="@+id/btnMenuPdf" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginHorizontal="3dp" android:layout_weight="1" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="horizontal" android:paddingVertical="12dp">
+                <TextView android:id="@+id/tvMenuPdfLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🖨️ Save PDF" android:textSize="12sp" android:textStyle="bold" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/btnMenuFind" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="3dp" android:layout_weight="1" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="horizontal" android:paddingVertical="12dp">
+                <TextView android:id="@+id/tvMenuFindLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔍 Find" android:textSize="12sp" android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
         <LinearLayout android:id="@+id/btnMenuAdBlock" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:padding="12dp">
