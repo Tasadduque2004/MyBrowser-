@@ -19,12 +19,15 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.Base64
 import android.util.Patterns
+import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -43,12 +46,14 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import org.json.JSONArray
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
@@ -56,6 +61,16 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val HOME_URL = "https://mybrowser.local/"
         private const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        private val AD_HOSTS = setOf(
+            "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
+            "adnxs.com", "pubmatic.com", "taboola.com", "outbrain.com", "criteo.com", "moatads.com",
+            "scorecardresearch.com", "quantserve.com", "amazon-adsystem.com", "adsrvr.org",
+            "rubiconproject.com", "openx.net", "casalemedia.com", "advertising.com", "bidswitch.net",
+            "sharethrough.com", "smartadserver.com", "media.net", "popads.net", "popcash.net",
+            "propellerads.com", "adsterra.com", "mgid.com", "revcontent.com", "mc.yandex.ru",
+            "admob.com", "applovin.com", "vungle.com", "inmobi.com", "chartboost.com",
+            "hotjar.com", "mixpanel.com", "appsflyer.com", "adjust.com", "ads.yahoo.com"
+        )
     }
 
     data class SuggestionItem(val text: String, val url: String, val isHistory: Boolean)
@@ -66,6 +81,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ivSecurity: ImageView
     private lateinit var etUrl: EditText
     private lateinit var btnClearUrl: ImageButton
+    private lateinit var btnVoice: ImageButton
     private lateinit var btnRefresh: ImageButton
     private lateinit var llFindBar: LinearLayout
     private lateinit var etFindQuery: EditText
@@ -85,7 +101,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnHistory: ImageButton
     private lateinit var btnMenu: ImageButton
     private lateinit var dbHelper: HistoryDbHelper
-
     private lateinit var auth: FirebaseAuth
     private lateinit var firestore: FirebaseFirestore
 
@@ -94,7 +109,9 @@ class MainActivity : AppCompatActivity() {
     private var currentTabIndex = -1
     private var isDarkMode = false
     private var isDesktopMode = false
+    private var isAdBlockEnabled = true
     private var textZoomPercent = 100
+    private val blockedAdsCount = AtomicInteger(0)
 
     private val suggestExecutor = Executors.newSingleThreadExecutor()
     private val suggestionItems = mutableListOf<SuggestionItem>()
@@ -112,76 +129,47 @@ class MainActivity : AppCompatActivity() {
 
     private val badgeColors = arrayOf("#6366F1", "#06B6D4", "#EC4899", "#10B981", "#F59E0B", "#8B5CF6")
 
-    private val fileChooserLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val callback = filePathCallback
-        filePathCallback = null
-        val camUri = cameraPhotoUri
-        val camFile = cameraPhotoFile
-        cameraPhotoUri = null
-        cameraPhotoFile = null
+    private val voiceLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+            if (!spoken.isNullOrEmpty()) { lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl); loadUrlOrSearch(spoken) }
+        }
+    }
 
+    private val fileChooserLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val callback = filePathCallback; filePathCallback = null
+        val camUri = cameraPhotoUri; val camFile = cameraPhotoFile
+        cameraPhotoUri = null; cameraPhotoFile = null
         if (callback == null) return@registerForActivityResult
-        if (result.resultCode != Activity.RESULT_OK) {
-            camFile?.delete()
-            callback.onReceiveValue(null)
-            return@registerForActivityResult
-        }
-
-        val data = result.data
-        val uris = mutableListOf<Uri>()
-        val clip = data?.clipData
-        if (clip != null) {
-            for (i in 0 until clip.itemCount) clip.getItemAt(i)?.uri?.let { uris.add(it) }
-        } else if (data?.data != null) {
-            uris.add(data.data!!)
-        } else if (camUri != null && camFile != null && camFile.exists() && camFile.length() > 0) {
-            uris.add(camUri)
-        }
-        if (uris.isEmpty() || (data?.data != null || clip != null)) {
-            if (camUri != null && !uris.contains(camUri)) camFile?.delete()
-        }
+        if (result.resultCode != Activity.RESULT_OK) { camFile?.delete(); callback.onReceiveValue(null); return@registerForActivityResult }
+        val data = result.data; val uris = mutableListOf<Uri>(); val clip = data?.clipData
+        if (clip != null) { for (i in 0 until clip.itemCount) clip.getItemAt(i)?.uri?.let { uris.add(it) } }
+        else if (data?.data != null) uris.add(data.data!!)
+        else if (camUri != null && camFile != null && camFile.exists() && camFile.length() > 0) uris.add(camUri)
+        if (uris.isEmpty() || (data?.data != null || clip != null)) { if (camUri != null && !uris.contains(camUri)) camFile?.delete() }
         callback.onReceiveValue(if (uris.isNotEmpty()) uris.toTypedArray() else null)
     }
 
-    private val cameraPermForChooser = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        val params = pendingChooserParams
-        pendingChooserParams = null
-        launchFileAndCameraChooser(params)
+    private val cameraPermForChooser = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+        val params = pendingChooserParams; pendingChooserParams = null; launchFileAndCameraChooser(params)
     }
 
-    private val cameraPermForWebRtc = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val req = pendingWebPermissionRequest
-        pendingWebPermissionRequest = null
-        if (req != null) {
-            if (granted) req.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) else req.deny()
-        }
+    private val cameraPermForWebRtc = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val req = pendingWebPermissionRequest; pendingWebPermissionRequest = null
+        if (req != null) { if (granted) req.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) else req.deny() }
     }
 
     inner class BlobBridge {
-        @JavascriptInterface
-        fun saveBase64File(dataUrl: String, mimeType: String, fileName: String) {
-            saveDataUrlToDownloads(dataUrl, mimeType, fileName)
-        }
-
-        @JavascriptInterface
-        fun onBlobError() {
-            runOnUiThread { Toast.makeText(this@MainActivity, "Download failed", Toast.LENGTH_SHORT).show() }
-        }
+        @JavascriptInterface fun saveBase64File(dataUrl: String, mimeType: String, fileName: String) { saveDataUrlToDownloads(dataUrl, mimeType, fileName) }
+        @JavascriptInterface fun onBlobError() { runOnUiThread { Toast.makeText(this@MainActivity, "Download failed", Toast.LENGTH_SHORT).show() } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val prefs = getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE)
         isDarkMode = prefs.getBoolean("dark_mode_v2", false)
+        isAdBlockEnabled = prefs.getBoolean("ad_block", true)
         textZoomPercent = prefs.getInt("text_zoom", 100)
-        AppCompatDelegate.setDefaultNightMode(
-            if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
-        )
+        AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
 
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -190,35 +178,24 @@ class MainActivity : AppCompatActivity() {
         auth = FirebaseAuth.getInstance()
         firestore = FirebaseFirestore.getInstance()
 
-        rootLayout = findViewById(R.id.rootLayout)
-        fullscreenContainer = findViewById(R.id.fullscreenContainer)
-        llUrlPill = findViewById(R.id.llUrlPill)
-        ivSecurity = findViewById(R.id.ivSecurity)
-        etUrl = findViewById(R.id.etUrl)
-        btnClearUrl = findViewById(R.id.btnClearUrl)
-        btnRefresh = findViewById(R.id.btnRefresh)
-        llFindBar = findViewById(R.id.llFindBar)
-        etFindQuery = findViewById(R.id.etFindQuery)
-        tvFindCount = findViewById(R.id.tvFindCount)
-        btnFindPrev = findViewById(R.id.btnFindPrev)
-        btnFindNext = findViewById(R.id.btnFindNext)
-        btnFindClose = findViewById(R.id.btnFindClose)
-        progressBar = findViewById(R.id.progressBar)
-        webContainer = findViewById(R.id.webContainer)
-        lvSuggestions = findViewById(R.id.lvSuggestions)
-        llBottomOuter = findViewById(R.id.llBottomOuter)
-        llBottomDock = findViewById(R.id.llBottomDock)
-        btnBack = findViewById(R.id.btnBack)
-        btnForward = findViewById(R.id.btnForward)
-        ivNewTab = findViewById(R.id.ivNewTab)
-        tvTabCount = findViewById(R.id.tvTabCount)
-        btnHistory = findViewById(R.id.btnHistory)
+        rootLayout = findViewById(R.id.rootLayout); fullscreenContainer = findViewById(R.id.fullscreenContainer)
+        llUrlPill = findViewById(R.id.llUrlPill); ivSecurity = findViewById(R.id.ivSecurity)
+        etUrl = findViewById(R.id.etUrl); btnClearUrl = findViewById(R.id.btnClearUrl)
+        btnVoice = findViewById(R.id.btnVoice); btnRefresh = findViewById(R.id.btnRefresh)
+        llFindBar = findViewById(R.id.llFindBar); etFindQuery = findViewById(R.id.etFindQuery)
+        tvFindCount = findViewById(R.id.tvFindCount); btnFindPrev = findViewById(R.id.btnFindPrev)
+        btnFindNext = findViewById(R.id.btnFindNext); btnFindClose = findViewById(R.id.btnFindClose)
+        progressBar = findViewById(R.id.progressBar); webContainer = findViewById(R.id.webContainer)
+        lvSuggestions = findViewById(R.id.lvSuggestions); llBottomOuter = findViewById(R.id.llBottomOuter)
+        llBottomDock = findViewById(R.id.llBottomDock); btnBack = findViewById(R.id.btnBack)
+        btnForward = findViewById(R.id.btnForward); ivNewTab = findViewById(R.id.ivNewTab)
+        tvTabCount = findViewById(R.id.tvTabCount); btnHistory = findViewById(R.id.btnHistory)
         btnMenu = findViewById(R.id.btnMenu)
 
         val btnNewTab: FrameLayout = findViewById(R.id.btnNewTab)
         val btnTabs: FrameLayout = findViewById(R.id.btnTabs)
 
-        setupSuggestionsList()
+        setupSuggestionsList(); setupSwipeTabGesture()
         isDesktopMode = savedInstanceState?.getBoolean("saved_desktop", false) ?: false
         applyTheme()
 
@@ -229,39 +206,28 @@ class MainActivity : AppCompatActivity() {
             val idx = savedInstanceState.getInt("saved_tab_index", 0)
             if (idx in tabs.indices) switchToTab(idx)
             if (incomingUrl != null) createNewTab(incomingUrl)
-        } else {
-            createNewTab(incomingUrl ?: HOME_URL)
-        }
+        } else createNewTab(incomingUrl ?: HOME_URL)
 
         if (auth.currentUser == null) showAuthDialog() else syncFromCloud()
 
         etUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
-                lvSuggestions.visibility = View.GONE
-                loadUrlOrSearch(etUrl.text.toString().trim())
-                hideKeyboard(etUrl)
-                true
+                lvSuggestions.visibility = View.GONE; loadUrlOrSearch(etUrl.text.toString().trim()); hideKeyboard(etUrl); true
             } else false
         }
-
         etUrl.setOnFocusChangeListener { _, hasFocus ->
             val currentUrl = getCurrentWebView()?.url ?: ""
             suppressSuggestChange = true
             if (hasFocus) {
                 val display = getEditUrlText(currentUrl)
-                etUrl.setText(display)
-                if (display.isNotEmpty()) etUrl.selectAll()
+                etUrl.setText(display); if (display.isNotEmpty()) etUrl.selectAll()
                 btnClearUrl.visibility = if (etUrl.text.isNotEmpty()) View.VISIBLE else View.GONE
-                suppressSuggestChange = false
-                updateSuggestions("")
+                suppressSuggestChange = false; updateSuggestions("")
             } else {
-                btnClearUrl.visibility = View.GONE
-                etUrl.setText(getDisplayUrl(currentUrl))
-                suppressSuggestChange = false
-                lvSuggestions.visibility = View.GONE
+                btnClearUrl.visibility = View.GONE; etUrl.setText(getDisplayUrl(currentUrl))
+                suppressSuggestChange = false; lvSuggestions.visibility = View.GONE
             }
         }
-
         etUrl.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -272,59 +238,32 @@ class MainActivity : AppCompatActivity() {
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-
-        btnClearUrl.setOnClickListener {
-            etUrl.setText("")
-            etUrl.requestFocus()
-            updateSuggestions("")
+        btnClearUrl.setOnClickListener { etUrl.setText(""); etUrl.requestFocus(); updateSuggestions("") }
+        btnVoice.setOnClickListener {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Bol kar search karein...")
+            }
+            try { voiceLauncher.launch(intent) } catch (_: Exception) { Toast.makeText(this, "Voice search unavailable", Toast.LENGTH_SHORT).show() }
         }
-
         etFindQuery.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val q = s?.toString() ?: ""
-                if (q.isEmpty()) {
-                    getCurrentWebView()?.clearMatches()
-                    tvFindCount.text = "0/0"
-                } else {
-                    getCurrentWebView()?.findAllAsync(q)
-                }
+                if (q.isEmpty()) { getCurrentWebView()?.clearMatches(); tvFindCount.text = "0/0" } else getCurrentWebView()?.findAllAsync(q)
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-
         btnFindNext.setOnClickListener { getCurrentWebView()?.findNext(true) }
         btnFindPrev.setOnClickListener { getCurrentWebView()?.findNext(false) }
-        btnFindClose.setOnClickListener {
-            getCurrentWebView()?.clearMatches()
-            etFindQuery.setText("")
-            llFindBar.visibility = View.GONE
-            hideKeyboard(etFindQuery)
-        }
-
-        btnBack.setOnClickListener {
-            val wv = getCurrentWebView()
-            if (wv != null && wv.canGoBack()) wv.goBack()
-        }
-
-        btnForward.setOnClickListener {
-            val wv = getCurrentWebView()
-            if (wv != null && wv.canGoForward()) wv.goForward()
-        }
-
+        btnFindClose.setOnClickListener { getCurrentWebView()?.clearMatches(); etFindQuery.setText(""); llFindBar.visibility = View.GONE; hideKeyboard(etFindQuery) }
+        btnBack.setOnClickListener { getCurrentWebView()?.let { if (it.canGoBack()) it.goBack() } }
+        btnForward.setOnClickListener { getCurrentWebView()?.let { if (it.canGoForward()) it.goForward() } }
         btnRefresh.setOnClickListener {
             val wv = getCurrentWebView() ?: return@setOnClickListener
-            if (wv in loadingTabs) {
-                wv.stopLoading()
-                loadingTabs.remove(wv)
-                updateNavButtons()
-            } else if (wv.url?.startsWith(HOME_URL) == true) {
-                loadHomePage(wv)
-            } else {
-                wv.reload()
-            }
+            if (wv in loadingTabs) { wv.stopLoading(); loadingTabs.remove(wv); updateNavButtons() }
+            else if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv) else wv.reload()
         }
-
         btnNewTab.setOnClickListener { createNewTab(HOME_URL) }
         btnTabs.setOnClickListener { showTabsDialog() }
         btnHistory.setOnClickListener { showHistoryDialog() }
@@ -332,23 +271,35 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (lvSuggestions.visibility == View.VISIBLE) {
-                    lvSuggestions.visibility = View.GONE
-                    hideKeyboard(etUrl)
-                    return
-                }
-                if (customView != null) {
-                    hideCustomVideoView()
-                    return
-                }
-                if (llFindBar.visibility == View.VISIBLE) {
-                    btnFindClose.performClick()
-                    return
-                }
+                if (lvSuggestions.visibility == View.VISIBLE) { lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl); return }
+                if (customView != null) { hideCustomVideoView(); return }
+                if (llFindBar.visibility == View.VISIBLE) { btnFindClose.performClick(); return }
                 val wv = getCurrentWebView()
                 if (wv != null && wv.canGoBack()) wv.goBack() else finish()
             }
         })
+    }
+
+    private fun setupSwipeTabGesture() {
+        val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                if (e1 == null || tabs.size <= 1) return false
+                val diffX = e2.x - e1.x; val diffY = e2.y - e1.y
+                if (abs(diffX) > 120 && abs(diffX) > abs(diffY) * 1.5 && abs(velocityX) > 200) {
+                    if (diffX < 0 && currentTabIndex + 1 < tabs.size) { switchToTab(currentTabIndex + 1); Toast.makeText(this@MainActivity, "Tab ${currentTabIndex + 1}/${tabs.size}", Toast.LENGTH_SHORT).show(); return true }
+                    else if (diffX > 0 && currentTabIndex - 1 >= 0) { switchToTab(currentTabIndex - 1); Toast.makeText(this@MainActivity, "Tab ${currentTabIndex + 1}/${tabs.size}", Toast.LENGTH_SHORT).show(); return true }
+                }
+                return false
+            }
+        })
+        val tl = View.OnTouchListener { _, event -> detector.onTouchEvent(event) }
+        llUrlPill.setOnTouchListener(tl); etUrl.setOnTouchListener(tl)
+    }
+
+    private fun isAdHost(uri: Uri?): Boolean {
+        val host = uri?.host?.lowercase() ?: return false
+        for (ad in AD_HOSTS) if (host == ad || host.endsWith(".$ad")) return true
+        return false
     }
 
     private fun setupSuggestionsList() {
@@ -356,41 +307,20 @@ class MainActivity : AppCompatActivity() {
             override fun getCount(): Int = suggestionItems.size
             override fun getItem(position: Int): SuggestionItem = suggestionItems[position]
             override fun getItemId(position: Int): Long = position.toLong()
-
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = convertView ?: LayoutInflater.from(this@MainActivity).inflate(R.layout.item_suggestion, parent, false)
-                val tvIcon: TextView = view.findViewById(R.id.tvSugIcon)
-                val tvTitle: TextView = view.findViewById(R.id.tvSugTitle)
-                val tvSub: TextView = view.findViewById(R.id.tvSugSub)
-                val btnFill: TextView = view.findViewById(R.id.btnSugFill)
-
+                val tvIcon: TextView = view.findViewById(R.id.tvSugIcon); val tvTitle: TextView = view.findViewById(R.id.tvSugTitle)
+                val tvSub: TextView = view.findViewById(R.id.tvSugSub); val btnFill: TextView = view.findViewById(R.id.btnSugFill)
                 val item = suggestionItems[position]
                 tvIcon.text = if (item.isHistory) "🕒" else "🔍"
-                tvTitle.text = item.text
-                tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
-
-                if (item.isHistory && item.url.isNotEmpty()) {
-                    tvSub.visibility = View.VISIBLE
-                    tvSub.text = item.url
-                    tvSub.setTextColor(Color.parseColor(if (isDarkMode) "#38BDF8" else "#2563EB"))
-                } else {
-                    tvSub.visibility = View.GONE
-                }
-
+                tvTitle.text = item.text; tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
+                if (item.isHistory && item.url.isNotEmpty()) { tvSub.visibility = View.VISIBLE; tvSub.text = item.url; tvSub.setTextColor(Color.parseColor(if (isDarkMode) "#38BDF8" else "#2563EB")) }
+                else tvSub.visibility = View.GONE
                 btnFill.setTextColor(Color.parseColor(cTextSecondary()))
-                btnFill.setOnClickListener {
-                    etUrl.setText(item.text)
-                    etUrl.setSelection(item.text.length)
-                }
-
+                btnFill.setOnClickListener { etUrl.setText(item.text); etUrl.setSelection(item.text.length) }
                 view.setOnClickListener {
-                    lvSuggestions.visibility = View.GONE
-                    hideKeyboard(etUrl)
-                    if (item.isHistory && item.url.isNotEmpty()) {
-                        getCurrentWebView()?.loadUrl(item.url)
-                    } else {
-                        loadUrlOrSearch(item.text)
-                    }
+                    lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl)
+                    if (item.isHistory && item.url.isNotEmpty()) getCurrentWebView()?.loadUrl(item.url) else loadUrlOrSearch(item.text)
                 }
                 return view
             }
@@ -399,9 +329,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSuggestionItems(items: List<SuggestionItem>) {
-        suggestionItems.clear()
-        suggestionItems.addAll(items)
-        suggestionAdapter.notifyDataSetChanged()
+        suggestionItems.clear(); suggestionItems.addAll(items); suggestionAdapter.notifyDataSetChanged()
         lvSuggestions.visibility = if (etUrl.hasFocus() && suggestionItems.isNotEmpty()) View.VISIBLE else View.GONE
     }
 
@@ -409,44 +337,21 @@ class MainActivity : AppCompatActivity() {
         latestSuggestQuery = query
         val historyMatches = dbHelper.getAllHistory()
             .filter { query.isEmpty() || it.title.contains(query, true) || it.url.contains(query, true) }
-            .distinctBy { it.url }
-            .take(if (query.isEmpty()) 6 else 3)
-            .map {
-                val qParam = extractGoogleQuery(it.url)
-                val label = qParam ?: it.title.ifBlank { it.url }
-                SuggestionItem(label, it.url, isHistory = true)
-            }
-
+            .distinctBy { it.url }.take(if (query.isEmpty()) 6 else 3)
+            .map { SuggestionItem(extractGoogleQuery(it.url) ?: it.title.ifBlank { it.url }, it.url, true) }
         showSuggestionItems(historyMatches)
         if (query.length < 2) return
-
         suggestExecutor.execute {
             val liveList = mutableListOf<SuggestionItem>()
             try {
-                val encoded = URLEncoder.encode(query, "UTF-8")
-                val conn = URL("https://suggestqueries.google.com/complete/search?client=firefox&q=$encoded")
-                    .openConnection() as HttpURLConnection
-                conn.connectTimeout = 2500
-                conn.readTimeout = 2500
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0")
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
+                val conn = URL("https://suggestqueries.google.com/complete/search?client=firefox&q=${URLEncoder.encode(query, "UTF-8")}").openConnection() as HttpURLConnection
+                conn.connectTimeout = 2500; conn.readTimeout = 2500; conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                val body = conn.inputStream.bufferedReader().use { it.readText() }; conn.disconnect()
                 val arr = JSONArray(body).optJSONArray(1)
-                if (arr != null) {
-                    for (i in 0 until minOf(arr.length(), 6)) {
-                        val text = arr.optString(i, "").trim()
-                        if (text.isNotEmpty()) liveList.add(SuggestionItem(text, "", isHistory = false))
-                    }
-                }
-            } catch (_: Exception) { }
-
+                if (arr != null) for (i in 0 until minOf(arr.length(), 6)) arr.optString(i, "").trim().takeIf { it.isNotEmpty() }?.let { liveList.add(SuggestionItem(it, "", false)) }
+            } catch (_: Exception) {}
             runOnUiThread {
-                if (etUrl.hasFocus() && latestSuggestQuery == query) {
-                    val combined = (historyMatches + liveList)
-                        .distinctBy { it.text.lowercase() }
-                        .take(8)
-                    showSuggestionItems(combined)
-                }
+                if (etUrl.hasFocus() && latestSuggestQuery == query) showSuggestionItems((historyMatches + liveList).distinctBy { it.text.lowercase() }.take(8))
             }
         }
     }
@@ -454,77 +359,55 @@ class MainActivity : AppCompatActivity() {
     private fun extractGoogleQuery(url: String?): String? {
         if (url.isNullOrEmpty()) return null
         return try {
-            val uri = Uri.parse(url)
-            val host = uri.host ?: ""
-            if (host.contains("google.") && uri.path?.startsWith("/search") == true) {
-                uri.getQueryParameter("q")?.takeIf { it.isNotBlank() }
-            } else null
+            val uri = Uri.parse(url); val host = uri.host ?: ""
+            if (host.contains("google.") && uri.path?.startsWith("/search") == true) uri.getQueryParameter("q")?.takeIf { it.isNotBlank() } else null
         } catch (_: Exception) { null }
     }
 
     private fun getDisplayUrl(url: String?): String {
         if (url.isNullOrEmpty() || url.startsWith(HOME_URL) || url == "about:blank") return ""
         extractGoogleQuery(url)?.let { return it }
-        return try {
-            val host = Uri.parse(url).host
-            if (!host.isNullOrBlank()) host.removePrefix("www.") else url
-        } catch (_: Exception) { url }
+        return try { val host = Uri.parse(url).host; if (!host.isNullOrBlank()) host.removePrefix("www.") else url } catch (_: Exception) { url }
     }
 
     private fun getEditUrlText(url: String?): String {
         if (url.isNullOrEmpty() || url.startsWith(HOME_URL) || url == "about:blank") return ""
-        extractGoogleQuery(url)?.let { return it }
-        return url
+        return extractGoogleQuery(url) ?: url
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        extractIncomingUrl(intent)?.let { createNewTab(it) }
-    }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); extractIncomingUrl(intent)?.let { createNewTab(it) } }
 
     private fun extractIncomingUrl(intent: Intent?): String? {
         if (intent?.action == Intent.ACTION_VIEW && intent.data != null) {
-            val u = intent.data.toString()
-            if (u.startsWith("http://") || u.startsWith("https://")) return u
+            val u = intent.data.toString(); if (u.startsWith("http://") || u.startsWith("https://")) return u
         }
         return null
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        val urls = ArrayList<String>()
-        for (wv in tabs) urls.add(wv.url ?: HOME_URL)
-        outState.putStringArrayList("saved_tabs", urls)
-        outState.putInt("saved_tab_index", currentTabIndex)
-        outState.putBoolean("saved_desktop", isDesktopMode)
+        val urls = ArrayList<String>(); for (wv in tabs) urls.add(wv.url ?: HOME_URL)
+        outState.putStringArrayList("saved_tabs", urls); outState.putInt("saved_tab_index", currentTabIndex); outState.putBoolean("saved_desktop", isDesktopMode)
     }
 
     private fun hideCustomVideoView() {
         val view = customView ?: return
-        fullscreenContainer.removeView(view)
-        fullscreenContainer.visibility = View.GONE
-        rootLayout.visibility = View.VISIBLE
-        customViewCallback?.onCustomViewHidden()
-        customView = null
-        customViewCallback = null
+        fullscreenContainer.removeView(view); fullscreenContainer.visibility = View.GONE; rootLayout.visibility = View.VISIBLE
+        customViewCallback?.onCustomViewHidden(); customView = null; customViewCallback = null
     }
 
     private fun resolveAcceptMime(acceptTypes: Array<String>?): Array<String> {
         if (acceptTypes == null || acceptTypes.isEmpty()) return arrayOf("*/*")
         val mimes = linkedSetOf<String>()
-        for (raw in acceptTypes) {
-            for (part in raw.split(",")) {
-                val p = part.trim().lowercase()
-                if (p.isEmpty()) continue
-                when {
-                    p.contains("/") -> mimes.add(p)
-                    p in listOf(".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp") -> mimes.add("image/*")
-                    p in listOf(".mp4", ".mkv", ".mov", ".webm", ".avi", ".3gp") -> mimes.add("video/*")
-                    p in listOf(".mp3", ".wav", ".aac", ".ogg", ".m4a") -> mimes.add("audio/*")
-                    p == ".pdf" -> mimes.add("application/pdf")
-                    else -> mimes.add("*/*")
-                }
+        for (raw in acceptTypes) for (part in raw.split(",")) {
+            val p = part.trim().lowercase(); if (p.isEmpty()) continue
+            when {
+                p.contains("/") -> mimes.add(p)
+                p in listOf(".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp") -> mimes.add("image/*")
+                p in listOf(".mp4", ".mkv", ".mov", ".webm", ".avi", ".3gp") -> mimes.add("video/*")
+                p in listOf(".mp3", ".wav", ".aac", ".ogg", ".m4a") -> mimes.add("audio/*")
+                p == ".pdf" -> mimes.add("application/pdf")
+                else -> mimes.add("*/*")
             }
         }
         return if (mimes.isEmpty()) arrayOf("*/*") else mimes.toTypedArray()
@@ -533,139 +416,80 @@ class MainActivity : AppCompatActivity() {
     private fun launchFileAndCameraChooser(params: WebChromeClient.FileChooserParams?) {
         val mimes = resolveAcceptMime(params?.acceptTypes)
         val contentIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = if (mimes.size == 1) mimes[0] else "*/*"
+            addCategory(Intent.CATEGORY_OPENABLE); type = if (mimes.size == 1) mimes[0] else "*/*"
             if (mimes.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, mimes)
-            if (params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
-                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            }
+            if (params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         }
-
         val wantsImage = mimes.any { it == "*/*" || it.startsWith("image/") }
-        val hasCameraPerm = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         val extraIntents = mutableListOf<Intent>()
-
-        if (wantsImage && hasCameraPerm) {
+        if (wantsImage && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             try {
                 val photoFile = File(cacheDir, "cam_${System.currentTimeMillis()}.jpg")
                 val photoUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", photoFile)
-                cameraPhotoFile = photoFile
-                cameraPhotoUri = photoUri
-                val camIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                cameraPhotoFile = photoFile; cameraPhotoUri = photoUri
+                extraIntents.add(Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
                     putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
                     addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                extraIntents.add(camIntent)
-            } catch (_: Exception) {
-                cameraPhotoFile = null
-                cameraPhotoUri = null
-            }
+                })
+            } catch (_: Exception) { cameraPhotoFile = null; cameraPhotoUri = null }
         }
-
         val chooser = Intent.createChooser(contentIntent, "Camera ya Gallery/Files chunein")
         if (extraIntents.isNotEmpty()) chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, extraIntents.toTypedArray())
-
-        try {
-            fileChooserLauncher.launch(chooser)
-        } catch (_: Exception) {
-            filePathCallback?.onReceiveValue(null)
-            filePathCallback = null
-        }
+        try { fileChooserLauncher.launch(chooser) } catch (_: Exception) { filePathCallback?.onReceiveValue(null); filePathCallback = null }
     }
 
     private fun ensureLegacyStoragePermission(): Boolean {
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 101)
-            return false
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 101); return false
         }
         return true
     }
 
     private fun startSystemDownload(url: String, userAgent: String?, mimeType: String?, fileName: String) {
-        if (!ensureLegacyStoragePermission()) {
-            Toast.makeText(this, "Allow Storage permission and tap Download again", Toast.LENGTH_SHORT).show()
-            return
-        }
+        if (!ensureLegacyStoragePermission()) { Toast.makeText(this, "Allow Storage permission and tap Download again", Toast.LENGTH_SHORT).show(); return }
         try {
             val cleanName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             val request = DownloadManager.Request(Uri.parse(url)).apply {
                 if (!mimeType.isNullOrBlank()) setMimeType(mimeType)
-                val cookies = CookieManager.getInstance().getCookie(url)
-                if (!cookies.isNullOrEmpty()) addRequestHeader("Cookie", cookies)
+                CookieManager.getInstance().getCookie(url)?.takeIf { it.isNotEmpty() }?.let { addRequestHeader("Cookie", it) }
                 if (!userAgent.isNullOrEmpty()) addRequestHeader("User-Agent", userAgent)
-                setTitle(cleanName)
-                setDescription("Downloading via Tasadduque's Browser")
+                setTitle(cleanName); setDescription("Downloading via Tasadduque's Browser")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, cleanName)
             }
             (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
             Toast.makeText(this, "⬇️ Downloading $cleanName...", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Download error: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
-        }
+        } catch (e: Exception) { Toast.makeText(this, "Download error: ${e.localizedMessage}", Toast.LENGTH_SHORT).show() }
     }
 
     private fun saveDataUrlToDownloads(dataUrl: String, fallbackMime: String, rawFileName: String) {
-        if (!ensureLegacyStoragePermission()) {
-            runOnUiThread { Toast.makeText(this, "Allow Storage permission and try again", Toast.LENGTH_SHORT).show() }
-            return
-        }
+        if (!ensureLegacyStoragePermission()) { runOnUiThread { Toast.makeText(this, "Allow Storage permission and try again", Toast.LENGTH_SHORT).show() }; return }
         try {
-            val commaIdx = dataUrl.indexOf(',')
-            if (commaIdx < 0) return
-            val header = dataUrl.substring(0, commaIdx)
-            val payload = dataUrl.substring(commaIdx + 1)
-
+            val commaIdx = dataUrl.indexOf(','); if (commaIdx < 0) return
+            val header = dataUrl.substring(0, commaIdx); val payload = dataUrl.substring(commaIdx + 1)
             var actualMime = fallbackMime
-            if (header.contains(":") && header.contains(";")) {
-                val parsed = header.substringAfter(":").substringBefore(";")
-                if (parsed.contains("/")) actualMime = parsed
-            }
-
+            if (header.contains(":") && header.contains(";")) header.substringAfter(":").substringBefore(";").takeIf { it.contains("/") }?.let { actualMime = it }
             val bytes = Base64.decode(payload, Base64.DEFAULT)
             var finalName = rawFileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            if (finalName.endsWith(".bin", ignoreCase = true) || !finalName.contains(".")) {
-                val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(actualMime) ?: "bin"
-                finalName = finalName.substringBeforeLast(".") + ".$ext"
-            }
-            if (finalName.startsWith("download", ignoreCase = true)) {
-                val baseN = finalName.substringBeforeLast(".")
-                val extN = finalName.substringAfterLast(".", "bin")
-                finalName = "${baseN}_${System.currentTimeMillis() / 1000}.$extN"
-            }
-
+            if (finalName.endsWith(".bin", true) || !finalName.contains(".")) finalName = finalName.substringBeforeLast(".") + "." + (MimeTypeMap.getSingleton().getExtensionFromMimeType(actualMime) ?: "bin")
+            if (finalName.startsWith("download", true)) finalName = "${finalName.substringBeforeLast(".")}_${System.currentTimeMillis() / 1000}.${finalName.substringAfterLast(".", "bin")}"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, finalName)
-                    put(MediaStore.Downloads.MIME_TYPE, actualMime)
-                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                }
-                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, finalName); put(MediaStore.Downloads.MIME_TYPE, actualMime); put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                })
                 if (uri != null) contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
             } else {
-                @Suppress("DEPRECATION")
-                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                if (!dir.exists()) dir.mkdirs()
-                FileOutputStream(File(dir, finalName)).use { it.write(bytes) }
+                @Suppress("DEPRECATION") val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (!dir.exists()) dir.mkdirs(); FileOutputStream(File(dir, finalName)).use { it.write(bytes) }
             }
-
             runOnUiThread { Toast.makeText(this, "✅ Saved to Downloads: $finalName", Toast.LENGTH_LONG).show() }
-        } catch (e: Exception) {
-            runOnUiThread { Toast.makeText(this, "Save failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show() }
-        }
+        } catch (e: Exception) { runOnUiThread { Toast.makeText(this, "Save failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show() } }
     }
 
     private fun dp(value: Float): Float = value * resources.displayMetrics.density
-
-    private fun roundedBg(fillHex: String, radiusDp: Float, strokeHex: String? = null, strokeDp: Float = 1f): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(radiusDp)
-            setColor(Color.parseColor(fillHex))
-            if (strokeHex != null) setStroke(dp(strokeDp).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
-        }
+    private fun roundedBg(fillHex: String, radiusDp: Float, strokeHex: String? = null, strokeDp: Float = 1f) = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE; cornerRadius = dp(radiusDp); setColor(Color.parseColor(fillHex))
+        if (strokeHex != null) setStroke(dp(strokeDp).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
     }
 
     private fun cBgMain() = if (isDarkMode) "#0B0F19" else "#F1F5F9"
@@ -677,260 +501,172 @@ class MainActivity : AppCompatActivity() {
     private fun cPillMuted() = if (isDarkMode) "#252F47" else "#E2E8F0"
 
     private fun applyTheme() {
-        val bgColor = Color.parseColor(cBgMain())
-        val textColor = Color.parseColor(cTextPrimary())
-        val secColor = Color.parseColor(cTextSecondary())
-        val mutedIconColor = Color.parseColor(if (isDarkMode) "#E2E8F0" else "#334155")
-
-        window.statusBarColor = bgColor
-        window.navigationBarColor = bgColor
-        @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = if (isDarkMode) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-
-        rootLayout.setBackgroundColor(bgColor)
-        llBottomOuter.setBackgroundColor(bgColor)
-
+        val bgColor = Color.parseColor(cBgMain()); val textColor = Color.parseColor(cTextPrimary())
+        val secColor = Color.parseColor(cTextSecondary()); val mutedIconColor = Color.parseColor(if (isDarkMode) "#E2E8F0" else "#334155")
+        window.statusBarColor = bgColor; window.navigationBarColor = bgColor
+        @Suppress("DEPRECATION") window.decorView.systemUiVisibility = if (isDarkMode) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        rootLayout.setBackgroundColor(bgColor); llBottomOuter.setBackgroundColor(bgColor)
         llUrlPill.background = roundedBg(cSurface(), 24f, cCardStroke(), 1f)
         lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
         llFindBar.background = roundedBg(cSurface(), 0f, cCardStroke(), 1f)
-        etFindQuery.setTextColor(textColor)
-        etFindQuery.setHintTextColor(secColor)
-        tvFindCount.setTextColor(secColor)
-        btnFindPrev.setTextColor(textColor)
-        btnFindNext.setTextColor(textColor)
-        btnFindClose.setColorFilter(secColor)
-
+        etFindQuery.setTextColor(textColor); etFindQuery.setHintTextColor(secColor); tvFindCount.setTextColor(secColor)
+        btnFindPrev.setTextColor(textColor); btnFindNext.setTextColor(textColor); btnFindClose.setColorFilter(secColor)
         llBottomDock.background = roundedBg(cSurface(), 28f, cCardStroke(), 1f)
         ivNewTab.background = roundedBg("#6366F1", 19f)
-        tvTabCount.background = roundedBg(cSurface(), 6f, if (isDarkMode) "#E2E8F0" else "#334155", 1.8f)
-        tvTabCount.setTextColor(mutedIconColor)
-
-        etUrl.setTextColor(textColor)
-        etUrl.setHintTextColor(secColor)
-
-        btnBack.setColorFilter(mutedIconColor)
-        btnForward.setColorFilter(mutedIconColor)
-        btnRefresh.setColorFilter(mutedIconColor)
-        btnClearUrl.setColorFilter(secColor)
-        btnHistory.setColorFilter(mutedIconColor)
-        btnMenu.setColorFilter(mutedIconColor)
-        ivNewTab.setColorFilter(Color.WHITE)
-
-        for (wv in tabs) {
-            applyWebViewDarkAndDesktop(wv)
-            if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)
-        }
+        tvTabCount.background = roundedBg(cSurface(), 6f, if (isDarkMode) "#E2E8F0" else "#334155", 1.8f); tvTabCount.setTextColor(mutedIconColor)
+        etUrl.setTextColor(textColor); etUrl.setHintTextColor(secColor)
+        btnBack.setColorFilter(mutedIconColor); btnForward.setColorFilter(mutedIconColor); btnRefresh.setColorFilter(mutedIconColor)
+        btnClearUrl.setColorFilter(secColor); btnHistory.setColorFilter(mutedIconColor); btnMenu.setColorFilter(mutedIconColor); ivNewTab.setColorFilter(Color.WHITE)
+        for (wv in tabs) { applyWebViewDarkAndDesktop(wv); if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv) }
     }
 
     private fun applyWebViewDarkAndDesktop(wv: WebView) {
-        val settings = wv.settings
-        wv.setBackgroundColor(Color.parseColor(cBgMain()))
-
-        // Never force-invert websites that do not support Dark Mode
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-            WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)
-        }
-
+        val settings = wv.settings; wv.setBackgroundColor(Color.parseColor(cBgMain()))
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)
         settings.userAgentString = if (isDesktopMode) DESKTOP_UA else null
-        settings.useWideViewPort = true
-        settings.loadWithOverviewMode = true
-        settings.textZoom = textZoomPercent
+        settings.useWideViewPort = true; settings.loadWithOverviewMode = true; settings.textZoom = textZoomPercent
         wv.setInitialScale(if (isDesktopMode) 50 else 0)
     }
 
-    private fun toDesktopOrMobileUrl(url: String, toDesktop: Boolean): String {
-        if (!toDesktop) return url
-        return url
-            .replace("://m.youtube.com", "://www.youtube.com")
-            .replace("://m.facebook.com", "://www.facebook.com")
-            .replace("://mobile.twitter.com", "://x.com")
-            .replace(".m.wikipedia.org", ".wikipedia.org")
-    }
+    private fun toDesktopOrMobileUrl(url: String, toDesktop: Boolean) = if (!toDesktop) url else url
+        .replace("://m.youtube.com", "://www.youtube.com").replace("://m.facebook.com", "://www.facebook.com")
+        .replace("://mobile.twitter.com", "://x.com").replace(".m.wikipedia.org", ".wikipedia.org")
 
-    private fun getAvatarColor(key: String): String = badgeColors[abs(key.hashCode()) % badgeColors.size]
-
+    private fun getAvatarColor(key: String) = badgeColors[abs(key.hashCode()) % badgeColors.size]
     private fun hideKeyboard(target: EditText) {
-        target.clearFocus()
-        getCurrentWebView()?.requestFocus()
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.hideSoftInputFromWindow(target.windowToken, 0)
+        target.clearFocus(); getCurrentWebView()?.requestFocus()
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(target.windowToken, 0)
     }
-
     private fun getCurrentWebView(): WebView? = if (currentTabIndex in tabs.indices) tabs[currentTabIndex] else null
 
     private fun updateNavButtons() {
         val wv = getCurrentWebView()
         btnBack.alpha = if (wv?.canGoBack() == true) 1.0f else 0.3f
         btnForward.alpha = if (wv?.canGoForward() == true) 1.0f else 0.3f
-        val currentUrl = wv?.url ?: ""
-        ivSecurity.setImageResource(
-            if (currentUrl.startsWith("https://") && !currentUrl.startsWith(HOME_URL)) R.drawable.ic_lock else R.drawable.ic_globe
-        )
-        btnRefresh.setImageResource(
-            if (wv != null && wv in loadingTabs) R.drawable.ic_close else R.drawable.ic_refresh
-        )
+        val cur = wv?.url ?: ""
+        ivSecurity.setImageResource(if (cur.startsWith("https://") && !cur.startsWith(HOME_URL)) R.drawable.ic_lock else R.drawable.ic_globe)
+        btnRefresh.setImageResource(if (wv != null && wv in loadingTabs) R.drawable.ic_close else R.drawable.ic_refresh)
     }
 
     private fun saveHistoryAndCloud(title: String, url: String) {
-        val timeStr = dbHelper.addHistory(title, url)
-        val uid = auth.currentUser?.uid ?: return
-        val data = hashMapOf("title" to title, "url" to url, "time" to timeStr, "timestamp" to System.currentTimeMillis())
-        firestore.collection("users").document(uid).collection("history").add(data)
+        val t = dbHelper.addHistory(title, url); val uid = auth.currentUser?.uid ?: return
+        firestore.collection("users").document(uid).collection("history").add(hashMapOf("title" to title, "url" to url, "time" to t, "timestamp" to System.currentTimeMillis()))
+    }
+
+    private fun toggleBookmarkForCurrentPage(): Boolean {
+        val wv = getCurrentWebView() ?: return false; val url = wv.url ?: ""
+        if (url.isEmpty() || url.startsWith(HOME_URL) || url == "about:blank") { Toast.makeText(this, "Pehle koi website kholein", Toast.LENGTH_SHORT).show(); return false }
+        val uid = auth.currentUser?.uid
+        if (dbHelper.isBookmarked(url)) {
+            dbHelper.removeBookmark(url)
+            if (uid != null) firestore.collection("users").document(uid).collection("bookmarks").whereEqualTo("url", url).get().addOnSuccessListener { s -> for (d in s.documents) d.reference.delete() }
+            Toast.makeText(this, "Bookmark removed", Toast.LENGTH_SHORT).show(); return false
+        } else {
+            val title = extractGoogleQuery(url) ?: (wv.title?.ifBlank { getDisplayUrl(url) } ?: url)
+            dbHelper.addBookmark(title, url)
+            if (uid != null) firestore.collection("users").document(uid).collection("bookmarks").add(hashMapOf("title" to title, "url" to url, "timestamp" to System.currentTimeMillis()))
+            Toast.makeText(this, "⭐ Saved to Bookmarks!", Toast.LENGTH_SHORT).show(); return true
+        }
     }
 
     private fun syncFromCloud(onDone: (() -> Unit)? = null) {
         val uid = auth.currentUser?.uid ?: run { onDone?.invoke(); return }
-        firestore.collection("users").document(uid).collection("history")
-            .orderBy("timestamp", Query.Direction.DESCENDING)
-            .limit(300)
-            .get()
+        firestore.collection("users").document(uid).collection("history").orderBy("timestamp", Query.Direction.DESCENDING).limit(300).get()
             .addOnSuccessListener { snap ->
                 for (doc in snap.documents.reversed()) {
-                    val t = doc.getString("title") ?: ""
-                    val u = doc.getString("url") ?: ""
-                    val tm = doc.getString("time") ?: ""
+                    val t = doc.getString("title") ?: ""; val u = doc.getString("url") ?: ""; val tm = doc.getString("time") ?: ""
                     if (u.isNotBlank()) dbHelper.addHistoryIfMissing(t, u, tm)
                 }
-                onDone?.invoke()
-            }
-            .addOnFailureListener { onDone?.invoke() }
+                firestore.collection("users").document(uid).collection("bookmarks").orderBy("timestamp", Query.Direction.ASCENDING).limit(100).get()
+                    .addOnSuccessListener { bmSnap ->
+                        for (doc in bmSnap.documents) {
+                            val t = doc.getString("title") ?: ""; val u = doc.getString("url") ?: ""
+                            if (u.isNotBlank()) dbHelper.addBookmark(t, u)
+                        }
+                        for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)
+                        onDone?.invoke()
+                    }.addOnFailureListener { onDone?.invoke() }
+            }.addOnFailureListener { onDone?.invoke() }
     }
 
     private fun showAuthDialog() {
-        val dialog = Dialog(this)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        dialog.setContentView(R.layout.dialog_auth)
-        dialog.setCancelable(false)
-        dialog.setCanceledOnTouchOutside(false)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE); dialog.setContentView(R.layout.dialog_auth)
+        dialog.setCancelable(false); dialog.setCanceledOnTouchOutside(false); dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
-        dialog.setOnKeyListener { _, keyCode, event ->
-            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) { finish(); true } else false
-        }
+        dialog.setOnKeyListener { _, keyCode, event -> if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) { finish(); true } else false }
+        val root: LinearLayout = dialog.findViewById(R.id.authDialogRoot); val tvOrb: TextView = dialog.findViewById(R.id.tvAuthOrb)
+        val tvTitle: TextView = dialog.findViewById(R.id.tvAuthTitle); val tvSub: TextView = dialog.findViewById(R.id.tvAuthSubtitle)
+        val etEmail: EditText = dialog.findViewById(R.id.etAuthEmail); val etPassword: EditText = dialog.findViewById(R.id.etAuthPassword)
+        val tvError: TextView = dialog.findViewById(R.id.tvAuthError); val pbAuth: ProgressBar = dialog.findViewById(R.id.pbAuth)
+        val btnSignUp: TextView = dialog.findViewById(R.id.btnAuthSignUp); val btnSignIn: TextView = dialog.findViewById(R.id.btnAuthSignIn); val tvForgot: TextView = dialog.findViewById(R.id.tvAuthForgot)
 
-        val root: LinearLayout = dialog.findViewById(R.id.authDialogRoot)
-        val tvOrb: TextView = dialog.findViewById(R.id.tvAuthOrb)
-        val tvTitle: TextView = dialog.findViewById(R.id.tvAuthTitle)
-        val tvSub: TextView = dialog.findViewById(R.id.tvAuthSubtitle)
-        val etEmail: EditText = dialog.findViewById(R.id.etAuthEmail)
-        val etPassword: EditText = dialog.findViewById(R.id.etAuthPassword)
-        val tvError: TextView = dialog.findViewById(R.id.tvAuthError)
-        val pbAuth: ProgressBar = dialog.findViewById(R.id.pbAuth)
-        val btnSignUp: TextView = dialog.findViewById(R.id.btnAuthSignUp)
-        val btnSignIn: TextView = dialog.findViewById(R.id.btnAuthSignIn)
-        val tvForgot: TextView = dialog.findViewById(R.id.tvAuthForgot)
+        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvOrb.background = roundedBg("#6366F1", 18f)
+        tvTitle.setTextColor(Color.parseColor(cTextPrimary())); tvSub.setTextColor(Color.parseColor(cTextSecondary()))
+        etEmail.background = roundedBg(cCard(), 14f, cCardStroke(), 1f); etEmail.setTextColor(Color.parseColor(cTextPrimary())); etEmail.setHintTextColor(Color.parseColor(cTextSecondary()))
+        etPassword.background = roundedBg(cCard(), 14f, cCardStroke(), 1f); etPassword.setTextColor(Color.parseColor(cTextPrimary())); etPassword.setHintTextColor(Color.parseColor(cTextSecondary()))
+        btnSignUp.background = roundedBg(cPillMuted(), 14f, cCardStroke(), 1f); btnSignUp.setTextColor(Color.parseColor(cTextPrimary()))
+        btnSignIn.background = roundedBg("#6366F1", 14f); tvForgot.setTextColor(Color.parseColor(if (isDarkMode) "#38BDF8" else "#2563EB"))
 
-        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f)
-        tvOrb.background = roundedBg("#6366F1", 18f)
-        tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
-        tvSub.setTextColor(Color.parseColor(cTextSecondary()))
-        etEmail.background = roundedBg(cCard(), 14f, cCardStroke(), 1f)
-        etEmail.setTextColor(Color.parseColor(cTextPrimary()))
-        etEmail.setHintTextColor(Color.parseColor(cTextSecondary()))
-        etPassword.background = roundedBg(cCard(), 14f, cCardStroke(), 1f)
-        etPassword.setTextColor(Color.parseColor(cTextPrimary()))
-        etPassword.setHintTextColor(Color.parseColor(cTextSecondary()))
-        btnSignUp.background = roundedBg(cPillMuted(), 14f, cCardStroke(), 1f)
-        btnSignUp.setTextColor(Color.parseColor(cTextPrimary()))
-        btnSignIn.background = roundedBg("#6366F1", 14f)
-        tvForgot.setTextColor(Color.parseColor(if (isDarkMode) "#38BDF8" else "#2563EB"))
-
-        fun setBusy(busy: Boolean) {
-            pbAuth.visibility = if (busy) View.VISIBLE else View.GONE
-            btnSignIn.isEnabled = !busy
-            btnSignUp.isEnabled = !busy
-        }
-
+        fun setBusy(b: Boolean) { pbAuth.visibility = if (b) View.VISIBLE else View.GONE; btnSignIn.isEnabled = !b; btnSignUp.isEnabled = !b }
         fun onAuthSuccess(uid: String) {
-            val prefs = getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE)
-            val lastUid = prefs.getString("last_uid", "") ?: ""
+            val prefs = getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE); val lastUid = prefs.getString("last_uid", "") ?: ""
             if (lastUid.isNotEmpty() && lastUid != uid) dbHelper.clearLocalCache()
             prefs.edit().putString("last_uid", uid).apply()
-            syncFromCloud {
-                setBusy(false)
-                dialog.dismiss()
-                Toast.makeText(this, "Synced with ${auth.currentUser?.email}", Toast.LENGTH_SHORT).show()
-            }
+            syncFromCloud { setBusy(false); dialog.dismiss(); Toast.makeText(this, "Synced with ${auth.currentUser?.email}", Toast.LENGTH_SHORT).show() }
         }
-
         btnSignIn.setOnClickListener {
-            val email = etEmail.text.toString().trim()
-            val pass = etPassword.text.toString()
-            if (email.isEmpty() || pass.length < 6) {
-                tvError.text = "Enter valid email and password (min 6 chars)"
-                tvError.visibility = View.VISIBLE
-                return@setOnClickListener
-            }
-            tvError.visibility = View.GONE
-            setBusy(true)
-            auth.signInWithEmailAndPassword(email, pass)
-                .addOnSuccessListener { res -> onAuthSuccess(res.user?.uid ?: "") }
-                .addOnFailureListener { e ->
-                    setBusy(false)
-                    tvError.text = e.localizedMessage ?: "Sign in failed"
-                    tvError.visibility = View.VISIBLE
-                }
+            val em = etEmail.text.toString().trim(); val pw = etPassword.text.toString()
+            if (em.isEmpty() || pw.length < 6) { tvError.text = "Enter valid email and password (min 6 chars)"; tvError.visibility = View.VISIBLE; return@setOnClickListener }
+            tvError.visibility = View.GONE; setBusy(true)
+            auth.signInWithEmailAndPassword(em, pw).addOnSuccessListener { onAuthSuccess(it.user?.uid ?: "") }.addOnFailureListener { setBusy(false); tvError.text = it.localizedMessage ?: "Sign in failed"; tvError.visibility = View.VISIBLE }
         }
-
         btnSignUp.setOnClickListener {
-            val email = etEmail.text.toString().trim()
-            val pass = etPassword.text.toString()
-            if (email.isEmpty() || pass.length < 6) {
-                tvError.text = "Enter valid email and password (min 6 chars)"
-                tvError.visibility = View.VISIBLE
-                return@setOnClickListener
-            }
-            tvError.visibility = View.GONE
-            setBusy(true)
-            auth.createUserWithEmailAndPassword(email, pass)
-                .addOnSuccessListener { res -> onAuthSuccess(res.user?.uid ?: "") }
-                .addOnFailureListener { e ->
-                    setBusy(false)
-                    tvError.text = e.localizedMessage ?: "Account creation failed"
-                    tvError.visibility = View.VISIBLE
-                }
+            val em = etEmail.text.toString().trim(); val pw = etPassword.text.toString()
+            if (em.isEmpty() || pw.length < 6) { tvError.text = "Enter valid email and password (min 6 chars)"; tvError.visibility = View.VISIBLE; return@setOnClickListener }
+            tvError.visibility = View.GONE; setBusy(true)
+            auth.createUserWithEmailAndPassword(em, pw).addOnSuccessListener { onAuthSuccess(it.user?.uid ?: "") }.addOnFailureListener { setBusy(false); tvError.text = it.localizedMessage ?: "Failed"; tvError.visibility = View.VISIBLE }
         }
-
         tvForgot.setOnClickListener {
-            val email = etEmail.text.toString().trim()
-            if (email.isEmpty()) {
-                tvError.text = "Pehle apna email upar box mein likhein"
-                tvError.visibility = View.VISIBLE
-                return@setOnClickListener
-            }
-            auth.sendPasswordResetEmail(email)
-                .addOnSuccessListener { Toast.makeText(this, "Reset email sent to $email", Toast.LENGTH_LONG).show() }
-                .addOnFailureListener { e -> tvError.text = e.localizedMessage ?: "Reset failed"; tvError.visibility = View.VISIBLE }
+            val em = etEmail.text.toString().trim(); if (em.isEmpty()) { tvError.text = "Pehle apna email likhein"; tvError.visibility = View.VISIBLE; return@setOnClickListener }
+            auth.sendPasswordResetEmail(em).addOnSuccessListener { Toast.makeText(this, "Reset email sent to $em", Toast.LENGTH_LONG).show() }.addOnFailureListener { tvError.text = it.localizedMessage ?: "Reset failed"; tvError.visibility = View.VISIBLE }
         }
         dialog.show()
     }
 
-    private fun buildHomeHtml(): String {
-        val bg = if (isDarkMode) "#0B0F19" else "#F1F5F9"
-        val card = if (isDarkMode) "#151B2B" else "#FFFFFF"
-        val border = if (isDarkMode) "#26314A" else "#E2E8F0"
-        val text = if (isDarkMode) "#F8FAFC" else "#0F172A"
-        val sub = if (isDarkMode) "#94A3B8" else "#64748B"
+    private fun escapeHtml(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
+    private fun buildHomeHtml(): String {
+        val bg = if (isDarkMode) "#0B0F19" else "#F1F5F9"; val card = if (isDarkMode) "#151B2B" else "#FFFFFF"
+        val border = if (isDarkMode) "#26314A" else "#E2E8F0"; val text = if (isDarkMode) "#F8FAFC" else "#0F172A"; val sub = if (isDarkMode) "#94A3B8" else "#64748B"
+        val bms = dbHelper.getAllBookmarks().take(6)
+        val bmSection = if (bms.isNotEmpty()) {
+            val tiles = bms.joinToString("") { bm ->
+                """<a class="tile" href="${escapeHtml(bm.url)}"><div class="badge" style="background:${getAvatarColor(bm.url)}">${escapeHtml(bm.title.firstOrNull()?.uppercaseChar()?.toString() ?: "B")}</div><span class="label">${escapeHtml(bm.title)}</span></a>"""
+            }
+            """<div class="sec-title">⭐ Your Bookmarks</div><div class="grid" style="margin-bottom:22px;">$tiles</div>"""
+        } else ""
         return """
             <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
             <style>
               * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-              body { margin: 0; padding: 28px 20px; background: $bg; color: $text; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
-              .hero { text-align: center; margin-top: 24px; margin-bottom: 26px; }
+              body { margin: 0; padding: 26px 20px; background: $bg; color: $text; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+              .hero { text-align: center; margin-top: 18px; margin-bottom: 22px; }
               .orb { width: 64px; height: 64px; border-radius: 22px; margin: 0 auto 14px; background: linear-gradient(135deg, #6366F1, #06B6D4); display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 26px rgba(99,102,241,0.35); font-size: 28px; color: #fff; font-weight: 800; }
-              .title { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; margin: 0; background: linear-gradient(90deg, #4F46E5, #0891B2); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-              .sub { font-size: 13px; color: $sub; margin-top: 6px; }
-              .search-box { width: 100%; max-width: 440px; display: flex; background: $card; border: 1.5px solid $border; border-radius: 28px; padding: 6px 8px 6px 18px; box-shadow: 0 6px 20px rgba(0,0,0,0.06); margin-bottom: 30px; }
+              .title { font-size: 25px; font-weight: 800; letter-spacing: -0.5px; margin: 0; background: linear-gradient(90deg, #4F46E5, #0891B2); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+              .sub { font-size: 12px; color: $sub; margin-top: 6px; }
+              .search-box { width: 100%; max-width: 440px; display: flex; background: $card; border: 1.5px solid $border; border-radius: 28px; padding: 6px 8px 6px 18px; box-shadow: 0 6px 20px rgba(0,0,0,0.06); margin-bottom: 24px; }
               .search-box input { flex: 1; border: none; outline: none; background: transparent; color: $text; font-size: 15px; }
               .search-box button { border: none; border-radius: 22px; background: linear-gradient(135deg, #6366F1, #06B6D4); color: #fff; font-weight: 700; padding: 10px 18px; font-size: 13px; }
+              .sec-title { width: 100%; max-width: 440px; font-size: 12px; font-weight: 700; color: $sub; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
               .grid { width: 100%; max-width: 440px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-              .tile { background: $card; border: 1px solid $border; border-radius: 18px; padding: 16px 8px; text-align: center; text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; }
-              .badge { width: 42px; height: 42px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 18px; margin-bottom: 8px; }
-              .label { font-size: 12px; font-weight: 600; }
+              .tile { background: $card; border: 1px solid $border; border-radius: 18px; padding: 14px 8px; text-align: center; text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; }
+              .badge { width: 40px; height: 40px; border-radius: 13px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 17px; margin-bottom: 7px; }
+              .label { font-size: 11px; font-weight: 600; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
             </style></head><body>
-              <div class="hero"><div class="orb">T</div><h1 class="title">Tasadduque's Browser</h1><div class="sub">Fast • Cloud Synced • Camera &amp; Upload Ready</div></div>
+              <div class="hero"><div class="orb">T</div><h1 class="title">Tasadduque's Browser</h1><div class="sub">Ad-Block • Cloud Synced • Voice &amp; Camera Ready</div></div>
               <form class="search-box" onsubmit="goSearch(event)"><input id="q" type="text" placeholder="Search Google or type URL..." autocomplete="off"><button type="submit">Go</button></form>
+              $bmSection
+              <div class="sec-title">Quick Access</div>
               <div class="grid">
                 <a class="tile" href="https://www.google.com"><div class="badge" style="background:#4285F4">G</div><span class="label">Google</span></a>
                 <a class="tile" href="https://www.youtube.com"><div class="badge" style="background:#EF4444">Y</div><span class="label">YouTube</span></a>
@@ -939,532 +675,323 @@ class MainActivity : AppCompatActivity() {
                 <a class="tile" href="https://news.google.com"><div class="badge" style="background:#F59E0B">N</div><span class="label">News</span></a>
                 <a class="tile" href="https://github.com"><div class="badge" style="background:#6366F1">H</div><span class="label">GitHub</span></a>
               </div>
-              <script>
-                function goSearch(e){e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0)){window.location.href=v;}else if(v.indexOf(' ')===-1&&v.indexOf('.')>0){window.location.href='https://'+v;}else{window.location.href='https://www.google.com/search?q='+encodeURIComponent(v);}}
-              </script>
+              <script>function goSearch(e){e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0)){window.location.href=v;}else if(v.indexOf(' ')===-1&&v.indexOf('.')>0){window.location.href='https://'+v;}else{window.location.href='https://www.google.com/search?q='+encodeURIComponent(v);}}</script>
             </body></html>
         """.trimIndent()
     }
 
-    private fun loadHomePage(webView: WebView) {
-        webView.loadDataWithBaseURL(HOME_URL, buildHomeHtml(), "text/html", "UTF-8", HOME_URL)
-    }
+    private fun loadHomePage(webView: WebView) { webView.loadDataWithBaseURL(HOME_URL, buildHomeHtml(), "text/html", "UTF-8", HOME_URL) }
 
     private fun createNewTab(url: String) {
         val webView = WebView(this)
         webView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-
         val settings = webView.settings
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.databaseEnabled = true
-        settings.mediaPlaybackRequiresUserGesture = false
-        settings.loadWithOverviewMode = true
-        settings.useWideViewPort = true
-        settings.builtInZoomControls = true
-        settings.displayZoomControls = false
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        settings.allowFileAccess = false
-        settings.allowContentAccess = true
-        @Suppress("DEPRECATION")
-        settings.allowFileAccessFromFileURLs = false
-        @Suppress("DEPRECATION")
-        settings.allowUniversalAccessFromFileURLs = false
-        @Suppress("DEPRECATION")
-        settings.setGeolocationEnabled(false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.safeBrowsingEnabled = true
+        settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.databaseEnabled = true; settings.mediaPlaybackRequiresUserGesture = false
+        settings.loadWithOverviewMode = true; settings.useWideViewPort = true; settings.builtInZoomControls = true; settings.displayZoomControls = false
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW; settings.allowFileAccess = false; settings.allowContentAccess = true
+        @Suppress("DEPRECATION") settings.allowFileAccessFromFileURLs = false; @Suppress("DEPRECATION") settings.allowUniversalAccessFromFileURLs = false
+        @Suppress("DEPRECATION") settings.setGeolocationEnabled(false); if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.safeBrowsingEnabled = true
 
         applyWebViewDarkAndDesktop(webView)
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
+        CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
         webView.addJavascriptInterface(BlobBridge(), "AndroidBlobBridge")
 
         webView.setDownloadListener { dlUrl, userAgent, contentDisposition, mimeType, _ ->
             val fileName = URLUtil.guessFileName(dlUrl, contentDisposition, mimeType)
             when {
                 dlUrl.startsWith("blob:") -> {
-                    val safeName = fileName.replace("'", "")
-                    val safeMime = (mimeType ?: "application/octet-stream").replace("'", "")
-                    val js = "(function(){fetch('$dlUrl').then(function(r){return r.blob();}).then(function(b){var rd=new FileReader();rd.onloadend=function(){AndroidBlobBridge.saveBase64File(rd.result,'$safeMime','$safeName');};rd.readAsDataURL(b);}).catch(function(){AndroidBlobBridge.onBlobError();});})();"
-                    webView.evaluateJavascript(js, null)
+                    val safeName = fileName.replace("'", ""); val safeMime = (mimeType ?: "application/octet-stream").replace("'", "")
+                    webView.evaluateJavascript("(function(){fetch('$dlUrl').then(function(r){return r.blob();}).then(function(b){var rd=new FileReader();rd.onloadend=function(){AndroidBlobBridge.saveBase64File(rd.result,'$safeMime','$safeName');};rd.readAsDataURL(b);}).catch(function(){AndroidBlobBridge.onBlobError();});})();", null)
                 }
                 dlUrl.startsWith("data:") -> saveDataUrlToDownloads(dlUrl, mimeType ?: "application/octet-stream", fileName)
                 dlUrl.startsWith("http://") || dlUrl.startsWith("https://") -> startSystemDownload(dlUrl, userAgent, mimeType, fileName)
             }
         }
-
         webView.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
-            if (webView == getCurrentWebView()) {
-                val current = if (numberOfMatches > 0) activeMatchOrdinal + 1 else 0
-                tvFindCount.text = "$current/$numberOfMatches"
-            }
+            if (webView == getCurrentWebView()) tvFindCount.text = "${if (numberOfMatches > 0) activeMatchOrdinal + 1 else 0}/$numberOfMatches"
         }
-
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                if (isAdBlockEnabled && isAdHost(request?.url)) { blockedAdsCount.incrementAndGet(); return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0))) }
+                return super.shouldInterceptRequest(view, request)
+            }
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val targetUrl = request?.url.toString()
-                if (targetUrl.startsWith(HOME_URL)) {
-                    view?.let { loadHomePage(it) }
-                    return true
-                }
+                if (targetUrl.startsWith(HOME_URL)) { view?.let { loadHomePage(it) }; return true }
                 if (targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) return false
                 if (targetUrl.startsWith("intent://")) {
                     return try {
                         val intent = Intent.parseUri(targetUrl, Intent.URI_INTENT_SCHEME)
                         try { startActivity(intent) } catch (_: Exception) {
-                            val fallback = intent.getStringExtra("browser_fallback_url")
-                            if (!fallback.isNullOrEmpty()) view?.loadUrl(fallback)
-                            else Toast.makeText(this@MainActivity, "No app found to open this link", Toast.LENGTH_SHORT).show()
-                        }
-                        true
+                            val fb = intent.getStringExtra("browser_fallback_url")
+                            if (!fb.isNullOrEmpty()) view?.loadUrl(fb) else Toast.makeText(this@MainActivity, "No app found", Toast.LENGTH_SHORT).show()
+                        }; true
                     } catch (_: Exception) { true }
                 }
-                return try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
-                    true
-                } catch (_: Exception) {
-                    Toast.makeText(this@MainActivity, "Is link ke liye phone mein app nahi mila", Toast.LENGTH_SHORT).show()
-                    true
-                }
+                return try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))); true }
+                catch (_: Exception) { Toast.makeText(this@MainActivity, "App not found for this link", Toast.LENGTH_SHORT).show(); true }
             }
-
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                super.onPageStarted(view, url, favicon)
-                if (view != null) loadingTabs.add(view)
-                if (view == getCurrentWebView()) updateNavButtons()
+                super.onPageStarted(view, url, favicon); if (view != null) loadingTabs.add(view); if (view == getCurrentWebView()) updateNavButtons()
             }
-
             override fun onPageFinished(view: WebView?, loadedUrl: String?) {
-                super.onPageFinished(view, loadedUrl)
-                if (view != null) loadingTabs.remove(view)
+                super.onPageFinished(view, loadedUrl); if (view != null) loadingTabs.remove(view)
                 if (!loadedUrl.isNullOrEmpty() && loadedUrl != "about:blank") {
                     if (isDesktopMode && !loadedUrl.startsWith(HOME_URL)) {
-                        view?.evaluateJavascript(
-                            "(function(){var m=document.querySelector('meta[name=\"viewport\"]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.setAttribute('content','width=1280, initial-scale=0.35');})();",
-                            null
-                        )
+                        view?.evaluateJavascript("(function(){var m=document.querySelector('meta[name=\"viewport\"]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.setAttribute('content','width=1280, initial-scale=0.35');})();", null)
                     }
                     if (view == getCurrentWebView()) {
-                        if (!etUrl.hasFocus()) {
-                            suppressSuggestChange = true
-                            etUrl.setText(getDisplayUrl(loadedUrl))
-                            suppressSuggestChange = false
-                        }
+                        if (!etUrl.hasFocus()) { suppressSuggestChange = true; etUrl.setText(getDisplayUrl(loadedUrl)); suppressSuggestChange = false }
                         updateNavButtons()
                     }
                     if (!loadedUrl.startsWith(HOME_URL) && view?.tag != loadedUrl) {
                         view?.tag = loadedUrl
-                        val q = extractGoogleQuery(loadedUrl)
-                        val pageTitle = q ?: (view?.title?.ifBlank { loadedUrl } ?: loadedUrl)
-                        saveHistoryAndCloud(pageTitle, loadedUrl)
+                        saveHistoryAndCloud(extractGoogleQuery(loadedUrl) ?: (view?.title?.ifBlank { loadedUrl } ?: loadedUrl), loadedUrl)
                     }
                 }
             }
         }
-
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                if (view == getCurrentWebView()) {
-                    if (newProgress < 100) {
-                        progressBar.visibility = View.VISIBLE
-                        progressBar.progress = newProgress
-                    } else progressBar.visibility = View.GONE
-                }
+                if (view == getCurrentWebView()) { if (newProgress < 100) { progressBar.visibility = View.VISIBLE; progressBar.progress = newProgress } else progressBar.visibility = View.GONE }
             }
-
-            override fun onShowFileChooser(
-                webView: WebView?,
-                callback: ValueCallback<Array<Uri>>?,
-                fileChooserParams: FileChooserParams?
-            ): Boolean {
-                filePathCallback?.onReceiveValue(null)
-                filePathCallback = callback
-                val mimes = resolveAcceptMime(fileChooserParams?.acceptTypes)
-                val wantsImage = mimes.any { it == "*/*" || it.startsWith("image/") }
-                val hasCam = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-
-                if (wantsImage && !hasCam) {
-                    pendingChooserParams = fileChooserParams
-                    cameraPermForChooser.launch(Manifest.permission.CAMERA)
-                } else {
-                    launchFileAndCameraChooser(fileChooserParams)
-                }
+            override fun onShowFileChooser(webView: WebView?, callback: ValueCallback<Array<Uri>>?, fileChooserParams: FileChooserParams?): Boolean {
+                filePathCallback?.onReceiveValue(null); filePathCallback = callback
+                val wantsImage = resolveAcceptMime(fileChooserParams?.acceptTypes).any { it == "*/*" || it.startsWith("image/") }
+                if (wantsImage && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                    pendingChooserParams = fileChooserParams; cameraPermForChooser.launch(Manifest.permission.CAMERA)
+                } else launchFileAndCameraChooser(fileChooserParams)
                 return true
             }
-
             override fun onPermissionRequest(request: PermissionRequest?) {
                 if (request == null) return
                 runOnUiThread {
-                    val wantsCam = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
-                    if (!wantsCam) { request.deny(); return@runOnUiThread }
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Camera Permission")
-                        .setMessage("Kya aap is website ko apna Live Camera use karne ki permission dena chahte hain?")
+                    if (!request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) { request.deny(); return@runOnUiThread }
+                    AlertDialog.Builder(this@MainActivity).setTitle("Camera Permission")
+                        .setMessage("Kya aap is website ko apna Live Camera use karne dena chahte hain?")
                         .setPositiveButton("Allow") { _, _ ->
-                            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                                request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
-                            } else {
-                                pendingWebPermissionRequest = request
-                                cameraPermForWebRtc.launch(Manifest.permission.CAMERA)
-                            }
-                        }
-                        .setNegativeButton("Deny") { _, _ -> request.deny() }
-                        .setOnCancelListener { request.deny() }
-                        .show()
+                            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                            else { pendingWebPermissionRequest = request; cameraPermForWebRtc.launch(Manifest.permission.CAMERA) }
+                        }.setNegativeButton("Deny") { _, _ -> request.deny() }.setOnCancelListener { request.deny() }.show()
                 }
             }
-
             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                 if (customView != null) { callback?.onCustomViewHidden(); return }
-                customView = view
-                customViewCallback = callback
-                rootLayout.visibility = View.GONE
-                fullscreenContainer.addView(view)
-                fullscreenContainer.visibility = View.VISIBLE
+                customView = view; customViewCallback = callback; rootLayout.visibility = View.GONE; fullscreenContainer.addView(view); fullscreenContainer.visibility = View.VISIBLE
             }
-
             override fun onHideCustomView() { hideCustomVideoView() }
         }
-
-        webContainer.addView(webView)
-        tabs.add(webView)
-        switchToTab(tabs.size - 1)
+        webContainer.addView(webView); tabs.add(webView); switchToTab(tabs.size - 1)
         if (url.startsWith(HOME_URL)) loadHomePage(webView) else webView.loadUrl(toDesktopOrMobileUrl(url, isDesktopMode))
     }
 
     private fun switchToTab(index: Int) {
-        if (index !in tabs.indices) return
-        currentTabIndex = index
+        if (index !in tabs.indices) return; currentTabIndex = index
         for (i in tabs.indices) tabs[i].visibility = if (i == index) View.VISIBLE else View.GONE
-        etUrl.clearFocus()
-        suppressSuggestChange = true
-        etUrl.setText(getDisplayUrl(tabs[index].url))
-        suppressSuggestChange = false
-        tvTabCount.text = "${tabs.size}"
-        updateNavButtons()
+        etUrl.clearFocus(); suppressSuggestChange = true; etUrl.setText(getDisplayUrl(tabs[index].url)); suppressSuggestChange = false
+        tvTabCount.text = "${tabs.size}"; updateNavButtons()
     }
 
     private fun closeTab(index: Int) {
         if (index !in tabs.indices) return
         if (tabs.size <= 1) { loadHomePage(tabs[0]); switchToTab(0); return }
-        val wv = tabs.removeAt(index)
-        loadingTabs.remove(wv)
-        webContainer.removeView(wv)
-        wv.destroy()
+        val wv = tabs.removeAt(index); loadingTabs.remove(wv); webContainer.removeView(wv); wv.destroy()
         switchToTab(if (index >= tabs.size) tabs.size - 1 else index)
     }
 
     private fun showTabsDialog() {
-        val dialog = Dialog(this)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        dialog.setContentView(R.layout.dialog_tabs)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
-
-        val root: LinearLayout = dialog.findViewById(R.id.tabsDialogRoot)
-        val tvHeader: TextView = dialog.findViewById(R.id.tvTabsHeader)
-        val btnNewTab: TextView = dialog.findViewById(R.id.btnDialogNewTab)
-        val lvTabs: ListView = dialog.findViewById(R.id.lvTabs)
-
-        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f)
-        tvHeader.setTextColor(Color.parseColor(cTextPrimary()))
-        btnNewTab.background = roundedBg("#6366F1", 20f)
-        tvHeader.text = "Open Tabs (${tabs.size})"
-
-        val adapter = object : BaseAdapter() {
-            override fun getCount(): Int = tabs.size
-            override fun getItem(position: Int): WebView = tabs[position]
-            override fun getItemId(position: Int): Long = position.toLong()
-
+        val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE); dialog.setContentView(R.layout.dialog_tabs)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        val root: LinearLayout = dialog.findViewById(R.id.tabsDialogRoot); val tvHeader: TextView = dialog.findViewById(R.id.tvTabsHeader)
+        val btnNewTab: TextView = dialog.findViewById(R.id.btnDialogNewTab); val lvTabs: ListView = dialog.findViewById(R.id.lvTabs)
+        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvHeader.setTextColor(Color.parseColor(cTextPrimary())); btnNewTab.background = roundedBg("#6366F1", 20f); tvHeader.text = "Open Tabs (${tabs.size})"
+        lvTabs.adapter = object : BaseAdapter() {
+            override fun getCount() = tabs.size; override fun getItem(p: Int) = tabs[p]; override fun getItemId(p: Int) = p.toLong()
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = convertView ?: LayoutInflater.from(this@MainActivity).inflate(R.layout.item_tab, parent, false)
-                val cardRoot: LinearLayout = view.findViewById(R.id.tabCardRoot)
-                val tvAvatar: TextView = view.findViewById(R.id.tvTabAvatar)
-                val tvTitle: TextView = view.findViewById(R.id.tvTabTitle)
-                val tvUrl: TextView = view.findViewById(R.id.tvTabUrl)
-                val tvBadge: TextView = view.findViewById(R.id.tvActiveBadge)
-                val btnClose: ImageButton = view.findViewById(R.id.btnCloseTab)
-
-                val wv = tabs[position]
-                val rawUrl = wv.url ?: HOME_URL
-                val isHome = rawUrl.startsWith(HOME_URL)
+                val cardRoot: LinearLayout = view.findViewById(R.id.tabCardRoot); val tvAvatar: TextView = view.findViewById(R.id.tvTabAvatar)
+                val tvTitle: TextView = view.findViewById(R.id.tvTabTitle); val tvUrl: TextView = view.findViewById(R.id.tvTabUrl)
+                val tvBadge: TextView = view.findViewById(R.id.tvActiveBadge); val btnClose: ImageButton = view.findViewById(R.id.btnCloseTab)
+                val wv = tabs[position]; val rawUrl = wv.url ?: HOME_URL; val isHome = rawUrl.startsWith(HOME_URL)
                 val titleText = if (isHome) "Tasadduque's Browser" else (extractGoogleQuery(rawUrl) ?: wv.title?.ifBlank { getDisplayUrl(rawUrl) } ?: "New Tab")
                 val domainText = if (isHome) "Home Page" else getDisplayUrl(rawUrl).ifBlank { rawUrl }
-
-                tvTitle.text = titleText
-                tvUrl.text = domainText
-                tvAvatar.text = titleText.firstOrNull()?.uppercaseChar()?.toString() ?: "T"
-                tvAvatar.background = roundedBg(getAvatarColor(domainText), 19f)
-
+                tvTitle.text = titleText; tvUrl.text = domainText; tvAvatar.text = titleText.firstOrNull()?.uppercaseChar()?.toString() ?: "T"; tvAvatar.background = roundedBg(getAvatarColor(domainText), 19f)
                 val isActive = position == currentTabIndex
-                cardRoot.background = if (isActive) roundedBg(if (isDarkMode) "#1E2642" else "#EEF2FF", 16f, "#6366F1", 2f)
-                else roundedBg(cCard(), 16f, cCardStroke(), 1f)
-
-                tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
-                tvUrl.setTextColor(Color.parseColor(cTextSecondary()))
-                tvBadge.visibility = if (isActive) View.VISIBLE else View.GONE
-                tvBadge.background = roundedBg("#6366F1", 10f)
-                tvBadge.setTextColor(Color.WHITE)
-                btnClose.background = roundedBg(cPillMuted(), 16f)
-                btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
-
+                cardRoot.background = if (isActive) roundedBg(if (isDarkMode) "#1E2642" else "#EEF2FF", 16f, "#6366F1", 2f) else roundedBg(cCard(), 16f, cCardStroke(), 1f)
+                tvTitle.setTextColor(Color.parseColor(cTextPrimary())); tvUrl.setTextColor(Color.parseColor(cTextSecondary()))
+                tvBadge.visibility = if (isActive) View.VISIBLE else View.GONE; tvBadge.background = roundedBg("#6366F1", 10f); tvBadge.setTextColor(Color.WHITE)
+                btnClose.background = roundedBg(cPillMuted(), 16f); btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
                 view.setOnClickListener { switchToTab(position); dialog.dismiss() }
                 btnClose.setOnClickListener { closeTab(position); tvHeader.text = "Open Tabs (${tabs.size})"; notifyDataSetChanged() }
                 return view
             }
         }
-        lvTabs.adapter = adapter
-        btnNewTab.setOnClickListener { createNewTab(HOME_URL); dialog.dismiss() }
-        dialog.show()
+        btnNewTab.setOnClickListener { createNewTab(HOME_URL); dialog.dismiss() }; dialog.show()
     }
 
-    private fun showHistoryDialog() {
-        val dialog = Dialog(this)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        dialog.setContentView(R.layout.dialog_history)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94).toInt(), (resources.displayMetrics.heightPixels * 0.84).toInt())
-
-        val root: LinearLayout = dialog.findViewById(R.id.historyDialogRoot)
-        val tvTitle: TextView = dialog.findViewById(R.id.tvHistoryTitle)
-        val tvSub: TextView = dialog.findViewById(R.id.tvHistorySubtitle)
-        val btnClose: ImageButton = dialog.findViewById(R.id.btnCloseHistory)
-        val etSearch: EditText = dialog.findViewById(R.id.etHistorySearch)
-        val tvEmpty: TextView = dialog.findViewById(R.id.tvEmptyHistory)
-        val lvHistory: ListView = dialog.findViewById(R.id.lvHistory)
-
-        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f)
-        tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
-        tvSub.setTextColor(Color.parseColor(cTextSecondary()))
-        btnClose.background = roundedBg(cPillMuted(), 17f)
-        btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
-        etSearch.background = roundedBg(cCard(), 14f, cCardStroke(), 1f)
-        etSearch.setTextColor(Color.parseColor(cTextPrimary()))
-        etSearch.setHintTextColor(Color.parseColor(cTextSecondary()))
-        tvEmpty.setTextColor(Color.parseColor(cTextSecondary()))
-
-        val emailLabel = auth.currentUser?.email ?: "Local"
-        tvSub.text = "Syncing with $emailLabel..."
-        var allHistory = dbHelper.getAllHistory()
-        val filteredHistory = allHistory.toMutableList()
-
-        fun refreshEmptyState() {
-            tvEmpty.visibility = if (filteredHistory.isEmpty()) View.VISIBLE else View.GONE
-            lvHistory.visibility = if (filteredHistory.isEmpty()) View.GONE else View.VISIBLE
-        }
-
-        val adapter = object : BaseAdapter() {
-            override fun getCount(): Int = filteredHistory.size
-            override fun getItem(position: Int): HistoryItem = filteredHistory[position]
-            override fun getItemId(position: Int): Long = position.toLong()
-
+    private fun showBookmarksDialog() {
+        val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE); dialog.setContentView(R.layout.dialog_bookmarks)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94).toInt(), (resources.displayMetrics.heightPixels * 0.78).toInt())
+        val root: LinearLayout = dialog.findViewById(R.id.bmDialogRoot); val tvHeader: TextView = dialog.findViewById(R.id.tvBmHeader)
+        val btnClose: ImageButton = dialog.findViewById(R.id.btnCloseBm); val tvEmpty: TextView = dialog.findViewById(R.id.tvEmptyBm); val lvBookmarks: ListView = dialog.findViewById(R.id.lvBookmarks)
+        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvHeader.setTextColor(Color.parseColor(cTextPrimary()))
+        btnClose.background = roundedBg(cPillMuted(), 17f); btnClose.setColorFilter(Color.parseColor(cTextSecondary())); tvEmpty.setTextColor(Color.parseColor(cTextSecondary()))
+        val list = dbHelper.getAllBookmarks().toMutableList()
+        fun refreshEmpty() { tvEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE; lvBookmarks.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE; tvHeader.text = "Saved Bookmarks (${list.size})" }
+        lvBookmarks.adapter = object : BaseAdapter() {
+            override fun getCount() = list.size; override fun getItem(p: Int) = list[p]; override fun getItemId(p: Int) = p.toLong()
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val view = convertView ?: LayoutInflater.from(this@MainActivity).inflate(R.layout.item_history, parent, false)
-                val cardRoot: LinearLayout = view.findViewById(R.id.histCardRoot)
-                val tvAvatar: TextView = view.findViewById(R.id.tvHistAvatar)
-                val tvItemTitle: TextView = view.findViewById(R.id.tvHistTitle)
-                val tvUrl: TextView = view.findViewById(R.id.tvHistUrl)
-                val tvTime: TextView = view.findViewById(R.id.tvHistTime)
-                val btnOpen: TextView = view.findViewById(R.id.btnOpenHist)
-                val btnOpenNewTab: TextView = view.findViewById(R.id.btnOpenHistNewTab)
-
-                val item = filteredHistory[position]
-                val titleText = item.title.ifBlank { getDisplayUrl(item.url).ifBlank { item.url } }
-                val domain = getDisplayUrl(item.url).ifBlank { item.url }
-
-                cardRoot.background = roundedBg(cCard(), 16f, cCardStroke(), 1f)
-                tvAvatar.text = titleText.firstOrNull()?.uppercaseChar()?.toString() ?: "W"
-                tvAvatar.background = roundedBg(getAvatarColor(domain), 18f)
-                tvItemTitle.text = titleText
-                tvItemTitle.setTextColor(Color.parseColor(cTextPrimary()))
-                tvUrl.text = item.url
-                tvUrl.setTextColor(Color.parseColor(if (isDarkMode) "#38BDF8" else "#2563EB"))
-                tvTime.text = item.time
-                tvTime.setTextColor(Color.parseColor(cTextSecondary()))
-                btnOpenNewTab.background = roundedBg(cPillMuted(), 14f)
-                btnOpenNewTab.setTextColor(Color.parseColor(cTextPrimary()))
-                btnOpen.background = roundedBg("#6366F1", 14f)
-
-                val openInCurrent: (View) -> Unit = { getCurrentWebView()?.loadUrl(item.url); dialog.dismiss() }
-                view.setOnClickListener(openInCurrent)
-                btnOpen.setOnClickListener(openInCurrent)
-                btnOpenNewTab.setOnClickListener { createNewTab(item.url); dialog.dismiss() }
+                val view = convertView ?: LayoutInflater.from(this@MainActivity).inflate(R.layout.item_bookmark, parent, false)
+                val cardRoot: LinearLayout = view.findViewById(R.id.bmCardRoot); val tvAvatar: TextView = view.findViewById(R.id.tvBmAvatar)
+                val tvTitle: TextView = view.findViewById(R.id.tvBmTitle); val tvUrl: TextView = view.findViewById(R.id.tvBmUrl); val btnDel: ImageButton = view.findViewById(R.id.btnDeleteBm)
+                val bm = list[position]
+                cardRoot.background = roundedBg(cCard(), 16f, cCardStroke(), 1f); tvAvatar.text = bm.title.firstOrNull()?.uppercaseChar()?.toString() ?: "B"; tvAvatar.background = roundedBg(getAvatarColor(bm.url), 18f)
+                tvTitle.text = bm.title; tvTitle.setTextColor(Color.parseColor(cTextPrimary())); tvUrl.text = bm.url; tvUrl.setTextColor(Color.parseColor(if (isDarkMode) "#38BDF8" else "#2563EB"))
+                btnDel.background = roundedBg(cPillMuted(), 16f); btnDel.setColorFilter(Color.parseColor(cTextSecondary()))
+                view.setOnClickListener { getCurrentWebView()?.loadUrl(bm.url); dialog.dismiss() }
+                btnDel.setOnClickListener {
+                    dbHelper.removeBookmark(bm.url)
+                    auth.currentUser?.uid?.let { uid -> firestore.collection("users").document(uid).collection("bookmarks").whereEqualTo("url", bm.url).get().addOnSuccessListener { s -> for (d in s.documents) d.reference.delete() } }
+                    list.removeAt(position); notifyDataSetChanged(); refreshEmpty()
+                    for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)
+                }
                 return view
             }
         }
-        lvHistory.adapter = adapter
-        refreshEmptyState()
+        refreshEmpty(); btnClose.setOnClickListener { dialog.dismiss() }; dialog.show()
+    }
 
-        fun applyFilter(q: String) {
-            filteredHistory.clear()
-            if (q.isEmpty()) filteredHistory.addAll(allHistory)
-            else filteredHistory.addAll(allHistory.filter { it.title.contains(q, true) || it.url.contains(q, true) })
-            adapter.notifyDataSetChanged()
-            refreshEmptyState()
+    private fun showHistoryDialog() {
+        val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE); dialog.setContentView(R.layout.dialog_history)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94).toInt(), (resources.displayMetrics.heightPixels * 0.84).toInt())
+        val root: LinearLayout = dialog.findViewById(R.id.historyDialogRoot); val tvTitle: TextView = dialog.findViewById(R.id.tvHistoryTitle)
+        val tvSub: TextView = dialog.findViewById(R.id.tvHistorySubtitle); val btnClose: ImageButton = dialog.findViewById(R.id.btnCloseHistory)
+        val etSearch: EditText = dialog.findViewById(R.id.etHistorySearch); val tvEmpty: TextView = dialog.findViewById(R.id.tvEmptyHistory); val lvHistory: ListView = dialog.findViewById(R.id.lvHistory)
+        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvTitle.setTextColor(Color.parseColor(cTextPrimary())); tvSub.setTextColor(Color.parseColor(cTextSecondary()))
+        btnClose.background = roundedBg(cPillMuted(), 17f); btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
+        etSearch.background = roundedBg(cCard(), 14f, cCardStroke(), 1f); etSearch.setTextColor(Color.parseColor(cTextPrimary())); etSearch.setHintTextColor(Color.parseColor(cTextSecondary()))
+        tvEmpty.setTextColor(Color.parseColor(cTextSecondary()))
+
+        val emailLabel = auth.currentUser?.email ?: "Local"; tvSub.text = "Syncing with $emailLabel..."
+        var allHistory = dbHelper.getAllHistory(); val filteredHistory = allHistory.toMutableList()
+        fun refreshEmptyState() { tvEmpty.visibility = if (filteredHistory.isEmpty()) View.VISIBLE else View.GONE; lvHistory.visibility = if (filteredHistory.isEmpty()) View.GONE else View.VISIBLE }
+        val adapter = object : BaseAdapter() {
+            override fun getCount() = filteredHistory.size; override fun getItem(p: Int) = filteredHistory[p]; override fun getItemId(p: Int) = p.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = convertView ?: LayoutInflater.from(this@MainActivity).inflate(R.layout.item_history, parent, false)
+                val cardRoot: LinearLayout = view.findViewById(R.id.histCardRoot); val tvAvatar: TextView = view.findViewById(R.id.tvHistAvatar)
+                val tvItemTitle: TextView = view.findViewById(R.id.tvHistTitle); val tvUrl: TextView = view.findViewById(R.id.tvHistUrl); val tvTime: TextView = view.findViewById(R.id.tvHistTime)
+                val btnOpen: TextView = view.findViewById(R.id.btnOpenHist); val btnOpenNewTab: TextView = view.findViewById(R.id.btnOpenHistNewTab)
+                val item = filteredHistory[position]; val titleText = item.title.ifBlank { getDisplayUrl(item.url).ifBlank { item.url } }; val domain = getDisplayUrl(item.url).ifBlank { item.url }
+                cardRoot.background = roundedBg(cCard(), 16f, cCardStroke(), 1f); tvAvatar.text = titleText.firstOrNull()?.uppercaseChar()?.toString() ?: "W"; tvAvatar.background = roundedBg(getAvatarColor(domain), 18f)
+                tvItemTitle.text = titleText; tvItemTitle.setTextColor(Color.parseColor(cTextPrimary())); tvUrl.text = item.url; tvUrl.setTextColor(Color.parseColor(if (isDarkMode) "#38BDF8" else "#2563EB"))
+                tvTime.text = item.time; tvTime.setTextColor(Color.parseColor(cTextSecondary()))
+                btnOpenNewTab.background = roundedBg(cPillMuted(), 14f); btnOpenNewTab.setTextColor(Color.parseColor(cTextPrimary())); btnOpen.background = roundedBg("#6366F1", 14f)
+                val openInCurrent: (View) -> Unit = { getCurrentWebView()?.loadUrl(item.url); dialog.dismiss() }
+                view.setOnClickListener(openInCurrent); btnOpen.setOnClickListener(openInCurrent); btnOpenNewTab.setOnClickListener { createNewTab(item.url); dialog.dismiss() }
+                return view
+            }
         }
-
+        lvHistory.adapter = adapter; refreshEmptyState()
+        fun applyFilter(q: String) {
+            filteredHistory.clear(); if (q.isEmpty()) filteredHistory.addAll(allHistory) else filteredHistory.addAll(allHistory.filter { it.title.contains(q, true) || it.url.contains(q, true) })
+            adapter.notifyDataSetChanged(); refreshEmptyState()
+        }
         etSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { applyFilter(s?.toString()?.trim() ?: "") }
             override fun afterTextChanged(s: Editable?) {}
         })
-
-        syncFromCloud {
-            if (dialog.isShowing) {
-                allHistory = dbHelper.getAllHistory()
-                applyFilter(etSearch.text?.toString()?.trim() ?: "")
-                tvSub.text = "Synced: $emailLabel • Cannot delete"
-            }
-        }
-        btnClose.setOnClickListener { dialog.dismiss() }
-        dialog.show()
+        syncFromCloud { if (dialog.isShowing) { allHistory = dbHelper.getAllHistory(); applyFilter(etSearch.text?.toString()?.trim() ?: ""); tvSub.text = "Synced: $emailLabel • Cannot delete" } }
+        btnClose.setOnClickListener { dialog.dismiss() }; dialog.show()
     }
 
     private fun showQuickMenuDialog() {
-        val dialog = Dialog(this)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        dialog.setContentView(R.layout.dialog_menu)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
-
-        val root: LinearLayout = dialog.findViewById(R.id.menuDialogRoot)
-        val tvTitle: TextView = dialog.findViewById(R.id.tvMenuTitle)
-        val llAccountCard: LinearLayout = dialog.findViewById(R.id.llMenuAccountCard)
-        val tvAccountEmail: TextView = dialog.findViewById(R.id.tvMenuAccountEmail)
-        val btnSync: TextView = dialog.findViewById(R.id.btnMenuSync)
-        val btnSwitchAccount: TextView = dialog.findViewById(R.id.btnMenuSwitchAccount)
-        val btnTileHome: LinearLayout = dialog.findViewById(R.id.btnTileHome)
-        val tvTileHome: TextView = dialog.findViewById(R.id.tvTileHome)
-        val btnTileReload: LinearLayout = dialog.findViewById(R.id.btnTileReload)
-        val tvTileReload: TextView = dialog.findViewById(R.id.tvTileReload)
-        val btnTileCopy: LinearLayout = dialog.findViewById(R.id.btnTileCopy)
-        val tvTileCopy: TextView = dialog.findViewById(R.id.tvTileCopy)
-        val btnTileShare: LinearLayout = dialog.findViewById(R.id.btnTileShare)
-        val tvTileShare: TextView = dialog.findViewById(R.id.tvTileShare)
-        val btnTheme: LinearLayout = dialog.findViewById(R.id.btnMenuTheme)
-        val tvThemeIcon: TextView = dialog.findViewById(R.id.tvMenuThemeIcon)
-        val tvThemeLabel: TextView = dialog.findViewById(R.id.tvMenuThemeLabel)
-        val tvThemeBadge: TextView = dialog.findViewById(R.id.tvMenuThemeBadge)
-        val btnDesktop: LinearLayout = dialog.findViewById(R.id.btnMenuDesktop)
-        val tvDesktopLabel: TextView = dialog.findViewById(R.id.tvMenuDesktopLabel)
-        val tvDesktopBadge: TextView = dialog.findViewById(R.id.tvMenuDesktopBadge)
-        val btnFind: LinearLayout = dialog.findViewById(R.id.btnMenuFind)
-        val tvFindLabel: TextView = dialog.findViewById(R.id.tvMenuFindLabel)
-        val llZoomRow: LinearLayout = dialog.findViewById(R.id.llMenuZoomRow)
-        val tvZoomLabel: TextView = dialog.findViewById(R.id.tvMenuZoomLabel)
-        val btnZoomMinus: TextView = dialog.findViewById(R.id.btnZoomMinus)
-        val tvZoomValue: TextView = dialog.findViewById(R.id.tvZoomValue)
-        val btnZoomPlus: TextView = dialog.findViewById(R.id.btnZoomPlus)
+        val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE); dialog.setContentView(R.layout.dialog_menu)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        val root: LinearLayout = dialog.findViewById(R.id.menuDialogRoot); val tvTitle: TextView = dialog.findViewById(R.id.tvMenuTitle)
+        val llAccountCard: LinearLayout = dialog.findViewById(R.id.llMenuAccountCard); val tvAccountEmail: TextView = dialog.findViewById(R.id.tvMenuAccountEmail)
+        val btnSync: TextView = dialog.findViewById(R.id.btnMenuSync); val btnSwitchAccount: TextView = dialog.findViewById(R.id.btnMenuSwitchAccount)
+        val btnTileHome: LinearLayout = dialog.findViewById(R.id.btnTileHome); val tvTileHome: TextView = dialog.findViewById(R.id.tvTileHome)
+        val btnTileBookmark: LinearLayout = dialog.findViewById(R.id.btnTileBookmark); val tvTileBookmarkIcon: TextView = dialog.findViewById(R.id.tvTileBookmarkIcon); val tvTileBookmark: TextView = dialog.findViewById(R.id.tvTileBookmark)
+        val btnTileCopy: LinearLayout = dialog.findViewById(R.id.btnTileCopy); val tvTileCopy: TextView = dialog.findViewById(R.id.tvTileCopy)
+        val btnTileShare: LinearLayout = dialog.findViewById(R.id.btnTileShare); val tvTileShare: TextView = dialog.findViewById(R.id.tvTileShare)
+        val btnBookmarksList: LinearLayout = dialog.findViewById(R.id.btnMenuBookmarksList); val tvBookmarksLabel: TextView = dialog.findViewById(R.id.tvMenuBookmarksLabel); val tvBookmarksCount: TextView = dialog.findViewById(R.id.tvMenuBookmarksCount)
+        val btnAdBlock: LinearLayout = dialog.findViewById(R.id.btnMenuAdBlock); val tvAdBlockLabel: TextView = dialog.findViewById(R.id.tvMenuAdBlockLabel); val tvAdBlockBadge: TextView = dialog.findViewById(R.id.tvMenuAdBlockBadge)
+        val btnTheme: LinearLayout = dialog.findViewById(R.id.btnMenuTheme); val tvThemeIcon: TextView = dialog.findViewById(R.id.tvMenuThemeIcon); val tvThemeLabel: TextView = dialog.findViewById(R.id.tvMenuThemeLabel); val tvThemeBadge: TextView = dialog.findViewById(R.id.tvMenuThemeBadge)
+        val btnDesktop: LinearLayout = dialog.findViewById(R.id.btnMenuDesktop); val tvDesktopLabel: TextView = dialog.findViewById(R.id.tvMenuDesktopLabel); val tvDesktopBadge: TextView = dialog.findViewById(R.id.tvMenuDesktopBadge)
+        val btnFind: LinearLayout = dialog.findViewById(R.id.btnMenuFind); val tvFindLabel: TextView = dialog.findViewById(R.id.tvMenuFindLabel)
+        val llZoomRow: LinearLayout = dialog.findViewById(R.id.llMenuZoomRow); val tvZoomLabel: TextView = dialog.findViewById(R.id.tvMenuZoomLabel)
+        val btnZoomMinus: TextView = dialog.findViewById(R.id.btnZoomMinus); val tvZoomValue: TextView = dialog.findViewById(R.id.tvZoomValue); val btnZoomPlus: TextView = dialog.findViewById(R.id.btnZoomPlus)
 
         fun styleMenu() {
-            root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f)
-            tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
+            root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
             val rowBg = { roundedBg(cCard(), 14f, cCardStroke(), 1f) }
-            llAccountCard.background = rowBg()
-            btnTileHome.background = rowBg()
-            btnTileReload.background = rowBg()
-            btnTileCopy.background = rowBg()
-            btnTileShare.background = rowBg()
-            btnTheme.background = rowBg()
-            btnDesktop.background = rowBg()
-            btnFind.background = rowBg()
-            llZoomRow.background = rowBg()
-
+            llAccountCard.background = rowBg(); btnTileHome.background = rowBg(); btnTileBookmark.background = rowBg(); btnTileCopy.background = rowBg(); btnTileShare.background = rowBg()
+            btnBookmarksList.background = rowBg(); btnAdBlock.background = rowBg(); btnTheme.background = rowBg(); btnDesktop.background = rowBg(); btnFind.background = rowBg(); llZoomRow.background = rowBg()
             val tc = Color.parseColor(cTextPrimary())
-            tvAccountEmail.setTextColor(tc)
-            tvAccountEmail.text = "👤 ${auth.currentUser?.email ?: "Not signed in"}"
-            btnSync.background = roundedBg("#6366F1", 12f)
-            btnSwitchAccount.background = roundedBg(cPillMuted(), 12f)
-            btnSwitchAccount.setTextColor(tc)
-            tvTileHome.setTextColor(tc)
-            tvTileReload.setTextColor(tc)
-            tvTileCopy.setTextColor(tc)
-            tvTileShare.setTextColor(tc)
-            tvThemeLabel.setTextColor(tc)
-            tvThemeLabel.text = "Browser Dark Mode"
-            tvDesktopLabel.setTextColor(tc)
-            tvFindLabel.setTextColor(tc)
-            tvZoomLabel.setTextColor(tc)
-            tvZoomValue.setTextColor(tc)
-            btnZoomMinus.background = roundedBg(cPillMuted(), 10f)
-            btnZoomMinus.setTextColor(tc)
-            btnZoomPlus.background = roundedBg(cPillMuted(), 10f)
-            btnZoomPlus.setTextColor(tc)
-            tvZoomValue.text = "$textZoomPercent%"
-
-            tvThemeIcon.text = if (isDarkMode) "🌙" else "☀️"
-            tvThemeBadge.text = if (isDarkMode) "ON" else "OFF"
-            tvThemeBadge.background = roundedBg(if (isDarkMode) "#6366F1" else cPillMuted(), 12f)
-            tvThemeBadge.setTextColor(if (isDarkMode) Color.WHITE else tc)
-
-            tvDesktopBadge.text = if (isDesktopMode) "ON" else "OFF"
-            tvDesktopBadge.background = roundedBg(if (isDesktopMode) "#06B6D4" else cPillMuted(), 12f)
-            tvDesktopBadge.setTextColor(if (isDesktopMode) Color.WHITE else tc)
+            tvAccountEmail.setTextColor(tc); tvAccountEmail.text = "👤 ${auth.currentUser?.email ?: "Not signed in"}"
+            btnSync.background = roundedBg("#6366F1", 12f); btnSwitchAccount.background = roundedBg(cPillMuted(), 12f); btnSwitchAccount.setTextColor(tc)
+            val curUrl = getCurrentWebView()?.url ?: ""
+            val savedBm = curUrl.isNotEmpty() && !curUrl.startsWith(HOME_URL) && dbHelper.isBookmarked(curUrl)
+            tvTileBookmarkIcon.text = if (savedBm) "🌟" else "⭐"; tvTileBookmark.text = if (savedBm) "Saved" else "Save"
+            tvTileHome.setTextColor(tc); tvTileBookmark.setTextColor(tc); tvTileCopy.setTextColor(tc); tvTileShare.setTextColor(tc)
+            tvBookmarksLabel.setTextColor(tc); tvBookmarksCount.text = "${dbHelper.getAllBookmarks().size}"; tvBookmarksCount.background = roundedBg(cPillMuted(), 10f); tvBookmarksCount.setTextColor(tc)
+            tvAdBlockLabel.setTextColor(tc); tvAdBlockLabel.text = "Ad Blocker (${blockedAdsCount.get()} blocked)"
+            tvAdBlockBadge.text = if (isAdBlockEnabled) "ON" else "OFF"; tvAdBlockBadge.background = roundedBg(if (isAdBlockEnabled) "#10B981" else cPillMuted(), 12f); tvAdBlockBadge.setTextColor(if (isAdBlockEnabled) Color.WHITE else tc)
+            tvThemeLabel.setTextColor(tc); tvDesktopLabel.setTextColor(tc); tvFindLabel.setTextColor(tc); tvZoomLabel.setTextColor(tc); tvZoomValue.setTextColor(tc)
+            btnZoomMinus.background = roundedBg(cPillMuted(), 10f); btnZoomMinus.setTextColor(tc); btnZoomPlus.background = roundedBg(cPillMuted(), 10f); btnZoomPlus.setTextColor(tc); tvZoomValue.text = "$textZoomPercent%"
+            tvThemeIcon.text = if (isDarkMode) "🌙" else "☀️"; tvThemeBadge.text = if (isDarkMode) "ON" else "OFF"
+            tvThemeBadge.background = roundedBg(if (isDarkMode) "#6366F1" else cPillMuted(), 12f); tvThemeBadge.setTextColor(if (isDarkMode) Color.WHITE else tc)
+            tvDesktopBadge.text = if (isDesktopMode) "ON" else "OFF"; tvDesktopBadge.background = roundedBg(if (isDesktopMode) "#06B6D4" else cPillMuted(), 12f); tvDesktopBadge.setTextColor(if (isDesktopMode) Color.WHITE else tc)
         }
         styleMenu()
 
-        btnSync.setOnClickListener {
-            Toast.makeText(this, "Syncing history...", Toast.LENGTH_SHORT).show()
-            syncFromCloud { Toast.makeText(this, "Cloud history synced!", Toast.LENGTH_SHORT).show() }
-        }
+        btnSync.setOnClickListener { Toast.makeText(this, "Syncing cloud...", Toast.LENGTH_SHORT).show(); syncFromCloud { Toast.makeText(this, "History & Bookmarks synced!", Toast.LENGTH_SHORT).show(); if (dialog.isShowing) styleMenu() } }
         btnSwitchAccount.setOnClickListener { auth.signOut(); dialog.dismiss(); showAuthDialog() }
         btnTileHome.setOnClickListener { getCurrentWebView()?.let { loadHomePage(it) }; dialog.dismiss() }
-        btnTileReload.setOnClickListener {
-            val wv = getCurrentWebView()
-            if (wv != null) { if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv) else wv.reload() }
-            dialog.dismiss()
+        btnTileBookmark.setOnClickListener { toggleBookmarkForCurrentPage(); for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv); styleMenu() }
+        btnBookmarksList.setOnClickListener { dialog.dismiss(); showBookmarksDialog() }
+        btnAdBlock.setOnClickListener {
+            isAdBlockEnabled = !isAdBlockEnabled; getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("ad_block", isAdBlockEnabled).apply()
+            styleMenu(); getCurrentWebView()?.let { if (it.url?.startsWith(HOME_URL) == false) it.reload() }
+            Toast.makeText(this, if (isAdBlockEnabled) "🚫 Ad Blocker ON" else "Ad Blocker OFF", Toast.LENGTH_SHORT).show()
         }
         btnTileCopy.setOnClickListener {
             val url = getCurrentWebView()?.url ?: ""
-            if (url.isNotEmpty() && !url.startsWith(HOME_URL)) {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("URL", url))
-                Toast.makeText(this, "Link copied!", Toast.LENGTH_SHORT).show()
-            } else Toast.makeText(this, "Open a website first", Toast.LENGTH_SHORT).show()
+            if (url.isNotEmpty() && !url.startsWith(HOME_URL)) { (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("URL", url)); Toast.makeText(this, "Link copied!", Toast.LENGTH_SHORT).show() }
+            else Toast.makeText(this, "Open a website first", Toast.LENGTH_SHORT).show()
             dialog.dismiss()
         }
         btnTileShare.setOnClickListener {
             val url = getCurrentWebView()?.url ?: ""
-            if (url.isNotEmpty() && !url.startsWith(HOME_URL)) {
-                val intent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, url) }
-                startActivity(Intent.createChooser(intent, "Share link via"))
-            } else Toast.makeText(this, "Open a website first", Toast.LENGTH_SHORT).show()
+            if (url.isNotEmpty() && !url.startsWith(HOME_URL)) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, url) }, "Share link via"))
+            else Toast.makeText(this, "Open a website first", Toast.LENGTH_SHORT).show()
             dialog.dismiss()
         }
         btnTheme.setOnClickListener {
-            isDarkMode = !isDarkMode
-            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("dark_mode_v2", isDarkMode).apply()
-            dialog.dismiss()
-            AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
+            isDarkMode = !isDarkMode; getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("dark_mode_v2", isDarkMode).apply()
+            dialog.dismiss(); AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
             Toast.makeText(this, if (isDarkMode) "🌙 Dark Mode ON" else "☀️ Light Mode ON", Toast.LENGTH_SHORT).show()
         }
         btnDesktop.setOnClickListener {
-            isDesktopMode = !isDesktopMode
-            for (wv in tabs) applyWebViewDarkAndDesktop(wv)
-            val current = getCurrentWebView()
-            val curUrl = current?.url ?: ""
+            isDesktopMode = !isDesktopMode; for (wv in tabs) applyWebViewDarkAndDesktop(wv)
+            val current = getCurrentWebView(); val curUrl = current?.url ?: ""
             if (current != null && curUrl.isNotEmpty() && !curUrl.startsWith(HOME_URL)) {
-                val target = toDesktopOrMobileUrl(curUrl, isDesktopMode)
-                if (target != curUrl) current.loadUrl(target) else current.reload()
+                val target = toDesktopOrMobileUrl(curUrl, isDesktopMode); if (target != curUrl) current.loadUrl(target) else current.reload()
             }
-            Toast.makeText(this, if (isDesktopMode) "💻 Desktop Site ON" else "📱 Mobile Site ON", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
+            Toast.makeText(this, if (isDesktopMode) "💻 Desktop Site ON" else "📱 Mobile Site ON", Toast.LENGTH_SHORT).show(); dialog.dismiss()
         }
         btnFind.setOnClickListener {
-            dialog.dismiss()
-            llFindBar.visibility = View.VISIBLE
-            etFindQuery.requestFocus()
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.showSoftInput(etFindQuery, InputMethodManager.SHOW_IMPLICIT)
+            dialog.dismiss(); llFindBar.visibility = View.VISIBLE; etFindQuery.requestFocus()
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(etFindQuery, InputMethodManager.SHOW_IMPLICIT)
         }
         fun updateZoom(delta: Int) {
             textZoomPercent = (textZoomPercent + delta).coerceIn(70, 160)
             getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("text_zoom", textZoomPercent).apply()
-            for (wv in tabs) wv.settings.textZoom = textZoomPercent
-            tvZoomValue.text = "$textZoomPercent%"
+            for (wv in tabs) wv.settings.textZoom = textZoomPercent; tvZoomValue.text = "$textZoomPercent%"
         }
-        btnZoomMinus.setOnClickListener { updateZoom(-10) }
-        btnZoomPlus.setOnClickListener { updateZoom(10) }
+        btnZoomMinus.setOnClickListener { updateZoom(-10) }; btnZoomPlus.setOnClickListener { updateZoom(10) }
         dialog.show()
     }
 
@@ -1476,10 +1003,5 @@ class MainActivity : AppCompatActivity() {
         getCurrentWebView()?.loadUrl(toDesktopOrMobileUrl(url, isDesktopMode))
     }
 
-    override fun onDestroy() {
-        suggestExecutor.shutdownNow()
-        for (wv in tabs) wv.destroy()
-        tabs.clear()
-        super.onDestroy()
-    }
+    override fun onDestroy() { suggestExecutor.shutdownNow(); for (wv in tabs) wv.destroy(); tabs.clear(); super.onDestroy() }
 }

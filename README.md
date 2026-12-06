@@ -1,37 +1,40 @@
-# Tasadduque's Browser
+<p align="center">
+  <img src="assets/logo.svg" width="110" alt="Tasadduque's Browser Logo" />
+</p>
 
-A custom privacy-focused Android browser built with Kotlin and Android WebView, featuring permanent cloud-synced history, multi-tab browsing, camera/file uploads, and automated APK builds via GitHub Actions.
+<h1 align="center">Tasadduque's Browser</h1>
 
-## Key Features
+<p align="center">
+  A fast, privacy-hardened Android browser built with Kotlin &amp; WebView, featuring permanent Firebase cloud history, ad-blocking, voice search, cloud bookmarks, and full camera/file uploads.
+</p>
 
-- No Incognito / Private Mode: Completely transparent browsing with zero private tabs.
-- Permanent History (Local + Cloud Sync): Every visited page and search query is automatically saved with date & time in local SQLite and synced via Firebase Firestore (no delete option).
-- Email Account Sync: Sign in with your Email & Password to access your saved history across any Android device.
-- Clean Light Mode & Dark Mode: Opens in Light Mode by default with an instant Dark Mode toggle in Quick Controls.
-- Smart Search Bar: Live Google Search autocomplete suggestions, recent history dropdown, and visible search query display.
-- Built-in Start Page & Multi-Tabs: Quick shortcut tiles on the home screen and a card-based tab switcher.
-- Quick Controls Menu: Desktop Site Mode (1280px layout), Find in Page, Text Zoom (70% - 160%), Copy Link, and Share.
-- Full Upload, Camera & Download Support: Upload photos/videos/PDFs via Gallery or direct Camera capture, WebRTC live camera permission prompt, fullscreen video playback, and downloads (normal, blob, and data URLs).
-- App Link Integration: Supports opening external http/https links from WhatsApp and other apps, plus opening whatsapp://, upi://, tel:, mailto:, and intent:// links.
+<p align="center">
+  <a href="https://github.com/Tasadduque2004/MyBrowser-/actions/workflows/build.yml">
+    <img src="https://github.com/Tasadduque2004/MyBrowser-/actions/workflows/build.yml/badge.svg" alt="Build Status" />
+  </a>
+  <img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 7.0+" />
+  <img src="https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.4" />
+  <img src="https://img.shields.io/badge/Firebase-Auth%20%26%20Firestore-FFCA28?logo=firebase&logoColor=black" alt="Firebase" />
+</p>
 
-## Security & Privacy
+<p align="center">
+  <a href="https://github.com/Tasadduque2004/MyBrowser-/releases/latest/download/Tasadduques-Browser.apk">
+    <img src="https://img.shields.io/badge/Download%20Latest%20APK-v2.0-6366F1?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" />
+  </a>
+</p>
 
-- HTTPS-only browsing (cleartext HTTP disabled, mixed content blocked).
-- Third-party tracking cookies blocked.
-- Google Safe Browsing enabled (Android 8.0+), local file access disabled, geolocation disabled, and app backup disabled.
-- Firebase Firestore security rules restrict cloud history access strictly to the signed-in user's UID.
+---
 
-## Tech Stack
+## Features
 
-- Kotlin (2.4.21), Android Views & WebView, AndroidX WebKit
-- SQLite (SQLiteOpenHelper)
-- Firebase Authentication & Cloud Firestore (BoM 35.2.0)
-- GitHub Actions CI/CD (gradle assembleDebug)
-
-## How to Get the APK
-
-1. Open the Actions tab in this GitHub repository.
-2. Click the latest green Build Android APK workflow run.
-3. Download MyBrowser-APK from the Artifacts section, extract the zip, and install app-debug.apk (Android 7.0+).
-
-Note: If you clone or fork this project, add your own app/google-services.json from Firebase Console with Email/Password Auth and Firestore enabled.
+- **No Incognito / Private Mode:** Completely transparent browsing with no private tabs.
+- **Permanent History (Local + Cloud Sync):** Auto-saved with date &amp; time in SQLite and synced via Firebase Cloud Firestore (no delete option).
+- **Email Account Sync:** Sign in with Email &amp; Password to access your history and bookmarks on any Android phone.
+- **Built-in Ad &amp; Tracker Blocker:** Blocks major ad networks &amp; trackers with a live counter.
+- **Cloud-Synced Bookmarks:** Save favorite sites with one tap; synced to Firestore and shown on your Start Page.
+- **Voice Search &amp; Smart Autocomplete:** Speak into the search bar or pick from live Google Search suggestions and recent history.
+- **Swipe Tab Switching:** Swipe left/right on the address bar to switch tabs.
+- **Light &amp; Dark Mode:** Opens in Light Mode by default with an instant Dark Mode toggle.
+- **Quick Controls:** Desktop Site Mode (`1280px`), Find in Page, Text Zoom (`70%`-`160%`), Copy Link, and Share.
+- **Full Media, Camera &amp; Downloads:** Upload photos/videos/PDFs via Gallery or direct Camera, WebRTC live camera prompt, fullscreen video, and downloads (`http`/`https`, `blob:`, `data:`).
+- **WhatsApp &amp; External Links:** Registered as a `BROWSABLE` browser and handles `whatsapp://`, `upi://`, `tel:`, `mailto:`, and `intent://`.

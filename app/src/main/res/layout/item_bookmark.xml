@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/bmCardRoot" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:gravity="center_vertical" android:orientation="horizontal" android:padding="12dp">
+    <TextView android:id="@+id/tvBmAvatar" android:layout_width="36dp" android:layout_height="36dp" android:gravity="center" android:text="B" android:textColor="#FFFFFF" android:textSize="15sp" android:textStyle="bold" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginHorizontal="10dp" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/tvBmTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="Bookmark" android:textSize="14sp" android:textStyle="bold" />
+        <TextView android:id="@+id/tvBmUrl" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:maxLines="1" android:text="https://example.com" android:textSize="12sp" />
+    </LinearLayout>
+    <ImageButton android:id="@+id/btnDeleteBm" android:layout_width="32dp" android:layout_height="32dp" android:padding="6dp" android:src="@drawable/ic_close" />
+</LinearLayout>
