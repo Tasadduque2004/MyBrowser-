@@ -26,6 +26,8 @@ import android.provider.MediaStore
 import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.TextWatcher
+import android.text.method.HideReturnsTransformationMethod
+import android.text.method.PasswordTransformationMethod
 import android.util.Base64
 import android.util.Patterns
 import android.view.GestureDetector
@@ -610,43 +612,83 @@ class MainActivity : AppCompatActivity() {
         dialog.setCancelable(false); dialog.setCanceledOnTouchOutside(false); dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
         dialog.setOnKeyListener { _, keyCode, event -> if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) { finish(); true } else false }
+
         val root: LinearLayout = dialog.findViewById(R.id.authDialogRoot); val tvOrb: TextView = dialog.findViewById(R.id.tvAuthOrb)
         val tvTitle: TextView = dialog.findViewById(R.id.tvAuthTitle); val tvSub: TextView = dialog.findViewById(R.id.tvAuthSubtitle)
-        val etEmail: EditText = dialog.findViewById(R.id.etAuthEmail); val etPassword: EditText = dialog.findViewById(R.id.etAuthPassword)
+        val llTabs: LinearLayout = dialog.findViewById(R.id.llAuthTabs); val tabSignIn: TextView = dialog.findViewById(R.id.tabAuthSignIn); val tabSignUp: TextView = dialog.findViewById(R.id.tabAuthSignUp)
+        val llEmailBox: LinearLayout = dialog.findViewById(R.id.llEmailBox); val etEmail: EditText = dialog.findViewById(R.id.etAuthEmail)
+        val llPassBox: LinearLayout = dialog.findViewById(R.id.llPassBox); val etPassword: EditText = dialog.findViewById(R.id.etAuthPassword); val btnTogglePass: ImageButton = dialog.findViewById(R.id.btnTogglePass)
+        val llConfirmBox: LinearLayout = dialog.findViewById(R.id.llConfirmPassBox); val etConfirm: EditText = dialog.findViewById(R.id.etAuthConfirmPassword); val btnToggleConfirm: ImageButton = dialog.findViewById(R.id.btnToggleConfirmPass)
         val tvError: TextView = dialog.findViewById(R.id.tvAuthError); val pbAuth: ProgressBar = dialog.findViewById(R.id.pbAuth)
-        val btnSignUp: TextView = dialog.findViewById(R.id.btnAuthSignUp); val btnSignIn: TextView = dialog.findViewById(R.id.btnAuthSignIn); val tvForgot: TextView = dialog.findViewById(R.id.tvAuthForgot)
-        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvOrb.background = gradientBg(accStart(), accEnd(), 18f)
+        val btnSubmit: TextView = dialog.findViewById(R.id.btnAuthSubmit); val tvForgot: TextView = dialog.findViewById(R.id.tvAuthForgot)
+
+        var isSignUp = false; var showPass = false; var showConfirm = false
+        root.background = roundedBg(cBgMain(), 26f, cCardStroke(), 1.2f); tvOrb.background = gradientBg(accStart(), accEnd(), 18f)
         tvTitle.setTextColor(Color.parseColor(cTextPrimary())); tvSub.setTextColor(Color.parseColor(cTextSecondary()))
-        etEmail.background = roundedBg(cCard(), 14f, cCardStroke(), 1f); etEmail.setTextColor(Color.parseColor(cTextPrimary())); etEmail.setHintTextColor(Color.parseColor(cTextSecondary()))
-        etPassword.background = roundedBg(cCard(), 14f, cCardStroke(), 1f); etPassword.setTextColor(Color.parseColor(cTextPrimary())); etPassword.setHintTextColor(Color.parseColor(cTextSecondary()))
-        btnSignUp.background = roundedBg(cPillMuted(), 14f, cCardStroke(), 1f); btnSignUp.setTextColor(Color.parseColor(cTextPrimary()))
-        btnSignIn.background = gradientBg(accStart(), accEnd(), 14f); tvForgot.setTextColor(Color.parseColor(accStart())); animateDialogEntry(root)
-        fun setBusy(b: Boolean) { pbAuth.visibility = if (b) View.VISIBLE else View.GONE; btnSignIn.isEnabled = !b; btnSignUp.isEnabled = !b }
+        llTabs.background = roundedBg(cPillMuted(), 16f)
+        llEmailBox.background = roundedBg(cCard(), 14f, cCardStroke(), 1f); llPassBox.background = roundedBg(cCard(), 14f, cCardStroke(), 1f); llConfirmBox.background = roundedBg(cCard(), 14f, cCardStroke(), 1f)
+        etEmail.setTextColor(Color.parseColor(cTextPrimary())); etEmail.setHintTextColor(Color.parseColor(cTextSecondary()))
+        etPassword.setTextColor(Color.parseColor(cTextPrimary())); etPassword.setHintTextColor(Color.parseColor(cTextSecondary()))
+        etConfirm.setTextColor(Color.parseColor(cTextPrimary())); etConfirm.setHintTextColor(Color.parseColor(cTextSecondary()))
+        btnTogglePass.setColorFilter(Color.parseColor(cTextSecondary())); btnToggleConfirm.setColorFilter(Color.parseColor(cTextSecondary()))
+        btnSubmit.background = gradientBg(accStart(), accEnd(), 15f); tvForgot.setTextColor(Color.parseColor(accStart()))
+        animateDialogEntry(root)
+
+        fun updateMode() {
+            tvError.visibility = View.GONE
+            if (isSignUp) {
+                tabSignUp.background = gradientBg(accStart(), accEnd(), 13f); tabSignUp.setTextColor(Color.WHITE)
+                tabSignIn.background = null; tabSignIn.setTextColor(Color.parseColor(cTextSecondary()))
+                llConfirmBox.visibility = View.VISIBLE; tvForgot.visibility = View.GONE
+                tvSub.text = "Naya account banayein aur apni history cloud par safe rakhein"
+                btnSubmit.text = "Create Account  →"
+            } else {
+                tabSignIn.background = gradientBg(accStart(), accEnd(), 13f); tabSignIn.setTextColor(Color.WHITE)
+                tabSignUp.background = null; tabSignUp.setTextColor(Color.parseColor(cTextSecondary()))
+                llConfirmBox.visibility = View.GONE; tvForgot.visibility = View.VISIBLE
+                tvSub.text = "Welcome back! Sign in to sync history & bookmarks"
+                btnSubmit.text = "Sign In  →"
+            }
+        }
+        updateMode()
+
+        tabSignIn.setOnClickListener { isSignUp = false; updateMode() }
+        tabSignUp.setOnClickListener { isSignUp = true; updateMode() }
+
+        fun toggleVisibility(et: EditText, btn: ImageButton, show: Boolean) {
+            val sel = et.selectionEnd
+            et.transformationMethod = if (show) HideReturnsTransformationMethod.getInstance() else PasswordTransformationMethod.getInstance()
+            if (sel >= 0) et.setSelection(sel)
+            btn.setImageResource(if (show) R.drawable.ic_eye_off else R.drawable.ic_eye)
+            btn.setColorFilter(Color.parseColor(if (show) accStart() else cTextSecondary()))
+        }
+        btnTogglePass.setOnClickListener { showPass = !showPass; toggleVisibility(etPassword, btnTogglePass, showPass) }
+        btnToggleConfirm.setOnClickListener { showConfirm = !showConfirm; toggleVisibility(etConfirm, btnToggleConfirm, showConfirm) }
+
+        fun setBusy(b: Boolean) { pbAuth.visibility = if (b) View.VISIBLE else View.GONE; btnSubmit.isEnabled = !b }
         fun onAuthSuccess(uid: String) {
             val prefs = getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE); val lastUid = prefs.getString("last_uid", "") ?: ""
             if (lastUid.isNotEmpty() && lastUid != uid) dbHelper.clearLocalCache()
             prefs.edit().putString("last_uid", uid).apply()
             syncFromCloud { setBusy(false); dialog.dismiss(); Toast.makeText(this, "Synced with ${auth.currentUser?.email}", Toast.LENGTH_SHORT).show() }
         }
-        btnSignIn.setOnClickListener {
+
+        btnSubmit.setOnClickListener {
             val em = etEmail.text.toString().trim(); val pw = etPassword.text.toString()
-            if (em.isEmpty() || pw.length < 6) { tvError.text = "Enter valid email and password (min 6 chars)"; tvError.visibility = View.VISIBLE; return@setOnClickListener }
+            if (!Patterns.EMAIL_ADDRESS.matcher(em).matches()) { tvError.text = "Sahi email address likhein"; tvError.visibility = View.VISIBLE; return@setOnClickListener }
+            if (pw.length < 6) { tvError.text = "Password kam se kam 6 characters ka hona chahiye"; tvError.visibility = View.VISIBLE; return@setOnClickListener }
+            if (isSignUp && pw != etConfirm.text.toString()) { tvError.text = "Dono passwords same nahi hain!"; tvError.visibility = View.VISIBLE; return@setOnClickListener }
             tvError.visibility = View.GONE; setBusy(true)
-            auth.signInWithEmailAndPassword(em, pw).addOnSuccessListener { onAuthSuccess(it.user?.uid ?: "") }.addOnFailureListener { setBusy(false); tvError.text = it.localizedMessage ?: "Sign in failed"; tvError.visibility = View.VISIBLE }
+            val task = if (isSignUp) auth.createUserWithEmailAndPassword(em, pw) else auth.signInWithEmailAndPassword(em, pw)
+            task.addOnSuccessListener { onAuthSuccess(it.user?.uid ?: "") }.addOnFailureListener { setBusy(false); tvError.text = it.localizedMessage ?: "Authentication failed"; tvError.visibility = View.VISIBLE }
         }
-        btnSignUp.setOnClickListener {
-            val em = etEmail.text.toString().trim(); val pw = etPassword.text.toString()
-            if (em.isEmpty() || pw.length < 6) { tvError.text = "Enter valid email and password (min 6 chars)"; tvError.visibility = View.VISIBLE; return@setOnClickListener }
-            tvError.visibility = View.GONE; setBusy(true)
-            auth.createUserWithEmailAndPassword(em, pw).addOnSuccessListener { onAuthSuccess(it.user?.uid ?: "") }.addOnFailureListener { setBusy(false); tvError.text = it.localizedMessage ?: "Failed"; tvError.visibility = View.VISIBLE }
-        }
+
         tvForgot.setOnClickListener {
-            val em = etEmail.text.toString().trim(); if (em.isEmpty()) { tvError.text = "Pehle apna email likhein"; tvError.visibility = View.VISIBLE; return@setOnClickListener }
-            auth.sendPasswordResetEmail(em).addOnSuccessListener { Toast.makeText(this, "Reset email sent to $em", Toast.LENGTH_LONG).show() }.addOnFailureListener { tvError.text = it.localizedMessage ?: "Reset failed"; tvError.visibility = View.VISIBLE }
+            val em = etEmail.text.toString().trim(); if (em.isEmpty()) { tvError.text = "Pehle apna email upar likhein"; tvError.visibility = View.VISIBLE; return@setOnClickListener }
+            auth.sendPasswordResetEmail(em).addOnSuccessListener { Toast.makeText(this, "Reset link sent to $em", Toast.LENGTH_LONG).show() }.addOnFailureListener { tvError.text = it.localizedMessage ?: "Reset failed"; tvError.visibility = View.VISIBLE }
         }
         dialog.show()
     }
-
     private fun escapeHtml(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
     private fun buildHomeHtml(): String {
         val bg = if (isDarkMode) "#0B0F19" else "#F1F5F9"; val card = if (isDarkMode) "#151B2B" else "#FFFFFF"
