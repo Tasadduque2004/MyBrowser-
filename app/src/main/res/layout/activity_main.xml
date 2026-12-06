@@ -58,6 +58,7 @@
                     android:padding="4dp"
                     android:src="@drawable/ic_close"
                     android:visibility="gone" />
+                <ImageButton android:id="@+id/btnQr" android:layout_width="30dp" android:layout_height="30dp" android:background="?attr/selectableItemBackgroundBorderless" android:padding="4dp" android:src="@drawable/ic_qr" />
                 <ImageButton android:id="@+id/btnVoice" android:layout_width="30dp" android:layout_height="30dp" android:background="?attr/selectableItemBackgroundBorderless" android:padding="4dp" android:src="@drawable/ic_mic" />
             </LinearLayout>
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/ctxDialogRoot" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:padding="16dp">
+    <TextView android:id="@+id/tvCtxType" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Link Options" android:textSize="16sp" android:textStyle="bold" />
+    <TextView android:id="@+id/tvCtxTarget" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:layout_marginBottom="12dp" android:ellipsize="end" android:maxLines="2" android:text="https://..." android:textSize="12sp" />
+    <TextView android:id="@+id/btnCtxOpenTab" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:clickable="true" android:focusable="true" android:padding="12dp" android:text="↗  Open in New Tab" android:textSize="14sp" android:textStyle="bold" />
+    <TextView android:id="@+id/btnCtxDownloadImg" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:clickable="true" android:focusable="true" android:padding="12dp" android:text="⬇️  Download Image" android:textSize="14sp" android:textStyle="bold" />
+    <TextView android:id="@+id/btnCtxCopy" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:clickable="true" android:focusable="true" android:padding="12dp" android:text="📋  Copy Link" android:textSize="14sp" android:textStyle="bold" />
+    <TextView android:id="@+id/btnCtxShare" android:layout_width="match_parent" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:padding="12dp" android:text="📤  Share" android:textSize="14sp" android:textStyle="bold" />
+</LinearLayout>
