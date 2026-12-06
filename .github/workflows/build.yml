@@ -27,17 +27,18 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Build Debug APK
-        run: gradle assembleDebug
+        run: |
+          gradle assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk Tasadduques-Browser.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MyBrowser-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Tasadduques-Browser-APK
+          path: Tasadduques-Browser.apk
 
       - name: Publish Permanent Release APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Tasadduques-Browser.apk
           gh release upload latest Tasadduques-Browser.apk --clobber || gh release create latest Tasadduques-Browser.apk --title "Tasadduque's Browser (Latest APK)" --notes "Permanent APK download from commit ${{ github.sha }}" --latest
