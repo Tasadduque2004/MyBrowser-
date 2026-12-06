@@ -12,8 +12,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -25,6 +27,7 @@ import android.text.TextWatcher
 import android.util.Base64
 import android.util.Patterns
 import android.view.GestureDetector
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -58,6 +61,9 @@ import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
+    data class AccentPreset(val name: String, val startHex: String, val endHex: String)
+    data class SuggestionItem(val text: String, val url: String, val isHistory: Boolean)
+
     companion object {
         private const val HOME_URL = "https://mybrowser.local/"
         private const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -71,9 +77,14 @@ class MainActivity : AppCompatActivity() {
             "admob.com", "applovin.com", "vungle.com", "inmobi.com", "chartboost.com",
             "hotjar.com", "mixpanel.com", "appsflyer.com", "adjust.com", "ads.yahoo.com"
         )
+        private val ACCENTS = listOf(
+            AccentPreset("Indigo", "#6366F1", "#06B6D4"),
+            AccentPreset("Emerald", "#10B981", "#06B6D4"),
+            AccentPreset("Sunset", "#F43F5E", "#F59E0B"),
+            AccentPreset("Violet", "#8B5CF6", "#EC4899"),
+            AccentPreset("Cobalt", "#2563EB", "#38BDF8")
+        )
     }
-
-    data class SuggestionItem(val text: String, val url: String, val isHistory: Boolean)
 
     private lateinit var rootLayout: LinearLayout
     private lateinit var fullscreenContainer: FrameLayout
@@ -111,6 +122,7 @@ class MainActivity : AppCompatActivity() {
     private var isDesktopMode = false
     private var isAdBlockEnabled = true
     private var textZoomPercent = 100
+    private var accentIdx = 0
     private val blockedAdsCount = AtomicInteger(0)
 
     private val suggestExecutor = Executors.newSingleThreadExecutor()
@@ -127,7 +139,10 @@ class MainActivity : AppCompatActivity() {
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
-    private val badgeColors = arrayOf("#6366F1", "#06B6D4", "#EC4899", "#10B981", "#F59E0B", "#8B5CF6")
+    private val badgeGradients = arrayOf(
+        "#6366F1" to "#06B6D4", "#EC4899" to "#8B5CF6", "#10B981" to "#0EA5E9",
+        "#F59E0B" to "#EF4444", "#3B82F6" to "#6366F1", "#14B8A6" to "#10B981"
+    )
 
     private val voiceLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
@@ -169,14 +184,13 @@ class MainActivity : AppCompatActivity() {
         isDarkMode = prefs.getBoolean("dark_mode_v2", false)
         isAdBlockEnabled = prefs.getBoolean("ad_block", true)
         textZoomPercent = prefs.getInt("text_zoom", 100)
+        accentIdx = prefs.getInt("accent_idx", 0).coerceIn(ACCENTS.indices)
         AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
 
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        dbHelper = HistoryDbHelper(this)
-        auth = FirebaseAuth.getInstance()
-        firestore = FirebaseFirestore.getInstance()
+        dbHelper = HistoryDbHelper(this); auth = FirebaseAuth.getInstance(); firestore = FirebaseFirestore.getInstance()
 
         rootLayout = findViewById(R.id.rootLayout); fullscreenContainer = findViewById(R.id.fullscreenContainer)
         llUrlPill = findViewById(R.id.llUrlPill); ivSecurity = findViewById(R.id.ivSecurity)
@@ -192,8 +206,7 @@ class MainActivity : AppCompatActivity() {
         tvTabCount = findViewById(R.id.tvTabCount); btnHistory = findViewById(R.id.btnHistory)
         btnMenu = findViewById(R.id.btnMenu)
 
-        val btnNewTab: FrameLayout = findViewById(R.id.btnNewTab)
-        val btnTabs: FrameLayout = findViewById(R.id.btnTabs)
+        val btnNewTab: FrameLayout = findViewById(R.id.btnNewTab); val btnTabs: FrameLayout = findViewById(R.id.btnTabs)
 
         setupSuggestionsList(); setupSwipeTabGesture()
         isDesktopMode = savedInstanceState?.getBoolean("saved_desktop", false) ?: false
@@ -240,6 +253,7 @@ class MainActivity : AppCompatActivity() {
         })
         btnClearUrl.setOnClickListener { etUrl.setText(""); etUrl.requestFocus(); updateSuggestions("") }
         btnVoice.setOnClickListener {
+            animateTap(it)
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PROMPT, "Bol kar search karein...")
@@ -257,17 +271,18 @@ class MainActivity : AppCompatActivity() {
         btnFindNext.setOnClickListener { getCurrentWebView()?.findNext(true) }
         btnFindPrev.setOnClickListener { getCurrentWebView()?.findNext(false) }
         btnFindClose.setOnClickListener { getCurrentWebView()?.clearMatches(); etFindQuery.setText(""); llFindBar.visibility = View.GONE; hideKeyboard(etFindQuery) }
-        btnBack.setOnClickListener { getCurrentWebView()?.let { if (it.canGoBack()) it.goBack() } }
-        btnForward.setOnClickListener { getCurrentWebView()?.let { if (it.canGoForward()) it.goForward() } }
+        btnBack.setOnClickListener { animateTap(it); getCurrentWebView()?.let { wv -> if (wv.canGoBack()) wv.goBack() } }
+        btnForward.setOnClickListener { animateTap(it); getCurrentWebView()?.let { wv -> if (wv.canGoForward()) wv.goForward() } }
         btnRefresh.setOnClickListener {
+            animateTap(it)
             val wv = getCurrentWebView() ?: return@setOnClickListener
             if (wv in loadingTabs) { wv.stopLoading(); loadingTabs.remove(wv); updateNavButtons() }
             else if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv) else wv.reload()
         }
-        btnNewTab.setOnClickListener { createNewTab(HOME_URL) }
-        btnTabs.setOnClickListener { showTabsDialog() }
-        btnHistory.setOnClickListener { showHistoryDialog() }
-        btnMenu.setOnClickListener { showQuickMenuDialog() }
+        btnNewTab.setOnClickListener { animateTap(ivNewTab); createNewTab(HOME_URL) }
+        btnTabs.setOnClickListener { animateTap(tvTabCount); showTabsDialog() }
+        btnHistory.setOnClickListener { animateTap(it); showHistoryDialog() }
+        btnMenu.setOnClickListener { animateTap(it); showQuickMenuDialog() }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -278,6 +293,15 @@ class MainActivity : AppCompatActivity() {
                 if (wv != null && wv.canGoBack()) wv.goBack() else finish()
             }
         })
+    }
+
+    private fun accStart() = ACCENTS[accentIdx].startHex
+    private fun accEnd() = ACCENTS[accentIdx].endHex
+    private fun animateTap(v: View) {
+        v.animate().scaleX(0.86f).scaleY(0.86f).setDuration(75).withEndAction { v.animate().scaleX(1f).scaleY(1f).setDuration(120).start() }.start()
+    }
+    private fun animateDialogEntry(v: View) {
+        v.alpha = 0f; v.translationY = dp(18f); v.animate().alpha(1f).translationY(0f).setDuration(200).start()
     }
 
     private fun setupSwipeTabGesture() {
@@ -304,17 +328,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupSuggestionsList() {
         suggestionAdapter = object : BaseAdapter() {
-            override fun getCount(): Int = suggestionItems.size
-            override fun getItem(position: Int): SuggestionItem = suggestionItems[position]
-            override fun getItemId(position: Int): Long = position.toLong()
+            override fun getCount() = suggestionItems.size; override fun getItem(p: Int) = suggestionItems[p]; override fun getItemId(p: Int) = p.toLong()
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = convertView ?: LayoutInflater.from(this@MainActivity).inflate(R.layout.item_suggestion, parent, false)
                 val tvIcon: TextView = view.findViewById(R.id.tvSugIcon); val tvTitle: TextView = view.findViewById(R.id.tvSugTitle)
                 val tvSub: TextView = view.findViewById(R.id.tvSugSub); val btnFill: TextView = view.findViewById(R.id.btnSugFill)
                 val item = suggestionItems[position]
-                tvIcon.text = if (item.isHistory) "🕒" else "🔍"
-                tvTitle.text = item.text; tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
-                if (item.isHistory && item.url.isNotEmpty()) { tvSub.visibility = View.VISIBLE; tvSub.text = item.url; tvSub.setTextColor(Color.parseColor(if (isDarkMode) "#38BDF8" else "#2563EB")) }
+                tvIcon.text = if (item.isHistory) "🕒" else "🔍"; tvTitle.text = item.text; tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
+                if (item.isHistory && item.url.isNotEmpty()) { tvSub.visibility = View.VISIBLE; tvSub.text = item.url; tvSub.setTextColor(Color.parseColor(accStart())) }
                 else tvSub.visibility = View.GONE
                 btnFill.setTextColor(Color.parseColor(cTextSecondary()))
                 btnFill.setOnClickListener { etUrl.setText(item.text); etUrl.setSelection(item.text.length) }
@@ -335,8 +356,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSuggestions(query: String) {
         latestSuggestQuery = query
-        val historyMatches = dbHelper.getAllHistory()
-            .filter { query.isEmpty() || it.title.contains(query, true) || it.url.contains(query, true) }
+        val historyMatches = dbHelper.getAllHistory().filter { query.isEmpty() || it.title.contains(query, true) || it.url.contains(query, true) }
             .distinctBy { it.url }.take(if (query.isEmpty()) 6 else 3)
             .map { SuggestionItem(extractGoogleQuery(it.url) ?: it.title.ifBlank { it.url }, it.url, true) }
         showSuggestionItems(historyMatches)
@@ -350,9 +370,7 @@ class MainActivity : AppCompatActivity() {
                 val arr = JSONArray(body).optJSONArray(1)
                 if (arr != null) for (i in 0 until minOf(arr.length(), 6)) arr.optString(i, "").trim().takeIf { it.isNotEmpty() }?.let { liveList.add(SuggestionItem(it, "", false)) }
             } catch (_: Exception) {}
-            runOnUiThread {
-                if (etUrl.hasFocus() && latestSuggestQuery == query) showSuggestionItems((historyMatches + liveList).distinctBy { it.text.lowercase() }.take(8))
-            }
+            runOnUiThread { if (etUrl.hasFocus() && latestSuggestQuery == query) showSuggestionItems((historyMatches + liveList).distinctBy { it.text.lowercase() }.take(8)) }
         }
     }
 
@@ -370,13 +388,9 @@ class MainActivity : AppCompatActivity() {
         return try { val host = Uri.parse(url).host; if (!host.isNullOrBlank()) host.removePrefix("www.") else url } catch (_: Exception) { url }
     }
 
-    private fun getEditUrlText(url: String?): String {
-        if (url.isNullOrEmpty() || url.startsWith(HOME_URL) || url == "about:blank") return ""
-        return extractGoogleQuery(url) ?: url
-    }
+    private fun getEditUrlText(url: String?) = if (url.isNullOrEmpty() || url.startsWith(HOME_URL) || url == "about:blank") "" else extractGoogleQuery(url) ?: url
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); extractIncomingUrl(intent)?.let { createNewTab(it) } }
-
     private fun extractIncomingUrl(intent: Intent?): String? {
         if (intent?.action == Intent.ACTION_VIEW && intent.data != null) {
             val u = intent.data.toString(); if (u.startsWith("http://") || u.startsWith("https://")) return u
@@ -420,9 +434,8 @@ class MainActivity : AppCompatActivity() {
             if (mimes.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, mimes)
             if (params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         }
-        val wantsImage = mimes.any { it == "*/*" || it.startsWith("image/") }
         val extraIntents = mutableListOf<Intent>()
-        if (wantsImage && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+        if (mimes.any { it == "*/*" || it.startsWith("image/") } && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             try {
                 val photoFile = File(cacheDir, "cam_${System.currentTimeMillis()}.jpg")
                 val photoUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", photoFile)
@@ -491,6 +504,12 @@ class MainActivity : AppCompatActivity() {
         shape = GradientDrawable.RECTANGLE; cornerRadius = dp(radiusDp); setColor(Color.parseColor(fillHex))
         if (strokeHex != null) setStroke(dp(strokeDp).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
     }
+    private fun gradientBg(startHex: String, endHex: String, radiusDp: Float, strokeHex: String? = null, strokeDp: Float = 0f) = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor(startHex), Color.parseColor(endHex))
+    ).apply {
+        cornerRadius = dp(radiusDp)
+        if (strokeHex != null && strokeDp > 0f) setStroke(dp(strokeDp).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+    }
 
     private fun cBgMain() = if (isDarkMode) "#0B0F19" else "#F1F5F9"
     private fun cSurface() = if (isDarkMode) "#151B2B" else "#FFFFFF"
@@ -506,17 +525,24 @@ class MainActivity : AppCompatActivity() {
         window.statusBarColor = bgColor; window.navigationBarColor = bgColor
         @Suppress("DEPRECATION") window.decorView.systemUiVisibility = if (isDarkMode) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         rootLayout.setBackgroundColor(bgColor); llBottomOuter.setBackgroundColor(bgColor)
-        llUrlPill.background = roundedBg(cSurface(), 24f, cCardStroke(), 1f)
+        llUrlPill.background = roundedBg(cSurface(), 24f, cCardStroke(), 1.2f)
         lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
         llFindBar.background = roundedBg(cSurface(), 0f, cCardStroke(), 1f)
         etFindQuery.setTextColor(textColor); etFindQuery.setHintTextColor(secColor); tvFindCount.setTextColor(secColor)
         btnFindPrev.setTextColor(textColor); btnFindNext.setTextColor(textColor); btnFindClose.setColorFilter(secColor)
-        llBottomDock.background = roundedBg(cSurface(), 28f, cCardStroke(), 1f)
-        ivNewTab.background = roundedBg("#6366F1", 19f)
-        tvTabCount.background = roundedBg(cSurface(), 6f, if (isDarkMode) "#E2E8F0" else "#334155", 1.8f); tvTabCount.setTextColor(mutedIconColor)
+        llBottomDock.background = roundedBg(cSurface(), 28f, cCardStroke(), 1.2f)
+        ivNewTab.background = gradientBg(accStart(), accEnd(), 19f)
+        tvTabCount.background = roundedBg(cSurface(), 7f, accStart(), 1.8f); tvTabCount.setTextColor(Color.parseColor(accStart()))
         etUrl.setTextColor(textColor); etUrl.setHintTextColor(secColor)
+        btnVoice.setColorFilter(Color.parseColor(accStart()))
         btnBack.setColorFilter(mutedIconColor); btnForward.setColorFilter(mutedIconColor); btnRefresh.setColorFilter(mutedIconColor)
         btnClearUrl.setColorFilter(secColor); btnHistory.setColorFilter(mutedIconColor); btnMenu.setColorFilter(mutedIconColor); ivNewTab.setColorFilter(Color.WHITE)
+
+        val clip = ClipDrawable(gradientBg(accStart(), accEnd(), 2f), Gravity.START, ClipDrawable.HORIZONTAL)
+        val ld = LayerDrawable(arrayOf(ColorDrawable(Color.TRANSPARENT), clip))
+        ld.setId(0, android.R.id.background); ld.setId(1, android.R.id.progress)
+        progressBar.progressDrawable = ld
+
         for (wv in tabs) { applyWebViewDarkAndDesktop(wv); if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv) }
     }
 
@@ -532,7 +558,7 @@ class MainActivity : AppCompatActivity() {
         .replace("://m.youtube.com", "://www.youtube.com").replace("://m.facebook.com", "://www.facebook.com")
         .replace("://mobile.twitter.com", "://x.com").replace(".m.wikipedia.org", ".wikipedia.org")
 
-    private fun getAvatarColor(key: String) = badgeColors[abs(key.hashCode()) % badgeColors.size]
+    private fun getAvatarGradient(key: String) = badgeGradients[abs(key.hashCode()) % badgeGradients.size]
     private fun hideKeyboard(target: EditText) {
         target.clearFocus(); getCurrentWebView()?.requestFocus()
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(target.windowToken, 0)
@@ -600,12 +626,13 @@ class MainActivity : AppCompatActivity() {
         val tvError: TextView = dialog.findViewById(R.id.tvAuthError); val pbAuth: ProgressBar = dialog.findViewById(R.id.pbAuth)
         val btnSignUp: TextView = dialog.findViewById(R.id.btnAuthSignUp); val btnSignIn: TextView = dialog.findViewById(R.id.btnAuthSignIn); val tvForgot: TextView = dialog.findViewById(R.id.tvAuthForgot)
 
-        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvOrb.background = roundedBg("#6366F1", 18f)
+        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvOrb.background = gradientBg(accStart(), accEnd(), 18f)
         tvTitle.setTextColor(Color.parseColor(cTextPrimary())); tvSub.setTextColor(Color.parseColor(cTextSecondary()))
         etEmail.background = roundedBg(cCard(), 14f, cCardStroke(), 1f); etEmail.setTextColor(Color.parseColor(cTextPrimary())); etEmail.setHintTextColor(Color.parseColor(cTextSecondary()))
         etPassword.background = roundedBg(cCard(), 14f, cCardStroke(), 1f); etPassword.setTextColor(Color.parseColor(cTextPrimary())); etPassword.setHintTextColor(Color.parseColor(cTextSecondary()))
         btnSignUp.background = roundedBg(cPillMuted(), 14f, cCardStroke(), 1f); btnSignUp.setTextColor(Color.parseColor(cTextPrimary()))
-        btnSignIn.background = roundedBg("#6366F1", 14f); tvForgot.setTextColor(Color.parseColor(if (isDarkMode) "#38BDF8" else "#2563EB"))
+        btnSignIn.background = gradientBg(accStart(), accEnd(), 14f); tvForgot.setTextColor(Color.parseColor(accStart()))
+        animateDialogEntry(root)
 
         fun setBusy(b: Boolean) { pbAuth.visibility = if (b) View.VISIBLE else View.GONE; btnSignIn.isEnabled = !b; btnSignUp.isEnabled = !b }
         fun onAuthSuccess(uid: String) {
@@ -638,44 +665,58 @@ class MainActivity : AppCompatActivity() {
     private fun buildHomeHtml(): String {
         val bg = if (isDarkMode) "#0B0F19" else "#F1F5F9"; val card = if (isDarkMode) "#151B2B" else "#FFFFFF"
         val border = if (isDarkMode) "#26314A" else "#E2E8F0"; val text = if (isDarkMode) "#F8FAFC" else "#0F172A"; val sub = if (isDarkMode) "#94A3B8" else "#64748B"
-        val bms = dbHelper.getAllBookmarks().take(6)
+        val a1 = accStart(); val a2 = accEnd()
+        val allBms = dbHelper.getAllBookmarks()
+        val bms = allBms.take(6)
         val bmSection = if (bms.isNotEmpty()) {
             val tiles = bms.joinToString("") { bm ->
-                """<a class="tile" href="${escapeHtml(bm.url)}"><div class="badge" style="background:${getAvatarColor(bm.url)}">${escapeHtml(bm.title.firstOrNull()?.uppercaseChar()?.toString() ?: "B")}</div><span class="label">${escapeHtml(bm.title)}</span></a>"""
+                val g = getAvatarGradient(bm.url)
+                """<a class="tile" href="${escapeHtml(bm.url)}"><div class="badge" style="background:linear-gradient(135deg,${g.first},${g.second})">${escapeHtml(bm.title.firstOrNull()?.uppercaseChar()?.toString() ?: "B")}</div><span class="label">${escapeHtml(bm.title)}</span></a>"""
             }
-            """<div class="sec-title">⭐ Your Bookmarks</div><div class="grid" style="margin-bottom:22px;">$tiles</div>"""
+            """<div class="sec-title">⭐ Your Bookmarks</div><div class="grid" style="margin-bottom:20px;">$tiles</div>"""
         } else ""
         return """
             <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
             <style>
               * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-              body { margin: 0; padding: 26px 20px; background: $bg; color: $text; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
-              .hero { text-align: center; margin-top: 18px; margin-bottom: 22px; }
-              .orb { width: 64px; height: 64px; border-radius: 22px; margin: 0 auto 14px; background: linear-gradient(135deg, #6366F1, #06B6D4); display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 26px rgba(99,102,241,0.35); font-size: 28px; color: #fff; font-weight: 800; }
-              .title { font-size: 25px; font-weight: 800; letter-spacing: -0.5px; margin: 0; background: linear-gradient(90deg, #4F46E5, #0891B2); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-              .sub { font-size: 12px; color: $sub; margin-top: 6px; }
-              .search-box { width: 100%; max-width: 440px; display: flex; background: $card; border: 1.5px solid $border; border-radius: 28px; padding: 6px 8px 6px 18px; box-shadow: 0 6px 20px rgba(0,0,0,0.06); margin-bottom: 24px; }
+              body { margin: 0; padding: 20px 18px 28px; background: $bg; color: $text; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+              .clock-pill { background: $card; border: 1px solid $border; border-radius: 99px; padding: 6px 14px; font-size: 12px; font-weight: 700; color: $sub; margin-top: 6px; margin-bottom: 18px; }
+              .hero { text-align: center; margin-bottom: 18px; }
+              .orb { width: 68px; height: 68px; border-radius: 22px; margin: 0 auto 12px; background: linear-gradient(135deg, $a1, $a2); display: flex; align-items: center; justify-content: center; box-shadow: 0 12px 28px ${a1}55; font-size: 30px; color: #fff; font-weight: 900; }
+              .title { font-size: 26px; font-weight: 900; letter-spacing: -0.6px; margin: 0; background: linear-gradient(90deg, $a1, $a2); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+              .stats { display: inline-flex; gap: 8px; margin-top: 8px; font-size: 11px; font-weight: 700; color: $sub; background: $card; border: 1px solid $border; padding: 5px 12px; border-radius: 99px; }
+              .search-box { width: 100%; max-width: 440px; display: flex; background: $card; border: 1.5px solid $border; border-radius: 28px; padding: 6px 8px 6px 18px; box-shadow: 0 10px 26px rgba(0,0,0,0.07); margin-bottom: 24px; }
               .search-box input { flex: 1; border: none; outline: none; background: transparent; color: $text; font-size: 15px; }
-              .search-box button { border: none; border-radius: 22px; background: linear-gradient(135deg, #6366F1, #06B6D4); color: #fff; font-weight: 700; padding: 10px 18px; font-size: 13px; }
-              .sec-title { width: 100%; max-width: 440px; font-size: 12px; font-weight: 700; color: $sub; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
-              .grid { width: 100%; max-width: 440px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-              .tile { background: $card; border: 1px solid $border; border-radius: 18px; padding: 14px 8px; text-align: center; text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; }
-              .badge { width: 40px; height: 40px; border-radius: 13px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 17px; margin-bottom: 7px; }
-              .label { font-size: 11px; font-weight: 600; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+              .search-box button { border: none; border-radius: 22px; background: linear-gradient(135deg, $a1, $a2); color: #fff; font-weight: 800; padding: 10px 18px; font-size: 13px; }
+              .sec-title { width: 100%; max-width: 440px; font-size: 11px; font-weight: 800; color: $sub; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.7px; }
+              .grid { width: 100%; max-width: 440px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; }
+              .tile { background: $card; border: 1px solid $border; border-radius: 20px; padding: 14px 8px; text-align: center; text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; transition: transform 0.12s ease; }
+              .tile:active { transform: scale(0.94); }
+              .badge { width: 42px; height: 42px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 17px; margin-bottom: 7px; }
+              .label { font-size: 11px; font-weight: 700; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
             </style></head><body>
-              <div class="hero"><div class="orb">T</div><h1 class="title">Tasadduque's Browser</h1><div class="sub">Ad-Block • Cloud Synced • Voice &amp; Camera Ready</div></div>
+              <div id="clk" class="clock-pill">Welcome</div>
+              <div class="hero">
+                <div class="orb">T</div>
+                <h1 class="title">Tasadduque's Browser</h1>
+                <div class="stats"><span>🛡️ ${blockedAdsCount.get()} Ads Blocked</span><span>•</span><span>⭐ ${allBms.size} Bookmarks</span></div>
+              </div>
               <form class="search-box" onsubmit="goSearch(event)"><input id="q" type="text" placeholder="Search Google or type URL..." autocomplete="off"><button type="submit">Go</button></form>
               $bmSection
-              <div class="sec-title">Quick Access</div>
+              <div class="sec-title">Quick Launch</div>
               <div class="grid">
-                <a class="tile" href="https://www.google.com"><div class="badge" style="background:#4285F4">G</div><span class="label">Google</span></a>
-                <a class="tile" href="https://www.youtube.com"><div class="badge" style="background:#EF4444">Y</div><span class="label">YouTube</span></a>
-                <a class="tile" href="https://en.wikipedia.org"><div class="badge" style="background:#64748B">W</div><span class="label">Wikipedia</span></a>
-                <a class="tile" href="https://chatgpt.com"><div class="badge" style="background:#10A37F">C</div><span class="label">ChatGPT</span></a>
-                <a class="tile" href="https://news.google.com"><div class="badge" style="background:#F59E0B">N</div><span class="label">News</span></a>
-                <a class="tile" href="https://github.com"><div class="badge" style="background:#6366F1">H</div><span class="label">GitHub</span></a>
+                <a class="tile" href="https://www.google.com"><div class="badge" style="background:linear-gradient(135deg,#4285F4,#34A853)">G</div><span class="label">Google</span></a>
+                <a class="tile" href="https://www.youtube.com"><div class="badge" style="background:linear-gradient(135deg,#EF4444,#F97316)">Y</div><span class="label">YouTube</span></a>
+                <a class="tile" href="https://en.wikipedia.org"><div class="badge" style="background:linear-gradient(135deg,#475569,#64748B)">W</div><span class="label">Wikipedia</span></a>
+                <a class="tile" href="https://chatgpt.com"><div class="badge" style="background:linear-gradient(135deg,#10A37F,#06B6D4)">C</div><span class="label">ChatGPT</span></a>
+                <a class="tile" href="https://news.google.com"><div class="badge" style="background:linear-gradient(135deg,#F59E0B,#EF4444)">N</div><span class="label">News</span></a>
+                <a class="tile" href="https://github.com"><div class="badge" style="background:linear-gradient(135deg,$a1,$a2)">H</div><span class="label">GitHub</span></a>
               </div>
-              <script>function goSearch(e){e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0)){window.location.href=v;}else if(v.indexOf(' ')===-1&&v.indexOf('.')>0){window.location.href='https://'+v;}else{window.location.href='https://www.google.com/search?q='+encodeURIComponent(v);}}</script>
+              <script>
+                function updClk(){var d=new Date(),h=d.getHours(),g=h<12?'Good Morning':(h<17?'Good Afternoon':'Good Evening'),t=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),dt=d.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'});document.getElementById('clk').innerText=g+' • '+t+' • '+dt;}
+                updClk(); setInterval(updClk, 20000);
+                function goSearch(e){e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0)){window.location.href=v;}else if(v.indexOf(' ')===-1&&v.indexOf('.')>0){window.location.href='https://'+v;}else{window.location.href='https://www.google.com/search?q='+encodeURIComponent(v);}}
+              </script>
             </body></html>
         """.trimIndent()
     }
@@ -804,7 +845,8 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
         val root: LinearLayout = dialog.findViewById(R.id.tabsDialogRoot); val tvHeader: TextView = dialog.findViewById(R.id.tvTabsHeader)
         val btnNewTab: TextView = dialog.findViewById(R.id.btnDialogNewTab); val lvTabs: ListView = dialog.findViewById(R.id.lvTabs)
-        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvHeader.setTextColor(Color.parseColor(cTextPrimary())); btnNewTab.background = roundedBg("#6366F1", 20f); tvHeader.text = "Open Tabs (${tabs.size})"
+        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvHeader.setTextColor(Color.parseColor(cTextPrimary())); btnNewTab.background = gradientBg(accStart(), accEnd(), 20f); tvHeader.text = "Open Tabs (${tabs.size})"
+        animateDialogEntry(root)
         lvTabs.adapter = object : BaseAdapter() {
             override fun getCount() = tabs.size; override fun getItem(p: Int) = tabs[p]; override fun getItemId(p: Int) = p.toLong()
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
@@ -815,11 +857,12 @@ class MainActivity : AppCompatActivity() {
                 val wv = tabs[position]; val rawUrl = wv.url ?: HOME_URL; val isHome = rawUrl.startsWith(HOME_URL)
                 val titleText = if (isHome) "Tasadduque's Browser" else (extractGoogleQuery(rawUrl) ?: wv.title?.ifBlank { getDisplayUrl(rawUrl) } ?: "New Tab")
                 val domainText = if (isHome) "Home Page" else getDisplayUrl(rawUrl).ifBlank { rawUrl }
-                tvTitle.text = titleText; tvUrl.text = domainText; tvAvatar.text = titleText.firstOrNull()?.uppercaseChar()?.toString() ?: "T"; tvAvatar.background = roundedBg(getAvatarColor(domainText), 19f)
+                val g = getAvatarGradient(domainText)
+                tvTitle.text = titleText; tvUrl.text = domainText; tvAvatar.text = titleText.firstOrNull()?.uppercaseChar()?.toString() ?: "T"; tvAvatar.background = gradientBg(g.first, g.second, 19f)
                 val isActive = position == currentTabIndex
-                cardRoot.background = if (isActive) roundedBg(if (isDarkMode) "#1E2642" else "#EEF2FF", 16f, "#6366F1", 2f) else roundedBg(cCard(), 16f, cCardStroke(), 1f)
+                cardRoot.background = if (isActive) roundedBg(if (isDarkMode) "#1E2642" else "#EEF2FF", 16f, accStart(), 2f) else roundedBg(cCard(), 16f, cCardStroke(), 1f)
                 tvTitle.setTextColor(Color.parseColor(cTextPrimary())); tvUrl.setTextColor(Color.parseColor(cTextSecondary()))
-                tvBadge.visibility = if (isActive) View.VISIBLE else View.GONE; tvBadge.background = roundedBg("#6366F1", 10f); tvBadge.setTextColor(Color.WHITE)
+                tvBadge.visibility = if (isActive) View.VISIBLE else View.GONE; tvBadge.background = gradientBg(accStart(), accEnd(), 10f); tvBadge.setTextColor(Color.WHITE)
                 btnClose.background = roundedBg(cPillMuted(), 16f); btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
                 view.setOnClickListener { switchToTab(position); dialog.dismiss() }
                 btnClose.setOnClickListener { closeTab(position); tvHeader.text = "Open Tabs (${tabs.size})"; notifyDataSetChanged() }
@@ -836,6 +879,7 @@ class MainActivity : AppCompatActivity() {
         val btnClose: ImageButton = dialog.findViewById(R.id.btnCloseBm); val tvEmpty: TextView = dialog.findViewById(R.id.tvEmptyBm); val lvBookmarks: ListView = dialog.findViewById(R.id.lvBookmarks)
         root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvHeader.setTextColor(Color.parseColor(cTextPrimary()))
         btnClose.background = roundedBg(cPillMuted(), 17f); btnClose.setColorFilter(Color.parseColor(cTextSecondary())); tvEmpty.setTextColor(Color.parseColor(cTextSecondary()))
+        animateDialogEntry(root)
         val list = dbHelper.getAllBookmarks().toMutableList()
         fun refreshEmpty() { tvEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE; lvBookmarks.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE; tvHeader.text = "Saved Bookmarks (${list.size})" }
         lvBookmarks.adapter = object : BaseAdapter() {
@@ -844,9 +888,9 @@ class MainActivity : AppCompatActivity() {
                 val view = convertView ?: LayoutInflater.from(this@MainActivity).inflate(R.layout.item_bookmark, parent, false)
                 val cardRoot: LinearLayout = view.findViewById(R.id.bmCardRoot); val tvAvatar: TextView = view.findViewById(R.id.tvBmAvatar)
                 val tvTitle: TextView = view.findViewById(R.id.tvBmTitle); val tvUrl: TextView = view.findViewById(R.id.tvBmUrl); val btnDel: ImageButton = view.findViewById(R.id.btnDeleteBm)
-                val bm = list[position]
-                cardRoot.background = roundedBg(cCard(), 16f, cCardStroke(), 1f); tvAvatar.text = bm.title.firstOrNull()?.uppercaseChar()?.toString() ?: "B"; tvAvatar.background = roundedBg(getAvatarColor(bm.url), 18f)
-                tvTitle.text = bm.title; tvTitle.setTextColor(Color.parseColor(cTextPrimary())); tvUrl.text = bm.url; tvUrl.setTextColor(Color.parseColor(if (isDarkMode) "#38BDF8" else "#2563EB"))
+                val bm = list[position]; val g = getAvatarGradient(bm.url)
+                cardRoot.background = roundedBg(cCard(), 16f, cCardStroke(), 1f); tvAvatar.text = bm.title.firstOrNull()?.uppercaseChar()?.toString() ?: "B"; tvAvatar.background = gradientBg(g.first, g.second, 18f)
+                tvTitle.text = bm.title; tvTitle.setTextColor(Color.parseColor(cTextPrimary())); tvUrl.text = bm.url; tvUrl.setTextColor(Color.parseColor(accStart()))
                 btnDel.background = roundedBg(cPillMuted(), 16f); btnDel.setColorFilter(Color.parseColor(cTextSecondary()))
                 view.setOnClickListener { getCurrentWebView()?.loadUrl(bm.url); dialog.dismiss() }
                 btnDel.setOnClickListener {
@@ -870,7 +914,7 @@ class MainActivity : AppCompatActivity() {
         root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvTitle.setTextColor(Color.parseColor(cTextPrimary())); tvSub.setTextColor(Color.parseColor(cTextSecondary()))
         btnClose.background = roundedBg(cPillMuted(), 17f); btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
         etSearch.background = roundedBg(cCard(), 14f, cCardStroke(), 1f); etSearch.setTextColor(Color.parseColor(cTextPrimary())); etSearch.setHintTextColor(Color.parseColor(cTextSecondary()))
-        tvEmpty.setTextColor(Color.parseColor(cTextSecondary()))
+        tvEmpty.setTextColor(Color.parseColor(cTextSecondary())); animateDialogEntry(root)
 
         val emailLabel = auth.currentUser?.email ?: "Local"; tvSub.text = "Syncing with $emailLabel..."
         var allHistory = dbHelper.getAllHistory(); val filteredHistory = allHistory.toMutableList()
@@ -882,11 +926,11 @@ class MainActivity : AppCompatActivity() {
                 val cardRoot: LinearLayout = view.findViewById(R.id.histCardRoot); val tvAvatar: TextView = view.findViewById(R.id.tvHistAvatar)
                 val tvItemTitle: TextView = view.findViewById(R.id.tvHistTitle); val tvUrl: TextView = view.findViewById(R.id.tvHistUrl); val tvTime: TextView = view.findViewById(R.id.tvHistTime)
                 val btnOpen: TextView = view.findViewById(R.id.btnOpenHist); val btnOpenNewTab: TextView = view.findViewById(R.id.btnOpenHistNewTab)
-                val item = filteredHistory[position]; val titleText = item.title.ifBlank { getDisplayUrl(item.url).ifBlank { item.url } }; val domain = getDisplayUrl(item.url).ifBlank { item.url }
-                cardRoot.background = roundedBg(cCard(), 16f, cCardStroke(), 1f); tvAvatar.text = titleText.firstOrNull()?.uppercaseChar()?.toString() ?: "W"; tvAvatar.background = roundedBg(getAvatarColor(domain), 18f)
-                tvItemTitle.text = titleText; tvItemTitle.setTextColor(Color.parseColor(cTextPrimary())); tvUrl.text = item.url; tvUrl.setTextColor(Color.parseColor(if (isDarkMode) "#38BDF8" else "#2563EB"))
+                val item = filteredHistory[position]; val titleText = item.title.ifBlank { getDisplayUrl(item.url).ifBlank { item.url } }; val domain = getDisplayUrl(item.url).ifBlank { item.url }; val g = getAvatarGradient(domain)
+                cardRoot.background = roundedBg(cCard(), 16f, cCardStroke(), 1f); tvAvatar.text = titleText.firstOrNull()?.uppercaseChar()?.toString() ?: "W"; tvAvatar.background = gradientBg(g.first, g.second, 18f)
+                tvItemTitle.text = titleText; tvItemTitle.setTextColor(Color.parseColor(cTextPrimary())); tvUrl.text = item.url; tvUrl.setTextColor(Color.parseColor(accStart()))
                 tvTime.text = item.time; tvTime.setTextColor(Color.parseColor(cTextSecondary()))
-                btnOpenNewTab.background = roundedBg(cPillMuted(), 14f); btnOpenNewTab.setTextColor(Color.parseColor(cTextPrimary())); btnOpen.background = roundedBg("#6366F1", 14f)
+                btnOpenNewTab.background = roundedBg(cPillMuted(), 14f); btnOpenNewTab.setTextColor(Color.parseColor(cTextPrimary())); btnOpen.background = gradientBg(accStart(), accEnd(), 14f)
                 val openInCurrent: (View) -> Unit = { getCurrentWebView()?.loadUrl(item.url); dialog.dismiss() }
                 view.setOnClickListener(openInCurrent); btnOpen.setOnClickListener(openInCurrent); btnOpenNewTab.setOnClickListener { createNewTab(item.url); dialog.dismiss() }
                 return view
@@ -916,6 +960,8 @@ class MainActivity : AppCompatActivity() {
         val btnTileBookmark: LinearLayout = dialog.findViewById(R.id.btnTileBookmark); val tvTileBookmarkIcon: TextView = dialog.findViewById(R.id.tvTileBookmarkIcon); val tvTileBookmark: TextView = dialog.findViewById(R.id.tvTileBookmark)
         val btnTileCopy: LinearLayout = dialog.findViewById(R.id.btnTileCopy); val tvTileCopy: TextView = dialog.findViewById(R.id.tvTileCopy)
         val btnTileShare: LinearLayout = dialog.findViewById(R.id.btnTileShare); val tvTileShare: TextView = dialog.findViewById(R.id.tvTileShare)
+        val llAccentRow: LinearLayout = dialog.findViewById(R.id.llAccentRow); val tvAccentLabel: TextView = dialog.findViewById(R.id.tvAccentLabel)
+        val dots = listOf<View>(dialog.findViewById(R.id.dotAccent0), dialog.findViewById(R.id.dotAccent1), dialog.findViewById(R.id.dotAccent2), dialog.findViewById(R.id.dotAccent3), dialog.findViewById(R.id.dotAccent4))
         val btnBookmarksList: LinearLayout = dialog.findViewById(R.id.btnMenuBookmarksList); val tvBookmarksLabel: TextView = dialog.findViewById(R.id.tvMenuBookmarksLabel); val tvBookmarksCount: TextView = dialog.findViewById(R.id.tvMenuBookmarksCount)
         val btnAdBlock: LinearLayout = dialog.findViewById(R.id.btnMenuAdBlock); val tvAdBlockLabel: TextView = dialog.findViewById(R.id.tvMenuAdBlockLabel); val tvAdBlockBadge: TextView = dialog.findViewById(R.id.tvMenuAdBlockBadge)
         val btnTheme: LinearLayout = dialog.findViewById(R.id.btnMenuTheme); val tvThemeIcon: TextView = dialog.findViewById(R.id.tvMenuThemeIcon); val tvThemeLabel: TextView = dialog.findViewById(R.id.tvMenuThemeLabel); val tvThemeBadge: TextView = dialog.findViewById(R.id.tvMenuThemeBadge)
@@ -924,29 +970,43 @@ class MainActivity : AppCompatActivity() {
         val llZoomRow: LinearLayout = dialog.findViewById(R.id.llMenuZoomRow); val tvZoomLabel: TextView = dialog.findViewById(R.id.tvMenuZoomLabel)
         val btnZoomMinus: TextView = dialog.findViewById(R.id.btnZoomMinus); val tvZoomValue: TextView = dialog.findViewById(R.id.tvZoomValue); val btnZoomPlus: TextView = dialog.findViewById(R.id.btnZoomPlus)
 
+        animateDialogEntry(root)
+
         fun styleMenu() {
             root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
             val rowBg = { roundedBg(cCard(), 14f, cCardStroke(), 1f) }
             llAccountCard.background = rowBg(); btnTileHome.background = rowBg(); btnTileBookmark.background = rowBg(); btnTileCopy.background = rowBg(); btnTileShare.background = rowBg()
-            btnBookmarksList.background = rowBg(); btnAdBlock.background = rowBg(); btnTheme.background = rowBg(); btnDesktop.background = rowBg(); btnFind.background = rowBg(); llZoomRow.background = rowBg()
+            llAccentRow.background = rowBg(); btnBookmarksList.background = rowBg(); btnAdBlock.background = rowBg(); btnTheme.background = rowBg(); btnDesktop.background = rowBg(); btnFind.background = rowBg(); llZoomRow.background = rowBg()
             val tc = Color.parseColor(cTextPrimary())
             tvAccountEmail.setTextColor(tc); tvAccountEmail.text = "👤 ${auth.currentUser?.email ?: "Not signed in"}"
-            btnSync.background = roundedBg("#6366F1", 12f); btnSwitchAccount.background = roundedBg(cPillMuted(), 12f); btnSwitchAccount.setTextColor(tc)
+            btnSync.background = gradientBg(accStart(), accEnd(), 12f); btnSwitchAccount.background = roundedBg(cPillMuted(), 12f); btnSwitchAccount.setTextColor(tc)
             val curUrl = getCurrentWebView()?.url ?: ""
             val savedBm = curUrl.isNotEmpty() && !curUrl.startsWith(HOME_URL) && dbHelper.isBookmarked(curUrl)
             tvTileBookmarkIcon.text = if (savedBm) "🌟" else "⭐"; tvTileBookmark.text = if (savedBm) "Saved" else "Save"
             tvTileHome.setTextColor(tc); tvTileBookmark.setTextColor(tc); tvTileCopy.setTextColor(tc); tvTileShare.setTextColor(tc)
+            tvAccentLabel.setTextColor(tc)
+            for (i in dots.indices) {
+                dots[i].background = gradientBg(ACCENTS[i].startHex, ACCENTS[i].endHex, 12f, if (i == accentIdx) cTextPrimary() else null, if (i == accentIdx) 2.5f else 0f)
+            }
             tvBookmarksLabel.setTextColor(tc); tvBookmarksCount.text = "${dbHelper.getAllBookmarks().size}"; tvBookmarksCount.background = roundedBg(cPillMuted(), 10f); tvBookmarksCount.setTextColor(tc)
             tvAdBlockLabel.setTextColor(tc); tvAdBlockLabel.text = "Ad Blocker (${blockedAdsCount.get()} blocked)"
             tvAdBlockBadge.text = if (isAdBlockEnabled) "ON" else "OFF"; tvAdBlockBadge.background = roundedBg(if (isAdBlockEnabled) "#10B981" else cPillMuted(), 12f); tvAdBlockBadge.setTextColor(if (isAdBlockEnabled) Color.WHITE else tc)
             tvThemeLabel.setTextColor(tc); tvDesktopLabel.setTextColor(tc); tvFindLabel.setTextColor(tc); tvZoomLabel.setTextColor(tc); tvZoomValue.setTextColor(tc)
             btnZoomMinus.background = roundedBg(cPillMuted(), 10f); btnZoomMinus.setTextColor(tc); btnZoomPlus.background = roundedBg(cPillMuted(), 10f); btnZoomPlus.setTextColor(tc); tvZoomValue.text = "$textZoomPercent%"
             tvThemeIcon.text = if (isDarkMode) "🌙" else "☀️"; tvThemeBadge.text = if (isDarkMode) "ON" else "OFF"
-            tvThemeBadge.background = roundedBg(if (isDarkMode) "#6366F1" else cPillMuted(), 12f); tvThemeBadge.setTextColor(if (isDarkMode) Color.WHITE else tc)
-            tvDesktopBadge.text = if (isDesktopMode) "ON" else "OFF"; tvDesktopBadge.background = roundedBg(if (isDesktopMode) "#06B6D4" else cPillMuted(), 12f); tvDesktopBadge.setTextColor(if (isDesktopMode) Color.WHITE else tc)
+            tvThemeBadge.background = if (isDarkMode) gradientBg(accStart(), accEnd(), 12f) else roundedBg(cPillMuted(), 12f); tvThemeBadge.setTextColor(if (isDarkMode) Color.WHITE else tc)
+            tvDesktopBadge.text = if (isDesktopMode) "ON" else "OFF"; tvDesktopBadge.background = if (isDesktopMode) gradientBg(accStart(), accEnd(), 12f) else roundedBg(cPillMuted(), 12f); tvDesktopBadge.setTextColor(if (isDesktopMode) Color.WHITE else tc)
         }
         styleMenu()
 
+        for (i in dots.indices) {
+            dots[i].setOnClickListener {
+                accentIdx = i
+                getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("accent_idx", i).apply()
+                applyTheme(); styleMenu()
+                Toast.makeText(this, "Theme: ${ACCENTS[i].name}", Toast.LENGTH_SHORT).show()
+            }
+        }
         btnSync.setOnClickListener { Toast.makeText(this, "Syncing cloud...", Toast.LENGTH_SHORT).show(); syncFromCloud { Toast.makeText(this, "History & Bookmarks synced!", Toast.LENGTH_SHORT).show(); if (dialog.isShowing) styleMenu() } }
         btnSwitchAccount.setOnClickListener { auth.signOut(); dialog.dismiss(); showAuthDialog() }
         btnTileHome.setOnClickListener { getCurrentWebView()?.let { loadHomePage(it) }; dialog.dismiss() }

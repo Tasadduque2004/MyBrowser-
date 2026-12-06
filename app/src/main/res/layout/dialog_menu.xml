@@ -29,6 +29,15 @@
                 <TextView android:id="@+id/tvTileShare" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Share" android:textSize="11sp" android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
+        <LinearLayout android:id="@+id/llAccentRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:gravity="center_vertical" android:orientation="horizontal" android:padding="12dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🎨" android:textSize="18sp" />
+            <TextView android:id="@+id/tvAccentLabel" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_weight="1" android:text="Theme Color" android:textSize="13sp" android:textStyle="bold" />
+            <View android:id="@+id/dotAccent0" android:layout_width="24dp" android:layout_height="24dp" android:layout_marginStart="6dp" android:clickable="true" android:focusable="true" />
+            <View android:id="@+id/dotAccent1" android:layout_width="24dp" android:layout_height="24dp" android:layout_marginStart="6dp" android:clickable="true" android:focusable="true" />
+            <View android:id="@+id/dotAccent2" android:layout_width="24dp" android:layout_height="24dp" android:layout_marginStart="6dp" android:clickable="true" android:focusable="true" />
+            <View android:id="@+id/dotAccent3" android:layout_width="24dp" android:layout_height="24dp" android:layout_marginStart="6dp" android:clickable="true" android:focusable="true" />
+            <View android:id="@+id/dotAccent4" android:layout_width="24dp" android:layout_height="24dp" android:layout_marginStart="6dp" android:clickable="true" android:focusable="true" />
+        </LinearLayout>
         <LinearLayout android:id="@+id/btnMenuBookmarksList" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:padding="12dp">
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📑" android:textSize="18sp" />
             <TextView android:id="@+id/tvMenuBookmarksLabel" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:text="Saved Bookmarks" android:textSize="13sp" android:textStyle="bold" />
@@ -36,7 +45,7 @@
         </LinearLayout>
         <LinearLayout android:id="@+id/btnMenuAdBlock" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:padding="12dp">
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🚫" android:textSize="18sp" />
-            <TextView android:id="@+id/tvMenuAdBlockLabel" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:text="Ad Blocker (0 blocked)" android:textSize="13sp" android:textStyle="bold" />
+            <TextView android:id="@+id/tvMenuAdBlockLabel" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:text="Ad Blocker" android:textSize="13sp" android:textStyle="bold" />
             <TextView android:id="@+id/tvMenuAdBlockBadge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingHorizontal="12dp" android:paddingVertical="4dp" android:text="ON" android:textSize="11sp" android:textStyle="bold" />
         </LinearLayout>
         <LinearLayout android:id="@+id/btnMenuTheme" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:padding="12dp">
