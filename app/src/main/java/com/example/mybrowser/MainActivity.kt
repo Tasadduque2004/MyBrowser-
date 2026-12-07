@@ -761,7 +761,7 @@ class MainActivity : AppCompatActivity() {
         root.background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f); tvType.setTextColor(Color.parseColor(cTextPrimary())); tvTarget.setTextColor(Color.parseColor(cTextSecondary()))
         tvType.text = when { !imgUrl.isNullOrEmpty() && !linkUrl.isNullOrEmpty() -> "Image & Link"; !imgUrl.isNullOrEmpty() -> "Image Options"; else -> "Link Options" }
         tvTarget.text = target
-        val tc = Color.parseColor(cTextPrimary()); val rb = { roundedBg(cCard(), 14f, cCardStroke(), 1f) }
+        val tc = Color.parseColor(cTextPrimary()); btnCheckUpdate.background = roundedBg(cPillMuted(), 12f); btnCheckUpdate.setTextColor(tc); val rb = { roundedBg(cCard(), 14f, cCardStroke(), 1f) }
         btnOpen.background = gradientBg(accStart(), accEnd(), 14f); btnOpen.setTextColor(Color.WHITE)
         btnDlImg.background = rb(); btnDlImg.setTextColor(tc); btnCopy.background = rb(); btnCopy.setTextColor(tc); btnShare.background = rb(); btnShare.setTextColor(tc)
         btnDlImg.visibility = if (!imgUrl.isNullOrEmpty()) View.VISIBLE else View.GONE; animateDialogEntry(root)
@@ -1092,7 +1092,7 @@ class MainActivity : AppCompatActivity() {
         val root: LinearLayout = dialog.findViewById(R.id.historyDialogRoot); val tvTitle: TextView = dialog.findViewById(R.id.tvHistoryTitle)
         val tvSub: TextView = dialog.findViewById(R.id.tvHistorySubtitle); val btnClose: ImageButton = dialog.findViewById(R.id.btnCloseHistory)
         val etSearch: EditText = dialog.findViewById(R.id.etHistorySearch); val tvEmpty: TextView = dialog.findViewById(R.id.tvEmptyHistory); val lvHistory: ListView = dialog.findViewById(R.id.lvHistory)
-        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvTitle.setTextColor(Color.parseColor(cTextPrimary())); tvSub.setTextColor(Color.parseColor(cTextSecondary()))
+        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvTitle.setTextColor(Color.parseColor(cTextPrimary())); tvTitle.text = "Quick Controls (v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "3.6") + ")"; tvSub.setTextColor(Color.parseColor(cTextSecondary()))
         btnClose.background = roundedBg(cPillMuted(), 17f); btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
         etSearch.background = roundedBg(cCard(), 14f, cCardStroke(), 1f); etSearch.setTextColor(Color.parseColor(cTextPrimary())); etSearch.setHintTextColor(Color.parseColor(cTextSecondary()))
         tvEmpty.setTextColor(Color.parseColor(cTextSecondary())); animateDialogEntry(root)
@@ -1133,7 +1133,7 @@ class MainActivity : AppCompatActivity() {
     private fun showQuickMenuDialog() {
         val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE); dialog.setContentView(R.layout.dialog_menu)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
-        val root: LinearLayout = dialog.findViewById(R.id.menuDialogRoot); val tvTitle: TextView = dialog.findViewById(R.id.tvMenuTitle)
+        val root: LinearLayout = dialog.findViewById(R.id.menuDialogRoot); val tvTitle: TextView = dialog.findViewById(R.id.tvMenuTitle); val btnCheckUpdate: TextView = dialog.findViewById(R.id.btnMenuCheckUpdate)
         val llAccountCard: LinearLayout = dialog.findViewById(R.id.llMenuAccountCard); val tvAccountEmail: TextView = dialog.findViewById(R.id.tvMenuAccountEmail)
         val btnSync: TextView = dialog.findViewById(R.id.btnMenuSync); val btnSwitchAccount: TextView = dialog.findViewById(R.id.btnMenuSwitchAccount)
         val btnTileHome: LinearLayout = dialog.findViewById(R.id.btnTileHome); val tvTileHome: TextView = dialog.findViewById(R.id.tvTileHome)
@@ -1155,12 +1155,12 @@ class MainActivity : AppCompatActivity() {
         animateDialogEntry(root)
 
         fun styleMenu() {
-            root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
+            root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvTitle.setTextColor(Color.parseColor(cTextPrimary())); tvTitle.text = "Quick Controls (v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "3.6") + ")"
             val rowBg = { roundedBg(cCard(), 14f, cCardStroke(), 1f) }
             llAccountCard.background = rowBg(); btnTileHome.background = rowBg(); btnTileBookmark.background = rowBg(); btnTileCopy.background = rowBg(); btnTileShare.background = rowBg()
             llAccentRow.background = rowBg(); btnDownloads.background = rowBg(); btnBookmarksList.background = rowBg()
             btnReader.background = rowBg(); btnPdf.background = rowBg(); btnFind.background = rowBg(); btnAdBlock.background = rowBg(); btnTheme.background = rowBg(); btnDesktop.background = rowBg(); llZoomRow.background = rowBg()
-            val tc = Color.parseColor(cTextPrimary())
+            val tc = Color.parseColor(cTextPrimary()); btnCheckUpdate.background = roundedBg(cPillMuted(), 12f); btnCheckUpdate.setTextColor(tc)
             tvAccountEmail.setTextColor(tc); tvAccountEmail.text = "👤 ${auth.currentUser?.email ?: "Guest (Local Mode)"}"
             btnSync.background = gradientBg(accStart(), accEnd(), 12f); btnSwitchAccount.background = roundedBg(cPillMuted(), 12f); btnSwitchAccount.setTextColor(tc); btnSwitchAccount.text = if (auth.currentUser == null) "Sign In" else "Switch"
             val curUrl = getCurrentWebView()?.url ?: ""
@@ -1185,6 +1185,7 @@ class MainActivity : AppCompatActivity() {
             accentIdx = i; getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("accent_idx", i).apply()
             applyTheme(); styleMenu(); Toast.makeText(this, "Theme: ${ACCENTS[i].name}", Toast.LENGTH_SHORT).show()
         }
+        btnCheckUpdate.setOnClickListener { Toast.makeText(this, "Checking for updates...", Toast.LENGTH_SHORT).show(); checkForAppUpdate(true) }
         btnSync.setOnClickListener { Toast.makeText(this, "Syncing cloud...", Toast.LENGTH_SHORT).show(); syncFromCloud { Toast.makeText(this, "Synced!", Toast.LENGTH_SHORT).show(); if (dialog.isShowing) styleMenu() } }
         btnSwitchAccount.setOnClickListener { auth.signOut(); dialog.dismiss(); showAuthDialog() }
         btnTileHome.setOnClickListener { getCurrentWebView()?.let { loadHomePage(it) }; dialog.dismiss() }
@@ -1246,16 +1247,28 @@ class MainActivity : AppCompatActivity() {
         return false
     }
 
-    private fun checkForAppUpdate() {
+    private fun checkForAppUpdate(manual: Boolean = false) {
         Thread {
             try {
-                val conn = URL("https://api.github.com/repos/Tasadduque2004/MyBrowser-/releases/latest").openConnection() as HttpURLConnection
-                conn.connectTimeout = 4000; conn.readTimeout = 4000
-                conn.setRequestProperty("Accept", "application/vnd.github+json")
-                conn.setRequestProperty("User-Agent", "TasadduqueBrowser")
-                val body = conn.inputStream.bufferedReader().use { it.readText() }; conn.disconnect()
-                val obj = JSONObject(body)
-                val tag = obj.optString("tag_name", "")
+                var tag = ""
+                val conn = URL("https://github.com/Tasadduque2004/MyBrowser-/releases/latest").openConnection() as HttpURLConnection
+                conn.instanceFollowRedirects = false
+                conn.requestMethod = "HEAD"
+                conn.connectTimeout = 5000; conn.readTimeout = 5000
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                val loc = conn.getHeaderField("Location") ?: ""
+                conn.disconnect()
+                if (loc.contains("/tag/")) tag = loc.substringAfterLast("/tag/").trim()
+
+                if (tag.isEmpty()) {
+                    val apiConn = URL("https://api.github.com/repos/Tasadduque2004/MyBrowser-/releases/latest").openConnection() as HttpURLConnection
+                    apiConn.connectTimeout = 4000; apiConn.readTimeout = 4000
+                    apiConn.setRequestProperty("Accept", "application/vnd.github+json")
+                    apiConn.setRequestProperty("User-Agent", "TasadduqueBrowser")
+                    val body = apiConn.inputStream.bufferedReader().use { it.readText() }; apiConn.disconnect()
+                    tag = JSONObject(body).optString("tag_name", "")
+                }
+
                 val curVer = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0"
                 if (tag.isNotEmpty() && isNewerVersion(tag, curVer)) {
                     val dlUrl = "https://github.com/Tasadduque2004/MyBrowser-/releases/latest/download/Tasadduques-Browser.apk"
@@ -1263,7 +1276,7 @@ class MainActivity : AppCompatActivity() {
                         if (!isFinishing && !isDestroyed) {
                             AlertDialog.Builder(this@MainActivity)
                                 .setTitle("🚀 Naya Update Available ($tag)")
-                                .setMessage("Tasadduque's Browser ka naya version ($tag) aa gaya hai. Kya aap abhi update download karna chahte hain?")
+                                .setMessage("Tasadduque's Browser ka naya version ($tag) aa gaya hai (aapke paas v$curVer hai). Kya aap abhi update download karna chahte hain?")
                                 .setPositiveButton("Update Now") { _, _ ->
                                     startSystemDownload(dlUrl, null, "application/vnd.android.package-archive", "Tasadduques-Browser-$tag.apk")
                                 }
@@ -1271,8 +1284,12 @@ class MainActivity : AppCompatActivity() {
                                 .show()
                         }
                     }
+                } else if (manual) {
+                    runOnUiThread { Toast.makeText(this@MainActivity, "✅ Aap latest version (v$curVer) chala rahe hain!", Toast.LENGTH_SHORT).show() }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                if (manual) runOnUiThread { Toast.makeText(this@MainActivity, "Update check nahi ho saka, internet check karein", Toast.LENGTH_SHORT).show() }
+            }
         }.start()
     }
     private fun loadUrlOrSearch(input: String) {

@@ -3,7 +3,10 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
     <LinearLayout android:id="@+id/menuDialogRoot" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
-        <TextView android:id="@+id/tvMenuTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingBottom="10dp" android:text="Quick Controls" android:textSize="17sp" android:textStyle="bold" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingBottom="10dp">
+            <TextView android:id="@+id/tvMenuTitle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Quick Controls" android:textSize="17sp" android:textStyle="bold" />
+            <TextView android:id="@+id/btnMenuCheckUpdate" android:layout_width="wrap_content" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:paddingHorizontal="10dp" android:paddingVertical="5dp" android:text="🔄 Check Update" android:textSize="11sp" android:textStyle="bold" />
+        </LinearLayout>
         <LinearLayout android:id="@+id/llMenuAccountCard" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:orientation="vertical" android:padding="12dp">
             <TextView android:id="@+id/tvMenuAccountEmail" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="👤 Not signed in" android:textSize="13sp" android:textStyle="bold" />
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal">
