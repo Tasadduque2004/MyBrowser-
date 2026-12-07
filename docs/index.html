@@ -4,50 +4,244 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Tasadduque's Browser — Fast, Secure Android Browser</title>
-  <meta name="description" content="Download Tasadduque's Browser for Android. Built-in Ad Blocker, Save as PDF, Reader Mode, QR Scanner, Voice Search, and Cloud History Sync." />
+  <meta name="description" content="Download Tasadduque's Browser official APK for Android. Built-in Ad Blocker, Save as PDF, Reader Mode, QR Scanner, Voice Search, and Firebase Cloud Sync." />
+  <meta property="og:title" content="Tasadduque's Browser — Official Android App" />
+  <meta property="og:description" content="Fast, lightweight, privacy-focused Android browser with Ad-Blocker, Save PDF, Reader Mode, and Cloud Sync." />
   <style>
-    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-    body { margin: 0; background: #0B0F19; color: #F8FAFC; line-height: 1.6; }
-    .wrap { max-width: 880px; margin: 0 auto; padding: 40px 20px; text-align: center; }
-    .logo { width: 88px; height: 88px; border-radius: 26px; background: linear-gradient(135deg, #6366F1, #06B6D4); display: inline-flex; align-items: center; justify-content: center; font-size: 40px; font-weight: 900; color: #fff; box-shadow: 0 16px 40px rgba(99,102,241,0.4); margin-bottom: 18px; }
-    h1 { font-size: 36px; margin: 0 0 10px; background: linear-gradient(90deg, #818CF8, #22D3EE); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-    .tag { display: inline-block; background: #151B2B; border: 1px solid #2A354F; padding: 5px 14px; border-radius: 99px; font-size: 13px; color: #94A3B8; margin-bottom: 24px; }
-    .btn { display: inline-block; background: linear-gradient(135deg, #6366F1, #06B6D4); color: #fff; text-decoration: none; font-weight: 800; font-size: 16px; padding: 15px 34px; border-radius: 99px; box-shadow: 0 10px 28px rgba(99,102,241,0.35); margin: 8px; }
-    .btn-sec { background: #151B2B; border: 1px solid #2A354F; box-shadow: none; font-size: 14px; padding: 14px 24px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 42px; text-align: left; }
-    .card { background: #151B2B; border: 1px solid #2A354F; border-radius: 20px; padding: 20px; }
-    .card h3 { margin: 0 0 6px; font-size: 16px; color: #F8FAFC; }
-    .card p { margin: 0; font-size: 13px; color: #94A3B8; }
-    .foot { margin-top: 46px; font-size: 13px; color: #64748B; }
-    .foot a { color: #38BDF8; text-decoration: none; }
+    :root { --bg:#070B14; --surface:#111827; --card:#151E32; --border:#24304D; --text:#F8FAFC; --muted:#94A3B8; --a1:#6366F1; --a2:#06B6D4; }
+    * { box-sizing:border-box; margin:0; padding:0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; }
+    html { scroll-behavior:smooth; }
+    body { background:var(--bg); color:var(--text); line-height:1.6; overflow-x:hidden; }
+    .glow { position:fixed; top:-180px; left:50%; transform:translateX(-50%); width:760px; height:420px; background:radial-gradient(circle, rgba(99,102,241,0.25), rgba(6,182,212,0.12), transparent 70%); pointer-events:none; z-index:0; }
+    nav { position:sticky; top:0; z-index:50; backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); background:rgba(7,11,20,0.78); border-bottom:1px solid rgba(36,48,77,0.7); }
+    .nav-in { max-width:1100px; margin:0 auto; padding:12px 20px; display:flex; align-items:center; justify-content:space-between; }
+    .brand { display:flex; align-items:center; gap:10px; font-weight:800; font-size:17px; color:#fff; text-decoration:none; }
+    .brand-orb { width:34px; height:34px; border-radius:10px; background:linear-gradient(135deg,var(--a1),var(--a2)); display:flex; align-items:center; justify-content:center; font-weight:900; font-size:17px; box-shadow:0 4px 14px rgba(99,102,241,0.45); }
+    .nav-links { display:flex; align-items:center; gap:20px; }
+    .nav-links a { color:var(--muted); text-decoration:none; font-size:13px; font-weight:600; transition:color .15s; }
+    .nav-links a:hover { color:#fff; }
+    .nav-cta { background:linear-gradient(135deg,var(--a1),var(--a2)); color:#fff !important; padding:8px 16px; border-radius:99px; font-weight:700 !important; }
+    .wrap { position:relative; z-index:1; max-width:1100px; margin:0 auto; padding:44px 20px; }
+    .hero { display:grid; grid-template-columns:1.15fr 0.85fr; gap:44px; align-items:center; padding-top:16px; }
+    .pill { display:inline-flex; align-items:center; gap:8px; background:var(--card); border:1px solid var(--border); padding:6px 14px; border-radius:99px; font-size:12px; font-weight:700; color:#A5B4FC; margin-bottom:18px; }
+    .dot { width:8px; height:8px; border-radius:50%; background:#10B981; box-shadow:0 0 8px #10B981; }
+    h1 { font-size:44px; line-height:1.14; font-weight:900; letter-spacing:-1px; margin-bottom:16px; }
+    .grad { background:linear-gradient(90deg,#818CF8,#22D3EE); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+    .sub { font-size:16px; color:var(--muted); margin-bottom:26px; max-width:540px; }
+    .dl-box { background:linear-gradient(180deg,rgba(21,30,50,0.95),rgba(17,24,39,0.98)); border:1px solid var(--border); border-radius:22px; padding:18px; margin-bottom:18px; box-shadow:0 18px 40px rgba(0,0,0,0.35); }
+    .dl-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+    .btn-primary { flex:1; min-width:210px; display:inline-flex; align-items:center; justify-content:center; gap:10px; background:linear-gradient(135deg,var(--a1),var(--a2)); color:#fff; text-decoration:none; font-weight:800; font-size:15px; padding:15px 24px; border-radius:14px; box-shadow:0 10px 26px rgba(99,102,241,0.38); transition:transform .15s; cursor:pointer; border:none; }
+    .btn-primary:hover { transform:translateY(-2px); }
+    .btn-sec { display:inline-flex; align-items:center; justify-content:center; gap:8px; background:var(--bg); border:1px solid var(--border); color:#E2E8F0; text-decoration:none; font-weight:700; font-size:13px; padding:15px 18px; border-radius:14px; }
+    .dl-meta { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:14px; padding-top:14px; border-top:1px solid rgba(36,48,77,0.7); text-align:center; }
+    .meta-lbl { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; }
+    .meta-val { font-size:14px; font-weight:800; color:#F8FAFC; margin-top:2px; }
+    .trust { display:flex; flex-wrap:wrap; gap:14px; font-size:12px; color:var(--muted); font-weight:600; }
+    .trust span { color:#34D399; margin-right:4px; }
+    /* Interactive Phone Mockup */
+    .phone-wrap { display:flex; flex-direction:column; align-items:center; }
+    .phone { width:292px; height:570px; border-radius:38px; border:6px solid #1E293B; background:#F1F5F9; box-shadow:0 28px 65px rgba(0,0,0,0.6), 0 0 0 1px rgba(148,163,184,0.2); overflow:hidden; display:flex; flex-direction:column; transition:all .25s; }
+    .phone.dark { background:#0B0F19; }
+    .p-notch { width:96px; height:20px; background:#0F172A; border-radius:0 0 14px 14px; margin:0 auto; }
+    .p-top { padding:8px 10px; display:flex; align-items:center; gap:6px; }
+    .p-url { flex:1; background:#fff; border:1px solid #E2E8F0; border-radius:99px; padding:7px 11px; font-size:11px; color:#64748B; display:flex; justify-content:space-between; }
+    .phone.dark .p-url { background:#151B2B; border-color:#2A354F; color:#94A3B8; }
+    .p-body { flex:1; padding:14px; display:flex; flex-direction:column; align-items:center; text-align:center; }
+    .p-orb { width:48px; height:48px; border-radius:16px; background:linear-gradient(135deg,var(--a1),var(--a2)); display:flex; align-items:center; justify-content:center; color:#fff; font-weight:900; font-size:22px; margin:12px 0 8px; box-shadow:0 8px 20px rgba(99,102,241,0.35); }
+    .p-title { font-size:16px; font-weight:900; background:linear-gradient(90deg,#4F46E5,#0891B2); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+    .p-stats { font-size:9px; font-weight:700; color:#64748B; background:#fff; border:1px solid #E2E8F0; padding:3px 10px; border-radius:99px; margin:6px 0 12px; }
+    .phone.dark .p-stats { background:#151B2B; border-color:#26314A; color:#94A3B8; }
+    .p-search { width:100%; background:#fff; border:1px solid #E2E8F0; border-radius:99px; padding:6px 8px 6px 12px; display:flex; justify-content:space-between; align-items:center; font-size:10px; color:#94A3B8; margin-bottom:14px; }
+    .phone.dark .p-search { background:#151B2B; border-color:#26314A; }
+    .p-go { background:linear-gradient(135deg,var(--a1),var(--a2)); color:#fff; padding:4px 10px; border-radius:99px; font-weight:800; font-size:9px; }
+    .p-grid { width:100%; display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+    .p-tile { background:#fff; border:1px solid #E2E8F0; border-radius:14px; padding:10px 4px; font-size:9px; font-weight:700; color:#0F172A; display:flex; flex-direction:column; align-items:center; gap:4px; }
+    .phone.dark .p-tile { background:#151B2B; border-color:#26314A; color:#F8FAFC; }
+    .p-b { width:26px; height:26px; border-radius:9px; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:800; font-size:12px; }
+    .p-dock { margin:8px 10px 12px; background:#fff; border:1px solid #E2E8F0; border-radius:22px; padding:8px 12px; display:flex; justify-content:space-around; align-items:center; font-size:12px; color:#334155; box-shadow:0 6px 18px rgba(0,0,0,0.08); }
+    .phone.dark .p-dock { background:#151B2B; border-color:#2A354F; color:#E2E8F0; }
+    .p-plus { width:28px; height:28px; border-radius:14px; background:linear-gradient(135deg,var(--a1),var(--a2)); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:15px; }
+    .p-tabs { border:1.6px solid var(--a1); color:var(--a1); border-radius:5px; padding:0 5px; font-size:10px; font-weight:800; }
+    .mode-switch { display:flex; gap:8px; margin-top:14px; background:var(--card); border:1px solid var(--border); padding:4px; border-radius:99px; }
+    .mode-btn { background:transparent; border:none; color:var(--muted); padding:6px 14px; border-radius:99px; font-size:12px; font-weight:700; cursor:pointer; }
+    .mode-btn.active { background:linear-gradient(135deg,var(--a1),var(--a2)); color:#fff; }
+    /* Sections */
+    .sec-head { text-align:center; margin:64px 0 32px; }
+    .sec-head h2 { font-size:30px; font-weight:900; margin-bottom:8px; }
+    .sec-head p { color:var(--muted); font-size:15px; }
+    .f-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(235px,1fr)); gap:16px; }
+    .f-card { background:var(--card); border:1px solid var(--border); border-radius:20px; padding:22px; transition:border-color .2s, transform .2s; }
+    .f-card:hover { border-color:var(--a1); transform:translateY(-3px); }
+    .f-ico { width:42px; height:42px; border-radius:12px; background:rgba(99,102,241,0.14); border:1px solid rgba(99,102,241,0.3); display:flex; align-items:center; justify-content:center; font-size:20px; margin-bottom:14px; }
+    .f-card h3 { font-size:16px; margin-bottom:6px; }
+    .f-card p { font-size:13px; color:var(--muted); }
+    .steps { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; }
+    .step-card { background:var(--surface); border:1px solid var(--border); border-radius:20px; padding:22px; }
+    .step-num { width:32px; height:32px; border-radius:10px; background:linear-gradient(135deg,var(--a1),var(--a2)); color:#fff; font-weight:900; display:flex; align-items:center; justify-content:center; margin-bottom:12px; }
+    .faq { max-width:760px; margin:0 auto; display:flex; flex-direction:column; gap:10px; }
+    details { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:16px 20px; }
+    summary { font-weight:700; font-size:14px; cursor:pointer; }
+    details p { margin-top:10px; font-size:13px; color:var(--muted); }
+    footer { margin-top:64px; padding:28px 20px; border-top:1px solid var(--border); text-align:center; font-size:13px; color:var(--muted); }
+    footer a { color:#38BDF8; text-decoration:none; margin:0 8px; }
+    /* Install Guide Modal */
+    .modal-bg { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.72); backdrop-filter:blur(6px); z-index:100; align-items:center; justify-content:center; padding:20px; }
+    .modal-bg.open { display:flex; }
+    .modal { background:var(--card); border:1px solid var(--border); border-radius:24px; max-width:420px; width:100%; padding:24px; text-align:left; }
+    .modal h3 { font-size:19px; margin-bottom:8px; }
+    .modal ol { padding-left:18px; margin:12px 0 18px; color:var(--muted); font-size:13px; }
+    .modal li { margin-bottom:8px; }
+    .m-close { width:100%; background:linear-gradient(135deg,var(--a1),var(--a2)); color:#fff; border:none; padding:12px; border-radius:12px; font-weight:800; cursor:pointer; }
+    @media(max-width:860px){ .hero{grid-template-columns:1fr;text-align:center} .sub{margin:0 auto 24px} .trust{justify-content:center} h1{font-size:34px} .nav-links a:not(.nav-cta){display:none} }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="logo">T</div>
-    <h1>Tasadduque's Browser</h1>
-    <div id="verTag" class="tag">Official Android Release • Free • Android 7.0+</div>
-    <br />
-    <a class="btn" href="https://github.com/Tasadduque2004/MyBrowser-/releases/latest/download/Tasadduques-Browser.apk">⬇ Download Official APK</a>
-    <a class="btn btn-sec" href="https://github.com/Tasadduque2004/MyBrowser-">View on GitHub</a>
-    <div class="grid">
-      <div class="card"><h3>🚫 Built-in Ad Blocker</h3><p>Blocks intrusive ads and third-party trackers automatically for faster loading.</p></div>
-      <div class="card"><h3>🖨️ Save Forms &amp; Pages as PDF</h3><p>Save any online form receipt, ticket, or webpage cleanly as a PDF.</p></div>
-      <div class="card"><h3>📖 Distraction-Free Reader</h3><p>Read articles in Light, Warm Sepia, or Dark mode with custom text sizes.</p></div>
-      <div class="card"><h3>📷 QR &amp; Voice Search</h3><p>Scan QR codes or speak into the search bar with live Google autocomplete.</p></div>
-      <div class="card"><h3>☁️ Optional Cloud Sync</h3><p>Use locally as Guest, or sign in with Email to sync history &amp; bookmarks.</p></div>
-      <div class="card"><h3>🛡️ HTTPS-Only Security</h3><p>Blocks insecure HTTP, enables Safe Browsing, and supports Camera/File uploads.</p></div>
+  <div class="glow"></div>
+  <nav>
+    <div class="nav-in">
+      <a class="brand" href="#"><div class="brand-orb">T</div>Tasadduque's Browser</a>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#install">Install Guide</a>
+        <a href="#faq">FAQ</a>
+        <a href="privacy.html">Privacy</a>
+        <a class="nav-cta" href="#download">Download</a>
+      </div>
     </div>
-    <div class="foot">
-      Tap Download &rarr; Open APK &rarr; Allow "Install unknown apps" if prompted.<br /><br />
-      <a href="privacy.html">Privacy Policy</a> &bull; Built by Tasadduque
+  </nav>
+
+  <main class="wrap">
+    <section class="hero" id="download">
+      <div>
+        <div class="pill"><span class="dot"></span><span id="verTag">Official Android Release • Signed APK</span></div>
+        <h1>Fast, Clean &amp; <span class="grad">Truly Yours.</span></h1>
+        <p class="sub">A lightweight, privacy-hardened Android browser with built-in Ad Blocker, Save as PDF, Reader Mode, QR &amp; Voice Search, and optional Cloud Sync.</p>
+
+        <div class="dl-box">
+          <div class="dl-actions">
+            <a id="dlBtn" class="btn-primary" href="https://github.com/Tasadduque2004/MyBrowser-/releases/latest/download/Tasadduques-Browser.apk" onclick="showDlModal()">⬇ Download Official APK</a>
+            <a class="btn-sec" href="https://github.com/Tasadduque2004/MyBrowser-" target="_blank">Source Code</a>
+          </div>
+          <div class="dl-meta">
+            <div><div class="meta-lbl">Version</div><div id="dlVer" class="meta-val">Latest</div></div>
+            <div><div class="meta-lbl">File Size</div><div id="dlSize" class="meta-val">~10 MB</div></div>
+            <div><div class="meta-lbl">Updated</div><div id="dlDate" class="meta-val">Dec 2026</div></div>
+          </div>
+        </div>
+
+        <div class="trust">
+          <div><span>✓</span> Signed Release APK</div>
+          <div><span>✓</span> Guest Mode (No Login Required)</div>
+          <div><span>✓</span> Android 7.0+</div>
+        </div>
+      </div>
+
+      <div class="phone-wrap">
+        <div id="phoneMock" class="phone">
+          <div class="p-notch"></div>
+          <div class="p-top"><div class="p-url"><span>🔍 Search Google or URL</span><span>📷 🎤</span></div><span style="font-size:13px">↻</span></div>
+          <div class="p-body">
+            <div class="p-orb">T</div>
+            <div class="p-title">Tasadduque's Browser</div>
+            <div class="p-stats">🛡️ 24 Ads • ⭐ 4 Saved • 📥 3 Files</div>
+            <div class="p-search"><span>Search Google or type URL...</span><span class="p-go">Go</span></div>
+            <div class="p-grid">
+              <div class="p-tile"><div class="p-b" style="background:linear-gradient(135deg,#4285F4,#34A853)">G</div>Google</div>
+              <div class="p-tile"><div class="p-b" style="background:linear-gradient(135deg,#EF4444,#F97316)">Y</div>YouTube</div>
+              <div class="p-tile"><div class="p-b" style="background:linear-gradient(135deg,#475569,#64748B)">W</div>Wiki</div>
+              <div class="p-tile"><div class="p-b" style="background:linear-gradient(135deg,#10A37F,#06B6D4)">C</div>ChatGPT</div>
+              <div class="p-tile"><div class="p-b" style="background:linear-gradient(135deg,#F59E0B,#EF4444)">N</div>News</div>
+              <div class="p-tile"><div class="p-b" style="background:linear-gradient(135deg,#6366F1,#06B6D4)">H</div>GitHub</div>
+            </div>
+          </div>
+          <div class="p-dock"><span>◀</span><span>▶</span><span class="p-plus">+</span><span class="p-tabs">2</span><span>🕒</span><span>⋮</span></div>
+        </div>
+        <div class="mode-switch">
+          <button id="mLight" class="mode-btn active" onclick="setPreview('light')">☀ Light UI</button>
+          <button id="mDark" class="mode-btn" onclick="setPreview('dark')">🌙 Dark UI</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="sec-head">
+        <h2>Everything You Need, Built Right In</h2>
+        <p>Designed for daily browsing, online forms, reading, and media.</p>
+      </div>
+      <div class="f-grid">
+        <div class="f-card"><div class="f-ico">🚫</div><h3>Ad &amp; Tracker Blocker</h3><p>Blocks major ad networks automatically so pages open faster and cleaner.</p></div>
+        <div class="f-card"><div class="f-ico">🖨️</div><h3>Save Forms &amp; Pages as PDF</h3><p>Export any exam receipt, admit card, ticket, or article to PDF in one tap.</p></div>
+        <div class="f-card"><div class="f-ico">📖</div><h3>Smart Reader Mode</h3><p>Read distraction-free in Light, Warm Sepia, or Dark paper mode with font zoom.</p></div>
+        <div class="f-card"><div class="f-ico">📷</div><h3>QR Scanner &amp; Voice Search</h3><p>Scan QR codes offline or speak directly into the search bar with live suggestions.</p></div>
+        <div class="f-card"><div class="f-ico">☁️</div><h3>Guest Mode or Cloud Sync</h3><p>Browse locally as Guest, or sign in with Email to sync history &amp; bookmarks.</p></div>
+        <div class="f-card"><div class="f-ico">📸</div><h3>Full Upload &amp; Downloads</h3><p>Camera capture, photo/video/PDF uploads, blob downloads, and an in-app Downloads manager.</p></div>
+        <div class="f-card"><div class="f-ico">💻</div><h3>True Desktop Mode</h3><p>Switch to 1280px desktop layout anytime, plus long-press link/image quick actions.</p></div>
+        <div class="f-card"><div class="f-ico">🎨</div><h3>5 Gradient Themes</h3><p>Customize the floating dock and start page with Indigo, Emerald, Sunset, Violet, or Cobalt.</p></div>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="sec-head">
+        <h2>How to Install in 30 Seconds</h2>
+        <p>Safe, signed, and directly from official GitHub Releases.</p>
+      </div>
+      <div class="steps">
+        <div class="step-card"><div class="step-num">1</div><h3>Download Official APK</h3><p>Tap the <strong>Download Official APK</strong> button above to save <code>Tasadduques-Browser.apk</code>.</p></div>
+        <div class="step-card"><div class="step-num">2</div><h3>Allow Install</h3><p>Tap the downloaded file. If Android asks, tap <strong>Settings &rarr; Allow from this source</strong>.</p></div>
+        <div class="step-card"><div class="step-num">3</div><h3>Browse &amp; Auto-Update</h3><p>Choose <strong>Guest Mode</strong> or <strong>Sign In</strong>. Future updates notify you right inside the app!</p></div>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="sec-head"><h2>Frequently Asked Questions</h2></div>
+      <div class="faq">
+        <details><summary>Is Tasadduque's Browser safe to install?</summary><p>Yes! Every release is built transparently via GitHub Actions from public source code and signed with a dedicated release key.</p></details>
+        <details><summary>Do I need an account to use the browser?</summary><p>No! On the welcome screen, tap "Continue as Guest (Local Mode)" to browse without creating an account. Sign in only if you want Firebase Cloud Sync.</p></details>
+        <details><summary>Why does Android show "Unknown app" warning?</summary><p>Android shows this prompt for every app downloaded directly from a website instead of the Play Store. Simply allow it once to install.</p></details>
+        <details><summary>How do I get new updates?</summary><p>Tasadduque's Browser checks GitHub Releases automatically and alerts you inside the app whenever a newer version is ready.</p></details>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Tasadduque's Browser &bull; <a href="privacy.html">Privacy Policy</a> &bull; <a href="https://github.com/Tasadduque2004/MyBrowser-">GitHub</a> &bull; <a href="https://github.com/Tasadduque2004/MyBrowser-/releases">All Releases</a>
+  </footer>
+
+  <div id="dlModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="modal">
+      <h3>⬇️ Downloading Tasadduque's Browser</h3>
+      <p style="font-size:13px;color:var(--muted)">Your download of <code>Tasadduques-Browser.apk</code> has started!</p>
+      <ol>
+        <li>Open the downloaded <strong>Tasadduques-Browser.apk</strong> from your notification bar.</li>
+        <li>If prompted, tap <strong>Settings &rarr; Allow from this source</strong>.</li>
+        <li>Tap <strong>Install</strong> and open the browser!</li>
+      </ol>
+      <button class="m-close" onclick="document.getElementById('dlModal').classList.remove('open')">Got it!</button>
     </div>
   </div>
+
   <script>
+    function setPreview(m){
+      var p=document.getElementById("phoneMock"), l=document.getElementById("mLight"), d=document.getElementById("mDark");
+      if(m==="dark"){ p.classList.add("dark"); d.classList.add("active"); l.classList.remove("active"); }
+      else { p.classList.remove("dark"); l.classList.add("active"); d.classList.remove("active"); }
+    }
+    function showDlModal(){ setTimeout(function(){ document.getElementById("dlModal").classList.add("open"); }, 350); }
     fetch("https://api.github.com/repos/Tasadduque2004/MyBrowser-/releases/latest")
       .then(function(r){ return r.json(); })
-      .then(function(d){ if(d && d.tag_name){ document.getElementById("verTag").innerText = "Official Android Release " + d.tag_name + " • Free • Android 7.0+"; } })
-      .catch(function(){});
+      .then(function(d){
+        if(d && d.tag_name){
+          document.getElementById("verTag").innerText = "Official Android " + d.tag_name + " • Signed Release APK";
+          document.getElementById("dlVer").innerText = d.tag_name;
+          if(d.assets && d.assets.length > 0){
+            document.getElementById("dlSize").innerText = (d.assets[0].size / (1024*1024)).toFixed(1) + " MB";
+            document.getElementById("dlBtn").href = d.assets[0].browser_download_url;
+          }
+          if(d.published_at){
+            document.getElementById("dlDate").innerText = new Date(d.published_at).toLocaleDateString("en-IN", {day:"numeric",month:"short",year:"numeric"});
+          }
+        }
+      }).catch(function(){});
   </script>
 </body>
 </html>
