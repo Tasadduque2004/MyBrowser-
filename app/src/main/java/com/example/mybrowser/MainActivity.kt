@@ -237,7 +237,7 @@ class MainActivity : AppCompatActivity() {
         } else createNewTab(incomingUrl ?: HOME_URL)
 
         val isGuest = prefs.getBoolean("guest_mode", false)
-        if (auth.currentUser == null && !isGuest) showAuthDialog() else if (auth.currentUser != null) syncFromCloud()
+        if (auth.currentUser == null && !isGuest) showAuthDialog() else { if (auth.currentUser != null) syncFromCloud(); checkForAppUpdate() }
 
         etUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -1236,6 +1236,45 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun isNewerVersion(remote: String, current: String): Boolean {
+        val rParts = remote.trimStart('v', 'V').split(".").map { it.toIntOrNull() ?: 0 }
+        val cParts = current.trimStart('v', 'V').split(".").map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(rParts.size, cParts.size)) {
+            val r = rParts.getOrElse(i) { 0 }; val c = cParts.getOrElse(i) { 0 }
+            if (r > c) return true; if (r < c) return false
+        }
+        return false
+    }
+
+    private fun checkForAppUpdate() {
+        Thread {
+            try {
+                val conn = URL("https://api.github.com/repos/Tasadduque2004/MyBrowser-/releases/latest").openConnection() as HttpURLConnection
+                conn.connectTimeout = 4000; conn.readTimeout = 4000
+                conn.setRequestProperty("Accept", "application/vnd.github+json")
+                conn.setRequestProperty("User-Agent", "TasadduqueBrowser")
+                val body = conn.inputStream.bufferedReader().use { it.readText() }; conn.disconnect()
+                val obj = JSONObject(body)
+                val tag = obj.optString("tag_name", "")
+                val curVer = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0"
+                if (tag.isNotEmpty() && isNewerVersion(tag, curVer)) {
+                    val dlUrl = "https://github.com/Tasadduque2004/MyBrowser-/releases/latest/download/Tasadduques-Browser.apk"
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("🚀 Naya Update Available ($tag)")
+                                .setMessage("Tasadduque's Browser ka naya version ($tag) aa gaya hai. Kya aap abhi update download karna chahte hain?")
+                                .setPositiveButton("Update Now") { _, _ ->
+                                    startSystemDownload(dlUrl, null, "application/vnd.android.package-archive", "Tasadduques-Browser-$tag.apk")
+                                }
+                                .setNegativeButton("Later", null)
+                                .show()
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }.start()
+    }
     private fun loadUrlOrSearch(input: String) {
         if (input.isEmpty()) return
         val url = if (input.startsWith("http://") || input.startsWith("https://")) input

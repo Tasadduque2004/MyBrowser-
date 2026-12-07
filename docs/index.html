@@ -26,7 +26,7 @@
   <div class="wrap">
     <div class="logo">T</div>
     <h1>Tasadduque's Browser</h1>
-    <div class="tag">Official Android Release v3.4 • Free • Android 7.0+</div>
+    <div id="verTag" class="tag">Official Android Release • Free • Android 7.0+</div>
     <br />
     <a class="btn" href="https://github.com/Tasadduque2004/MyBrowser-/releases/latest/download/Tasadduques-Browser.apk">⬇ Download Official APK</a>
     <a class="btn btn-sec" href="https://github.com/Tasadduque2004/MyBrowser-">View on GitHub</a>
@@ -43,5 +43,11 @@
       <a href="privacy.html">Privacy Policy</a> &bull; Built by Tasadduque
     </div>
   </div>
+  <script>
+    fetch("https://api.github.com/repos/Tasadduque2004/MyBrowser-/releases/latest")
+      .then(function(r){ return r.json(); })
+      .then(function(d){ if(d && d.tag_name){ document.getElementById("verTag").innerText = "Official Android Release " + d.tag_name + " • Free • Android 7.0+"; } })
+      .catch(function(){});
+  </script>
 </body>
 </html>

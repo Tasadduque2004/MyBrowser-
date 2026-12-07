@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="https://github.com/Tasadduque2004/MyBrowser-/releases/latest/download/Tasadduques-Browser.apk">
-    <img src="https://img.shields.io/badge/Download%20Latest%20APK-v3.4-6366F1?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" />
+    <img src="https://img.shields.io/github/v/release/Tasadduque2004/MyBrowser-?label=Download%20Latest%20APK&color=6366F1&style=for-the-badge&logo=android&logoColor=white" alt="Download APK" />
   </a>
 </p>
 

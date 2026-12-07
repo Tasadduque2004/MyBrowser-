@@ -50,8 +50,11 @@ jobs:
           name: Tasadduques-Browser-APK
           path: Tasadduques-Browser.apk
 
-      - name: Publish Permanent Release APK
+      - name: Publish Automatic Versioned Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload latest Tasadduques-Browser.apk --clobber || gh release create latest Tasadduques-Browser.apk --title "Tasadduque's Browser (Latest APK)" --notes "Permanent APK download from commit ${{ github.sha }}" --latest
+          VER=$(grep 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          TAG="v${VER}"
+          gh release delete latest --yes 2>/dev/null || true
+          (gh release upload "$TAG" Tasadduques-Browser.apk --clobber && gh release edit "$TAG" --latest) || gh release create "$TAG" Tasadduques-Browser.apk --title "Tasadduque's Browser $TAG" --notes "Automated release $TAG (Build #${{ github.run_number }})" --latest

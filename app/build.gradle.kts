@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.mybrowser"
         minSdk = 24
         targetSdk = 34
-        versionCode = 8
-        versionName = "3.4"
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(10) ?: 9)
+        versionName = "3.5"
     }
 
     signingConfigs {
