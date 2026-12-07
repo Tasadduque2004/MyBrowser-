@@ -761,7 +761,7 @@ class MainActivity : AppCompatActivity() {
         root.background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f); tvType.setTextColor(Color.parseColor(cTextPrimary())); tvTarget.setTextColor(Color.parseColor(cTextSecondary()))
         tvType.text = when { !imgUrl.isNullOrEmpty() && !linkUrl.isNullOrEmpty() -> "Image & Link"; !imgUrl.isNullOrEmpty() -> "Image Options"; else -> "Link Options" }
         tvTarget.text = target
-        val tc = Color.parseColor(cTextPrimary()); btnCheckUpdate.background = roundedBg(cPillMuted(), 12f); btnCheckUpdate.setTextColor(tc); val rb = { roundedBg(cCard(), 14f, cCardStroke(), 1f) }
+        val tc = Color.parseColor(cTextPrimary()); val rb = { roundedBg(cCard(), 14f, cCardStroke(), 1f) }
         btnOpen.background = gradientBg(accStart(), accEnd(), 14f); btnOpen.setTextColor(Color.WHITE)
         btnDlImg.background = rb(); btnDlImg.setTextColor(tc); btnCopy.background = rb(); btnCopy.setTextColor(tc); btnShare.background = rb(); btnShare.setTextColor(tc)
         btnDlImg.visibility = if (!imgUrl.isNullOrEmpty()) View.VISIBLE else View.GONE; animateDialogEntry(root)
@@ -1160,9 +1160,9 @@ class MainActivity : AppCompatActivity() {
             llAccountCard.background = rowBg(); btnTileHome.background = rowBg(); btnTileBookmark.background = rowBg(); btnTileCopy.background = rowBg(); btnTileShare.background = rowBg()
             llAccentRow.background = rowBg(); btnDownloads.background = rowBg(); btnBookmarksList.background = rowBg()
             btnReader.background = rowBg(); btnPdf.background = rowBg(); btnFind.background = rowBg(); btnAdBlock.background = rowBg(); btnTheme.background = rowBg(); btnDesktop.background = rowBg(); llZoomRow.background = rowBg()
-            val tc = Color.parseColor(cTextPrimary()); btnCheckUpdate.background = roundedBg(cPillMuted(), 12f); btnCheckUpdate.setTextColor(tc)
+            val tc = Color.parseColor(cTextPrimary())
             tvAccountEmail.setTextColor(tc); tvAccountEmail.text = "👤 ${auth.currentUser?.email ?: "Guest (Local Mode)"}"
-            btnSync.background = gradientBg(accStart(), accEnd(), 12f); btnSwitchAccount.background = roundedBg(cPillMuted(), 12f); btnSwitchAccount.setTextColor(tc); btnSwitchAccount.text = if (auth.currentUser == null) "Sign In" else "Switch"
+            btnSync.background = gradientBg(accStart(), accEnd(), 12f); btnSwitchAccount.background = roundedBg(cPillMuted(), 12f); btnSwitchAccount.setTextColor(tc); btnCheckUpdate.background = roundedBg(cPillMuted(), 12f); btnCheckUpdate.setTextColor(tc); btnSwitchAccount.text = if (auth.currentUser == null) "Sign In" else "Switch"
             val curUrl = getCurrentWebView()?.url ?: ""
             val savedBm = curUrl.isNotEmpty() && !curUrl.startsWith(HOME_URL) && dbHelper.isBookmarked(curUrl)
             tvTileBookmarkIcon.text = if (savedBm) "🌟" else "⭐"; tvTileBookmark.text = if (savedBm) "Saved" else "Save"
