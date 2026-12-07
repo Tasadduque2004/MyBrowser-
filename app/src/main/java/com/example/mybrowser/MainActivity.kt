@@ -22,6 +22,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
@@ -149,6 +150,8 @@ class MainActivity : AppCompatActivity() {
     private var pendingWebPermissionRequest: PermissionRequest? = null
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var popupWebView: WebView? = null
+    private val defaultMobileUa: String by lazy { WebSettings.getDefaultUserAgent(this).replace("; wv)", ")").replace("Version/4.0 ", "") }
 
     private val badgeGradients = arrayOf(
         "#6366F1" to "#06B6D4", "#EC4899" to "#8B5CF6", "#10B981" to "#0EA5E9",
@@ -300,6 +303,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (lvSuggestions.visibility == View.VISIBLE) { lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl); return }
+                if (popupWebView != null) { if (popupWebView!!.canGoBack()) popupWebView!!.goBack() else closePopupWebView(); return }
                 if (customView != null) { hideCustomVideoView(); return }
                 if (llFindBar.visibility == View.VISIBLE) { btnFindClose.performClick(); return }
                 val wv = getCurrentWebView(); if (wv != null && wv.canGoBack()) wv.goBack() else finish()
@@ -556,7 +560,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyWebViewDarkAndDesktop(wv: WebView) {
         val settings = wv.settings; wv.setBackgroundColor(Color.parseColor(cBgMain()))
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)
-        settings.userAgentString = if (isDesktopMode) DESKTOP_UA else null; settings.useWideViewPort = true; settings.loadWithOverviewMode = true; settings.textZoom = textZoomPercent
+        settings.userAgentString = if (isDesktopMode) DESKTOP_UA else defaultMobileUa; settings.useWideViewPort = true; settings.loadWithOverviewMode = true; settings.textZoom = textZoomPercent
         wv.setInitialScale(if (isDesktopMode) 50 else 0)
     }
 
@@ -779,12 +783,12 @@ class MainActivity : AppCompatActivity() {
         val settings = webView.settings
         settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.databaseEnabled = true; settings.mediaPlaybackRequiresUserGesture = false
         settings.loadWithOverviewMode = true; settings.useWideViewPort = true; settings.builtInZoomControls = true; settings.displayZoomControls = false
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW; settings.allowFileAccess = false; settings.allowContentAccess = true
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE; settings.setSupportMultipleWindows(true); settings.javaScriptCanOpenWindowsAutomatically = true; settings.allowFileAccess = false; settings.allowContentAccess = true
         @Suppress("DEPRECATION") settings.allowFileAccessFromFileURLs = false; @Suppress("DEPRECATION") settings.allowUniversalAccessFromFileURLs = false
         @Suppress("DEPRECATION") settings.setGeolocationEnabled(false); if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.safeBrowsingEnabled = true
 
         applyWebViewDarkAndDesktop(webView)
-        CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
+        CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
         webView.addJavascriptInterface(BlobBridge(), "AndroidBlobBridge")
 
         webView.setOnLongClickListener {
@@ -841,7 +845,7 @@ class MainActivity : AppCompatActivity() {
             }
             override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                 super.onPageFinished(view, loadedUrl); if (view != null) loadingTabs.remove(view)
-                if (!loadedUrl.isNullOrEmpty() && loadedUrl != "about:blank") {
+                if (!loadedUrl.isNullOrEmpty() && loadedUrl != "about:blank") { CookieManager.getInstance().flush()
                     if (isDesktopMode && !loadedUrl.startsWith(HOME_URL)) {
                         view?.evaluateJavascript("(function(){var m=document.querySelector('meta[name=\"viewport\"]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.setAttribute('content','width=1280, initial-scale=0.35');})();", null)
                     }
@@ -885,12 +889,35 @@ class MainActivity : AppCompatActivity() {
                 customView = view; customViewCallback = callback; rootLayout.visibility = View.GONE; fullscreenContainer.addView(view); fullscreenContainer.visibility = View.VISIBLE
             }
             override fun onHideCustomView() { hideCustomVideoView() }
+            override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
+                closePopupWebView()
+                val pop = WebView(this@MainActivity)
+                pop.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                val s = pop.settings
+                s.javaScriptEnabled = true; s.domStorageEnabled = true; s.databaseEnabled = true
+                s.useWideViewPort = true; s.loadWithOverviewMode = true; s.setSupportMultipleWindows(true); s.javaScriptCanOpenWindowsAutomatically = true
+                s.userAgentString = if (isDesktopMode) DESKTOP_UA else defaultMobileUa
+                CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(pop, true)
+                pop.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
+                        val u = req?.url.toString()
+                        if (u.startsWith("http://") || u.startsWith("https://")) return false
+                        return try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))); true } catch (_: Exception) { true }
+                    }
+                    override fun onPageFinished(v: WebView?, u: String?) { super.onPageFinished(v, u); CookieManager.getInstance().flush() }
+                }
+                pop.webChromeClient = object : WebChromeClient() { override fun onCloseWindow(window: WebView?) { closePopupWebView() } }
+                webContainer.addView(pop); popupWebView = pop
+                (resultMsg?.obj as? WebView.WebViewTransport)?.webView = pop
+                resultMsg?.sendToTarget()
+                return true
+            }
         }
         webContainer.addView(webView); tabs.add(webView); switchToTab(tabs.size - 1)
         if (url.startsWith(HOME_URL)) loadHomePage(webView) else webView.loadUrl(toDesktopOrMobileUrl(url, isDesktopMode))
     }
 
-    private fun switchToTab(index: Int) {
+    private fun switchToTab(index: Int) { closePopupWebView()
         if (index !in tabs.indices) return; currentTabIndex = index
         for (i in tabs.indices) tabs[i].visibility = if (i == index) View.VISIBLE else View.GONE
         etUrl.clearFocus(); suppressSuggestChange = true; etUrl.setText(getDisplayUrl(tabs[index].url)); suppressSuggestChange = false
@@ -1217,5 +1244,11 @@ class MainActivity : AppCompatActivity() {
         getCurrentWebView()?.loadUrl(toDesktopOrMobileUrl(url, isDesktopMode))
     }
 
-    override fun onDestroy() { suggestExecutor.shutdownNow(); for (wv in tabs) wv.destroy(); tabs.clear(); super.onDestroy() }
+    private fun closePopupWebView() {
+        val pop = popupWebView ?: return
+        webContainer.removeView(pop); pop.destroy(); popupWebView = null
+    }
+    override fun onPause() { super.onPause(); CookieManager.getInstance().flush() }
+    override fun onDestroy() {
+        closePopupWebView(); suggestExecutor.shutdownNow(); for (wv in tabs) wv.destroy(); tabs.clear(); super.onDestroy() }
 }

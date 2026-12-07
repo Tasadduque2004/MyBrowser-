@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://tasadduque2004.github.io/MyBrowser-/sitemap.xml

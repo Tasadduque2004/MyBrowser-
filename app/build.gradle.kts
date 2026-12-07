@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.mybrowser"
         minSdk = 24
         targetSdk = 34
-        versionCode = 7
-        versionName = "3.3"
+        versionCode = 8
+        versionName = "3.4"
     }
 
     signingConfigs {
