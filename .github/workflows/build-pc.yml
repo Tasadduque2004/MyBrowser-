@@ -1,0 +1,37 @@
+name: Build Windows PC EXE
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'pc/**'
+      - '.github/workflows/build-pc.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-pc:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish Single EXE
+        run: dotnet publish pc/TasadduquesBrowser.csproj -c Release -o pc_out
+
+      - name: Publish Permanent PC Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Copy-Item "pc_out/Tasadduques-Browser.exe" "Tasadduques-Browser-PC.exe"
+          gh release upload pc-latest Tasadduques-Browser-PC.exe --clobber
+          if ($LASTEXITCODE -ne 0) {
+            gh release create pc-latest Tasadduques-Browser-PC.exe --title "Tasadduque's Browser (Windows PC)" --notes "Official Windows 10/11 PC version of Tasadduque's Browser" --prerelease
+          }

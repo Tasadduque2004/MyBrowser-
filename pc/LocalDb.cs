@@ -1,0 +1,158 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Microsoft.Data.Sqlite;
+
+namespace TasadduquesBrowser;
+
+public record HistoryRow(string Title, string Url, string Time);
+public record BookmarkRow(string Title, string Url);
+public record DownloadRow(long Id, string FileName, string FilePath, string Time);
+
+public class LocalDb
+{
+    private readonly string _connStr;
+    public static string DataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TasadduquesBrowser");
+
+    public LocalDb()
+    {
+        Directory.CreateDirectory(DataDir);
+        _connStr = $"Data Source={Path.Combine(DataDir, "BrowserHistory.db")}";
+        using var con = new SqliteConnection(_connStr);
+        con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = @"
+            CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, url TEXT, visited_at TEXT);
+            CREATE TABLE IF NOT EXISTS bookmarks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, url TEXT UNIQUE);
+            CREATE TABLE IF NOT EXISTS downloads (id INTEGER PRIMARY KEY AUTOINCREMENT, file_name TEXT, file_path TEXT, downloaded_at TEXT);
+            CREATE TABLE IF NOT EXISTS prefs (k TEXT PRIMARY KEY, v TEXT);";
+        cmd.ExecuteNonQuery();
+    }
+
+    public string GetPref(string k, string def = "")
+    {
+        using var con = new SqliteConnection(_connStr); con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "SELECT v FROM prefs WHERE k = $k LIMIT 1";
+        cmd.Parameters.AddWithValue("$k", k);
+        return cmd.ExecuteScalar()?.ToString() ?? def;
+    }
+
+    public void SetPref(string k, string v)
+    {
+        using var con = new SqliteConnection(_connStr); con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "INSERT OR REPLACE INTO prefs (k, v) VALUES ($k, $v)";
+        cmd.Parameters.AddWithValue("$k", k); cmd.Parameters.AddWithValue("$v", v ?? "");
+        cmd.ExecuteNonQuery();
+    }
+
+    public string AddHistory(string title, string url)
+    {
+        var t = DateTime.Now.ToString("dd-MM-yyyy hh:mm tt");
+        using var con = new SqliteConnection(_connStr); con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "INSERT INTO history (title, url, visited_at) VALUES ($t, $u, $tm)";
+        cmd.Parameters.AddWithValue("$t", title); cmd.Parameters.AddWithValue("$u", url); cmd.Parameters.AddWithValue("$tm", t);
+        cmd.ExecuteNonQuery();
+        return t;
+    }
+
+    public void AddHistoryIfMissing(string title, string url, string time)
+    {
+        using var con = new SqliteConnection(_connStr); con.Open();
+        using var chk = con.CreateCommand();
+        chk.CommandText = "SELECT id FROM history WHERE url = $u AND visited_at = $tm LIMIT 1";
+        chk.Parameters.AddWithValue("$u", url); chk.Parameters.AddWithValue("$tm", time);
+        if (chk.ExecuteScalar() != null) return;
+        using var ins = con.CreateCommand();
+        ins.CommandText = "INSERT INTO history (title, url, visited_at) VALUES ($t, $u, $tm)";
+        ins.Parameters.AddWithValue("$t", title); ins.Parameters.AddWithValue("$u", url); ins.Parameters.AddWithValue("$tm", time);
+        ins.ExecuteNonQuery();
+    }
+
+    public List<HistoryRow> GetAllHistory()
+    {
+        var list = new List<HistoryRow>();
+        using var con = new SqliteConnection(_connStr); con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "SELECT title, url, visited_at FROM history ORDER BY id DESC LIMIT 500";
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add(new HistoryRow(r.GetString(0), r.GetString(1), r.GetString(2)));
+        return list;
+    }
+
+    public void AddBookmark(string title, string url)
+    {
+        using var con = new SqliteConnection(_connStr); con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "INSERT OR REPLACE INTO bookmarks (title, url) VALUES ($t, $u)";
+        cmd.Parameters.AddWithValue("$t", title); cmd.Parameters.AddWithValue("$u", url);
+        cmd.ExecuteNonQuery();
+    }
+
+    public void RemoveBookmark(string url)
+    {
+        using var con = new SqliteConnection(_connStr); con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "DELETE FROM bookmarks WHERE url = $u";
+        cmd.Parameters.AddWithValue("$u", url);
+        cmd.ExecuteNonQuery();
+    }
+
+    public bool IsBookmarked(string url)
+    {
+        using var con = new SqliteConnection(_connStr); con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "SELECT id FROM bookmarks WHERE url = $u LIMIT 1";
+        cmd.Parameters.AddWithValue("$u", url);
+        return cmd.ExecuteScalar() != null;
+    }
+
+    public List<BookmarkRow> GetAllBookmarks()
+    {
+        var list = new List<BookmarkRow>();
+        using var con = new SqliteConnection(_connStr); con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "SELECT title, url FROM bookmarks ORDER BY id DESC";
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add(new BookmarkRow(r.GetString(0), r.GetString(1)));
+        return list;
+    }
+
+    public void AddDownload(string fileName, string filePath)
+    {
+        using var con = new SqliteConnection(_connStr); con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "INSERT INTO downloads (file_name, file_path, downloaded_at) VALUES ($n, $p, $t)";
+        cmd.Parameters.AddWithValue("$n", fileName); cmd.Parameters.AddWithValue("$p", filePath); cmd.Parameters.AddWithValue("$t", DateTime.Now.ToString("dd-MM-yyyy hh:mm tt"));
+        cmd.ExecuteNonQuery();
+    }
+
+    public void RemoveDownload(long id)
+    {
+        using var con = new SqliteConnection(_connStr); con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "DELETE FROM downloads WHERE id = $id"; cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    public List<DownloadRow> GetAllDownloads()
+    {
+        var list = new List<DownloadRow>();
+        using var con = new SqliteConnection(_connStr); con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "SELECT id, file_name, file_path, downloaded_at FROM downloads ORDER BY id DESC";
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add(new DownloadRow(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3)));
+        return list;
+    }
+
+    public void ClearAccountCache()
+    {
+        using var con = new SqliteConnection(_connStr); con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "DELETE FROM history; DELETE FROM bookmarks;";
+        cmd.ExecuteNonQuery();
+    }
+}
