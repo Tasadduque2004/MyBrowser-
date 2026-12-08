@@ -119,8 +119,8 @@
 
         <div class="dl-box">
           <div class="dl-actions">
-            <a id="dlBtn" class="btn-primary" href="https://github.com/Tasadduque2004/MyBrowser-/releases/latest/download/Tasadduques-Browser.apk" onclick="showDlModal()">⬇ Download Official APK</a>
-            <a class="btn-sec" href="https://github.com/Tasadduque2004/MyBrowser-/releases/download/pc-latest/Tasadduques-Browser-PC.exe">💻 Windows PC (.exe)</a>
+            <a id="dlBtn" class="btn-primary" href="Tasadduques-Browser.apk" onclick="showDlModal()">⬇ Download Official APK</a>
+            <a class="btn-sec" href="Tasadduques-Browser-PC.zip">💻 Windows PC (.zip)</a>
           </div>
           <div class="dl-meta">
             <div><div class="meta-lbl">Version</div><div id="dlVer" class="meta-val">Latest</div></div>
@@ -210,7 +210,7 @@
   <div id="dlModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
     <div class="modal">
       <h3>⬇️ Downloading Tasadduque's Browser</h3>
-      <p style="font-size:13px;color:var(--muted)">Your download of <code>Tasadduques-Browser.apk</code> has started!</p>
+      <p style="font-size:13px;color:var(--muted)">Your download of <code>Tasadduque's Browser</strong> has started!</p>
       <ol>
         <li>Open the downloaded <strong>Tasadduques-Browser.apk</strong> from your notification bar.</li>
         <li>If prompted, tap <strong>Settings &rarr; Allow from this source</strong>.</li>
@@ -227,19 +227,14 @@
       else { p.classList.remove("dark"); l.classList.add("active"); d.classList.remove("active"); }
     }
     function showDlModal(){ setTimeout(function(){ document.getElementById("dlModal").classList.add("open"); }, 350); }
-    fetch("https://api.github.com/repos/Tasadduque2004/MyBrowser-/releases/latest")
+    fetch("version.json?t=" + Date.now())
       .then(function(r){ return r.json(); })
       .then(function(d){
-        if(d && d.tag_name){
-          document.getElementById("verTag").innerText = "Official Android " + d.tag_name + " • Signed Release APK";
-          document.getElementById("dlVer").innerText = d.tag_name;
-          if(d.assets && d.assets.length > 0){
-            document.getElementById("dlSize").innerText = (d.assets[0].size / (1024*1024)).toFixed(1) + " MB";
-            document.getElementById("dlBtn").href = d.assets[0].browser_download_url;
-          }
-          if(d.published_at){
-            document.getElementById("dlDate").innerText = new Date(d.published_at).toLocaleDateString("en-IN", {day:"numeric",month:"short",year:"numeric"});
-          }
+        if(d && d.tag){
+          document.getElementById("verTag").innerText = "Official Android " + d.tag + " • Signed Release APK";
+          document.getElementById("dlVer").innerText = d.tag;
+          if(d.apkSize) document.getElementById("dlSize").innerText = d.apkSize;
+          if(d.date) document.getElementById("dlDate").innerText = d.date;
         }
       }).catch(function(){});
   </script>

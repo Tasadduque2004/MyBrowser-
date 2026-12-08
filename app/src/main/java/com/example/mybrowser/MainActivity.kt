@@ -1271,7 +1271,7 @@ class MainActivity : AppCompatActivity() {
 
                 val curVer = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0"
                 if (tag.isNotEmpty() && isNewerVersion(tag, curVer)) {
-                    val dlUrl = "https://github.com/Tasadduque2004/MyBrowser-/releases/latest/download/Tasadduques-Browser.apk"
+                    val dlUrl = "https://tasadduque2004.github.io/MyBrowser-/Tasadduques-Browser.apk"
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
                             AlertDialog.Builder(this@MainActivity)
