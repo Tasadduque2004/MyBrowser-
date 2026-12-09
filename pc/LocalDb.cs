@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -7,6 +8,7 @@ namespace TasadduquesBrowser;
 
 public record HistoryRow(string Title, string Url, string Time);
 public record BookmarkRow(string Title, string Url);
+public record TopSiteRow(string Name, string Url);
 public record DownloadRow(long Id, string FileName, string FilePath, string Time);
 
 public class LocalDb
@@ -82,6 +84,45 @@ public class LocalDb
         return list;
     }
 
+    public List<TopSiteRow> GetTopSites(int limit = 8)
+    {
+        var counts = new Dictionary<string, int>();
+        var urls = new Dictionary<string, string>();
+        using var con = new SqliteConnection(_connStr); con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "SELECT url FROM history ORDER BY id DESC LIMIT 300";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var raw = r.GetString(0);
+            if (!Uri.TryCreate(raw, UriKind.Absolute, out var u)) continue;
+            var host = u.Host.ToLowerInvariant();
+            if (host == "tasadduquebrowser.local" || (host.Contains("google.") && u.AbsolutePath.StartsWith("/search"))) continue;
+            var key = host.StartsWith("www.") ? host[4..] : (host.StartsWith("m.") ? host[2..] : host);
+            counts[key] = counts.TryGetValue(key, out var c) ? c + 1 : 1;
+            if (!urls.ContainsKey(key)) urls[key] = $"https://{host}";
+        }
+        var sorted = new List<TopSiteRow>();
+        foreach (var kv in counts.OrderByDescending(x => x.Value))
+        {
+            var part = kv.Key.Split('.')[0];
+            var name = part.Length > 0 ? char.ToUpper(part[0]) + part[1..] : kv.Key;
+            sorted.Add(new TopSiteRow(name, urls[kv.Key]));
+            if (sorted.Count >= limit) break;
+        }
+        var defs = new TopSiteRow[] {
+            new("Google","https://www.google.com"), new("YouTube","https://www.youtube.com"),
+            new("ChatGPT","https://chatgpt.com"), new("Wikipedia","https://en.wikipedia.org"),
+            new("News","https://news.google.com"), new("GitHub","https://github.com"),
+            new("Amazon","https://www.amazon.in"), new("Instagram","https://www.instagram.com")
+        };
+        foreach (var d in defs)
+        {
+            if (sorted.Count >= limit) break;
+            if (!sorted.Any(s => s.Name.Equals(d.Name, StringComparison.OrdinalIgnoreCase))) sorted.Add(d);
+        }
+        return sorted;
+    }
     public void AddBookmark(string title, string url)
     {
         using var con = new SqliteConnection(_connStr); con.Open();

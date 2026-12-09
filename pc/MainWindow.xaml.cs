@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -21,7 +22,7 @@ namespace TasadduquesBrowser;
 
 public partial class MainWindow : Window
 {
-    private const string AppVersion = "3.7";
+    private const string AppVersion = "3.9";
     private const string HomeUrl = "https://tasadduquebrowser.local/";
     private const string VersionJsonUrl = "https://tasadduque2004.github.io/MyBrowser-/version.json";
     private const string PcZipUrl = "https://tasadduque2004.github.io/MyBrowser-/Tasadduques-Browser-PC.zip";
@@ -39,6 +40,7 @@ public partial class MainWindow : Window
     };
 
     private record SuggestItem(string Text, string Url, bool IsHistory);
+    private record NewsRow(string Title, string Url, string Source);
 
     private readonly LocalDb _db = new();
     private readonly FirebaseSync _fb;
@@ -48,6 +50,9 @@ public partial class MainWindow : Window
     private int _curIdx = -1;
     private bool _dark;
     private bool _adBlock = true;
+    private bool _discoverOn = true;
+    private readonly List<NewsRow> _cachedNews = new();
+    private DateTime _lastNewsFetch = DateTime.MinValue;
     private int _accentIdx;
     private int _blockedAds;
     private bool _suppressUrlChange;
@@ -59,6 +64,7 @@ public partial class MainWindow : Window
         _fb = new FirebaseSync(_db);
         _dark = _db.GetPref("dark_mode", "0") == "1";
         _adBlock = _db.GetPref("ad_block", "1") == "1";
+        _discoverOn = _db.GetPref("discover_on", "1") == "1";
         int.TryParse(_db.GetPref("accent_idx", "0"), out _accentIdx);
         _accentIdx = Math.Clamp(_accentIdx, 0, Accents.Length - 1);
 
@@ -254,6 +260,13 @@ public partial class MainWindow : Window
         };
 
         wv.CoreWebView2.DocumentTitleChanged += (_, _) => Dispatcher.InvokeAsync(RebuildTabStrip);
+        wv.CoreWebView2.WebMessageReceived += (_, e) => {
+            if (e.TryGetWebMessageAsString() == "toggle_discover" && (wv.Source?.ToString() ?? "").StartsWith(HomeUrl))
+            {
+                _discoverOn = !_discoverOn; _db.SetPref("discover_on", _discoverOn ? "1" : "0");
+                RefreshHomeIfOpen(); ShowToast(_discoverOn ? "📰 Discover News ON" : "Discover Hidden");
+            }
+        };
         wv.CoreWebView2.DownloadStarting += (s, e) =>
         {
             var fn = Path.GetFileName(e.ResultFilePath);
@@ -348,44 +361,92 @@ public partial class MainWindow : Window
 
     private static string Esc(string s) => (s ?? "").Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
 
-    private string BuildHomeHtml()
+    private async Task FetchDiscoverNewsAsync(WebView2 targetWv)
     {
-        var bg = BgMain(); var card = Surface(); var br = BorderHex(); var tx = TextPri(); var sub = TextSec();
-        var a1 = Acc1(); var a2 = Acc2();
-        var bms = _db.GetAllBookmarks();
-        var bmHtml = bms.Count == 0 ? "" : "<div class='sec'>⭐ Your Bookmarks</div><div class='grid'>" + string.Join("", bms.Take(6).Select(b =>
-            $"<a class='tile' href='{Esc(b.Url)}'><div class='b' style='background:linear-gradient(135deg,{a1},{a2})'>{Esc((b.Title.Length > 0 ? b.Title[0].ToString() : "B").ToUpper())}</div><span>{Esc(b.Title)}</span></a>")) + "</div>";
-        return $@"<!DOCTYPE html><html><head><style>
-            *{{box-sizing:border-box;font-family:'Segoe UI',sans-serif}} body{{margin:0;padding:42px 20px;background:{bg};color:{tx};display:flex;flex-direction:column;align-items:center}}
-            .orb{{width:72px;height:72px;border-radius:22px;background:linear-gradient(135deg,{a1},{a2});display:flex;align-items:center;justify-content:center;color:#fff;font-size:34px;font-weight:900;box-shadow:0 14px 32px {a1}55;margin-bottom:14px}}
-            h1{{margin:0;font-size:30px;font-weight:900;background:linear-gradient(90deg,{a1},{a2});-webkit-background-clip:text;-webkit-text-fill-color:transparent}}
-            .stats{{margin:10px 0 26px;font-size:12px;font-weight:600;color:{sub};background:{card};border:1px solid {br};padding:6px 16px;border-radius:99px}}
-            .sbox{{width:100%;max-width:560px;display:flex;background:{card};border:1.5px solid {br};border-radius:99px;padding:7px 8px 7px 22px;box-shadow:0 12px 30px rgba(0,0,0,0.06);margin-bottom:30px}}
-            .sbox input{{flex:1;border:none;outline:none;background:transparent;color:{tx};font-size:15px}}
-            .sbox button{{border:none;border-radius:99px;background:linear-gradient(135deg,{a1},{a2});color:#fff;font-weight:700;padding:10px 24px;cursor:pointer}}
-            .sec{{width:100%;max-width:560px;font-size:11px;font-weight:800;color:{sub};margin-bottom:10px;text-transform:uppercase;letter-spacing:.6px}}
-            .grid{{width:100%;max-width:560px;display:grid;grid-template-columns:repeat(6,1fr);gap:11px;margin-bottom:24px}}
-            .tile{{background:{card};border:1px solid {br};border-radius:16px;padding:15px 6px;text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:7px;font-size:11px;font-weight:600;transition:transform .15s}}
-            .tile:hover{{transform:translateY(-3px)}}
-            .b{{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:16px}}
-            .tile span{{max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
-        </style></head><body>
-            <div class='orb'>T</div><h1>Tasadduque's Browser</h1>
-            <div class='stats'>🛡️ {_blockedAds} Ads Blocked &bull; ⭐ {bms.Count} Bookmarks &bull; 💻 Windows PC v{AppVersion}</div>
-            <form class='sbox' onsubmit='go(event)'><input id='q' placeholder='Search Google or type URL...' autofocus><button type='submit'>Search</button></form>
-            {bmHtml}<div class='sec'>Quick Launch</div>
-            <div class='grid'>
-                <a class='tile' href='https://www.google.com'><div class='b' style='background:#4285F4'>G</div><span>Google</span></a>
-                <a class='tile' href='https://www.youtube.com'><div class='b' style='background:#EF4444'>Y</div><span>YouTube</span></a>
-                <a class='tile' href='https://en.wikipedia.org'><div class='b' style='background:#64748B'>W</div><span>Wikipedia</span></a>
-                <a class='tile' href='https://chatgpt.com'><div class='b' style='background:#10A37F'>C</div><span>ChatGPT</span></a>
-                <a class='tile' href='https://news.google.com'><div class='b' style='background:#F59E0B'>N</div><span>News</span></a>
-                <a class='tile' href='https://github.com'><div class='b' style='background:linear-gradient(135deg,{a1},{a2})'>H</div><span>GitHub</span></a>
-            </div>
-            <script>function go(e){{e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0))location.href=v;else if(v.indexOf(' ')===-1&&v.indexOf('.')>0)location.href='https://'+v;else location.href='https://www.google.com/search?q='+encodeURIComponent(v);}}</script>
-        </body></html>";
+        if (_cachedNews.Count > 0 && (DateTime.UtcNow - _lastNewsFetch).TotalMinutes < 15) return;
+        try
+        {
+            var xml = await _http.GetStringAsync("https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en");
+            var doc = XDocument.Parse(xml);
+            var list = new List<NewsRow>();
+            foreach (var it in doc.Descendants("item").Take(8))
+            {
+                var rawT = it.Element("title")?.Value ?? "";
+                var link = it.Element("link")?.Value ?? "";
+                var src = it.Element("source")?.Value ?? "Top News";
+                var cleanT = !string.IsNullOrEmpty(src) && rawT.EndsWith(" - " + src) ? rawT[..^(src.Length + 3)] : rawT;
+                if (!string.IsNullOrWhiteSpace(cleanT) && link.StartsWith("http")) list.Add(new NewsRow(cleanT, link, src));
+            }
+            if (list.Count > 0)
+            {
+                _cachedNews.Clear(); _cachedNews.AddRange(list); _lastNewsFetch = DateTime.UtcNow;
+                if ((targetWv.Source?.ToString() ?? "").StartsWith(HomeUrl) && _discoverOn)
+                    await targetWv.CoreWebView2.ExecuteScriptAsync($"if(window.renderNews) renderNews({System.Text.Json.JsonSerializer.Serialize(_cachedNews)});");
+            }
+        }
+        catch { }
     }
 
+    private string BuildHomeHtml()
+    {
+        var bg1 = _dark ? "#070B14" : "#EEF2FF"; var bg2 = _dark ? "#0F172A" : "#F8FAFC";
+        var card = _dark ? "rgba(21,27,43,0.78)" : "rgba(255,255,255,0.84)";
+        var br = _dark ? "rgba(148,163,184,0.18)" : "rgba(99,102,241,0.16)";
+        var tx = TextPri(); var sub = TextSec(); var a1 = Acc1(); var a2 = Acc2();
+        var topHtml = string.Join("", _db.GetTopSites(8).Select(s =>
+            $"<a class='tile' href='{Esc(s.Url)}'><div class='b' style='background:linear-gradient(135deg,{a1},{a2})'>{Esc((s.Name.Length > 0 ? s.Name[0].ToString() : "W").ToUpper())}</div><span>{Esc(s.Name)}</span></a>"));
+        var bms = _db.GetAllBookmarks();
+        var bmHtml = bms.Count == 0 ? "" : "<div class='sec-row'><span class='sec-t'>⭐ Your Bookmarks</span></div><div class='grid'>" + string.Join("", bms.Take(4).Select(b =>
+            $"<a class='tile' href='{Esc(b.Url)}'><div class='b' style='background:linear-gradient(135deg,#F59E0B,#EF4444)'>{Esc((b.Title.Length > 0 ? b.Title[0].ToString() : "B").ToUpper())}</div><span>{Esc(b.Title)}</span></a>")) + "</div>";
+        var discHtml = _discoverOn
+            ? "<div class='sec-row'><span class='sec-t'>📰 Discover • Latest News</span><button class='tog' onclick=\"chrome.webview.postMessage('toggle_discover')\">Hide ✕</button></div><div id='news' class='nlist'><div class='nload'>Loading latest headlines...</div></div>"
+            : "<div class='doff'><span>📰 Discover News is hidden</span><button class='tog' onclick=\"chrome.webview.postMessage('toggle_discover')\">Turn On</button></div>";
+        var initNews = _discoverOn ? System.Text.Json.JsonSerializer.Serialize(_cachedNews) : "[]";
+
+        return $@"<!DOCTYPE html><html><head><style>
+            *{{box-sizing:border-box;font-family:'Segoe UI',sans-serif}}
+            body{{margin:0;padding:34px 20px 44px;min-height:100vh;background:linear-gradient(160deg,{bg1},{bg2});color:{tx};display:flex;flex-direction:column;align-items:center}}
+            .a1{{position:fixed;top:-90px;left:-70px;width:320px;height:320px;border-radius:50%;background:{a1}33;filter:blur(70px);pointer-events:none}}
+            .a2{{position:fixed;bottom:-90px;right:-70px;width:340px;height:340px;border-radius:50%;background:{a2}33;filter:blur(75px);pointer-events:none}}
+            .main{{position:relative;z-index:1;width:100%;max-width:640px;display:flex;flex-direction:column;align-items:center}}
+            .orb{{width:68px;height:68px;border-radius:22px;background:linear-gradient(135deg,{a1},{a2});display:flex;align-items:center;justify-content:center;color:#fff;font-size:32px;font-weight:900;box-shadow:0 14px 32px {a1}55;margin-bottom:12px}}
+            h1{{margin:0;font-size:28px;font-weight:900;background:linear-gradient(90deg,{a1},{a2});-webkit-background-clip:text;-webkit-text-fill-color:transparent}}
+            .stats{{margin:8px 0 22px;font-size:12px;font-weight:600;color:{sub};background:{card};backdrop-filter:blur(12px);border:1px solid {br};padding:6px 16px;border-radius:99px}}
+            .sbox{{width:100%;display:flex;background:{card};backdrop-filter:blur(14px);border:1.5px solid {br};border-radius:99px;padding:7px 8px 7px 22px;box-shadow:0 12px 30px rgba(0,0,0,0.07);margin-bottom:26px}}
+            .sbox input{{flex:1;border:none;outline:none;background:transparent;color:{tx};font-size:15px}}
+            .sbox button{{border:none;border-radius:99px;background:linear-gradient(135deg,{a1},{a2});color:#fff;font-weight:700;padding:10px 24px;cursor:pointer}}
+            .sec-row{{width:100%;display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}}
+            .sec-t{{font-size:11px;font-weight:800;color:{sub};text-transform:uppercase;letter-spacing:.7px}}
+            .tog{{border:1px solid {br};background:{card};color:{sub};font-size:11px;font-weight:700;padding:4px 12px;border-radius:99px;cursor:pointer}}
+            .grid{{width:100%;display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-bottom:22px}}
+            .tile{{background:{card};backdrop-filter:blur(12px);border:1px solid {br};border-radius:16px;padding:14px 6px;text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:7px;font-size:12px;font-weight:600;transition:transform .15s}}
+            .tile:hover{{transform:translateY(-3px);border-color:{a1}}}
+            .b{{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:16px}}
+            .tile span{{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+            .nlist{{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:10px}}
+            .ncard{{background:{card};backdrop-filter:blur(12px);border:1px solid {br};border-radius:16px;padding:14px;text-decoration:none;color:{tx};display:block;transition:transform .15s}}
+            .ncard:hover{{transform:translateY(-2px);border-color:{a1}}}
+            .nsrc{{display:inline-block;font-size:10px;font-weight:800;color:#fff;background:linear-gradient(135deg,{a1},{a2});padding:2px 8px;border-radius:99px;margin-bottom:6px}}
+            .nh{{font-size:13px;font-weight:700;line-height:1.4}}
+            .nload{{grid-column:1/-1;text-align:center;padding:18px;font-size:12px;color:{sub};background:{card};border:1px solid {br};border-radius:14px}}
+            .doff{{width:100%;display:flex;justify-content:space-between;align-items:center;background:{card};border:1px solid {br};border-radius:14px;padding:10px 16px;font-size:12px;color:{sub}}}
+        </style></head><body>
+            <div class='a1'></div><div class='a2'></div>
+            <div class='main'>
+                <div class='orb'>T</div><h1>Tasadduque's Browser</h1>
+                <div class='stats'>🛡️ {_blockedAds} Ads Blocked &bull; ⭐ {bms.Count} Bookmarks &bull; 💻 Windows PC v{AppVersion}</div>
+                <form class='sbox' onsubmit='go(event)'><input id='q' placeholder='Search Google or type URL...' autofocus><button type='submit'>Search</button></form>
+                <div class='sec-row'><span class='sec-t'>⚡ Top Sites</span></div>
+                <div class='grid'>{topHtml}</div>
+                {bmHtml}{discHtml}
+            </div>
+            <script>
+                function go(e){{e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0))location.href=v;else if(v.indexOf(' ')===-1&&v.indexOf('.')>0)location.href='https://'+v;else location.href='https://www.google.com/search?q='+encodeURIComponent(v);}}
+                window.renderNews=function(arr){{var box=document.getElementById('news');if(!box)return;if(!arr||!arr.length){{box.innerHTML='<div class=""nload"">No news right now.</div>';return;}}box.innerHTML=arr.map(function(n){{var s=document.createElement('div');s.textContent=n.Source;var t=document.createElement('div');t.textContent=n.Title;return '<a class=""ncard"" href=""'+n.Url.replace(/""/g,'&quot;')+'""><span class=""nsrc"">'+s.innerHTML+'</span><div class=""nh"">'+t.innerHTML+'</div></a>';}}).join('');}};
+                var initN={initNews}; if(initN&&initN.length)window.renderNews(initN);
+            </script>
+        </body></html>";
+    }
     private void LoadUrlOrSearch(string input)
     {
         if (string.IsNullOrWhiteSpace(input)) return;
