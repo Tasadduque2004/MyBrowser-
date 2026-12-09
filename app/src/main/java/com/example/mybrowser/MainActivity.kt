@@ -35,6 +35,7 @@ import android.text.TextWatcher
 import android.text.method.HideReturnsTransformationMethod
 import android.text.method.PasswordTransformationMethod
 import android.util.Base64
+import android.util.LruCache
 import android.util.Patterns
 import android.view.GestureDetector
 import android.view.Gravity
@@ -145,6 +146,8 @@ class MainActivity : AppCompatActivity() {
     data class NewsItem(val title: String, val url: String, val source: String, val img: String)
     private val cachedNews = mutableListOf<NewsItem>()
     private var lastNewsFetchMs = 0L
+    private var lastPdfUrl = ""
+    private var lastPdfMs = 0L
     private val blockedAdsCount = AtomicInteger(0)
 
     private val suggestExecutor = Executors.newSingleThreadExecutor()
@@ -836,7 +839,7 @@ class MainActivity : AppCompatActivity() {
             <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
             <style>
               * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-              body { margin: 0; padding: 14px 14px 32px; min-height: 100vh; color: $text; background: #090D16; background-attachment: fixed; transition: background 0.35s ease; }
+              body { margin: 0; padding: 14px 14px 32px; min-height: 100vh; color: $text; background: ${if (isDarkMode) "radial-gradient(circle at 15% 10%, #1E1B4B 0%, #070B14 55%)" else "linear-gradient(155deg, #EEF2FF 0%, #F8FAFC 55%, #E0F2FE 100%)"}; background-attachment: fixed; transition: background 0.35s ease; }
               .main { width: 100%; max-width: 480px; margin: 0 auto; }
               .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
               .brand-mini { font-size: 11px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; color: $a1; }
@@ -878,7 +881,7 @@ class MainActivity : AppCompatActivity() {
                     <div id="greet" class="greet">Welcome</div>
                     <div id="dtSub" class="date-sub">Today</div>
                   </div>
-                  <button class="wp-btn" onclick="cycleBg()">🖼️ Style</button>
+                  
                 </div>
                 <form class="search-box" onsubmit="goSearch(event)"><div class="g-dot">G</div><input id="q" type="text" placeholder="Search Google or type URL..." autocomplete="off"><button type="submit">Search</button></form>
                 <div class="sec-row"><span class="sec-title">⚡ Top Sites</span></div>
@@ -887,10 +890,7 @@ class MainActivity : AppCompatActivity() {
                 $discSection
               </div>
               <script>
-                var bgs = $bgThemes;
-                var bgIdx = parseInt(localStorage.getItem('tb_bg') || '0') % bgs.length;
-                document.body.style.background = bgs[bgIdx];
-                function cycleBg(){ bgIdx = (bgIdx + 1) % bgs.length; localStorage.setItem('tb_bg', bgIdx); document.body.style.background = bgs[bgIdx]; }
+                
                 function updClk(){ var d=new Date(),h=d.getHours(); document.getElementById('greet').innerText=(h<12?'Good Morning':(h<17?'Good Afternoon':'Good Evening')); document.getElementById('dtSub').innerText=d.toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'})+' • '+d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}); }
                 updClk(); setInterval(updClk, 20000);
                 function goSearch(e){ e.preventDefault(); var v=document.getElementById('q').value.trim(); if(!v)return; if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0))window.location.href=v; else if(v.indexOf(' ')===-1&&v.indexOf('.')>0)window.location.href='https://'+v; else window.location.href='https://www.google.com/search?q='+encodeURIComponent(v); }
@@ -1019,7 +1019,7 @@ class MainActivity : AppCompatActivity() {
                         if (!etUrl.hasFocus()) { suppressSuggestChange = true; etUrl.setText(getDisplayUrl(loadedUrl)); suppressSuggestChange = false }
                         updateNavButtons()
                     }
-                    if (!loadedUrl.startsWith(HOME_URL) && view?.tag != loadedUrl) {
+                    if (!loadedUrl.startsWith(HOME_URL)) { view?.evaluateJavascript("document.contentType") { ct -> if (ct?.contains("pdf", true) == true) openInlinePdf(loadedUrl, null, URLUtil.guessFileName(loadedUrl, null, "application/pdf")) } }`r`n                    if (!loadedUrl.startsWith(HOME_URL) && view?.tag != loadedUrl) {
                         view?.tag = loadedUrl
                         saveHistoryAndCloud(extractGoogleQuery(loadedUrl) ?: (view?.title?.ifBlank { loadedUrl } ?: loadedUrl), loadedUrl)
                     }
@@ -1181,9 +1181,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openInlinePdf(pdfUrl: String, userAgent: String?, fileName: String) {
-        val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE); dialog.setContentView(R.layout.dialog_pdf_viewer)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.96).toInt(), (resources.displayMetrics.heightPixels * 0.92).toInt())
+        val now = System.currentTimeMillis()
+        if (pdfUrl == lastPdfUrl && now - lastPdfMs < 2500) return
+        lastPdfUrl = pdfUrl; lastPdfMs = now
+
+        val dialog = Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(R.layout.dialog_pdf_viewer)
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        dialog.window?.statusBarColor = Color.parseColor(cBgMain())
 
         val root: LinearLayout = dialog.findViewById(R.id.pdfRoot)
         val tvTitle: TextView = dialog.findViewById(R.id.tvPdfTitle)
@@ -1191,74 +1197,115 @@ class MainActivity : AppCompatActivity() {
         val btnSave: TextView = dialog.findViewById(R.id.btnPdfSave)
         val btnClose: ImageButton = dialog.findViewById(R.id.btnPdfClose)
         val pbPdf: ProgressBar = dialog.findViewById(R.id.pbPdf)
-        val llPages: LinearLayout = dialog.findViewById(R.id.llPdfPages)
+        val lvPages: ListView = dialog.findViewById(R.id.lvPdfPages)
 
-        root.background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f)
+        root.setBackgroundColor(Color.parseColor(cBgMain()))
         tvTitle.text = fileName; tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
         tvPages.setTextColor(Color.parseColor(cTextSecondary()))
         btnSave.background = gradientBg(accStart(), accEnd(), 12f)
-        btnClose.background = roundedBg(cPillMuted(), 16f); btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
-        animateDialogEntry(root)
+        btnClose.background = roundedBg(cPillMuted(), 17f); btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
 
         val cachePdf = File(cacheDir, "inline_${System.currentTimeMillis()}.pdf")
         var downloaded = false
+        var pfd: ParcelFileDescriptor? = null
+        var renderer: PdfRenderer? = null
+        val pdfLock = Any()
+        val pageExec = Executors.newSingleThreadExecutor()
+        val bmpCache = LruCache<Int, Bitmap>(5)
 
         btnSave.setOnClickListener {
             if (downloaded) saveCachedPdfToDownloads(cachePdf, fileName)
             else Toast.makeText(this, "PDF abhi load ho raha hai...", Toast.LENGTH_SHORT).show()
         }
         btnClose.setOnClickListener { dialog.dismiss() }
-        dialog.setOnDismissListener { cachePdf.delete() }
+        dialog.setOnDismissListener {
+            pageExec.shutdownNow()
+            synchronized(pdfLock) {
+                try { renderer?.close() } catch (_: Exception) {}
+                try { pfd?.close() } catch (_: Exception) {}
+                renderer = null; pfd = null
+                bmpCache.evictAll()
+                cachePdf.delete()
+            }
+        }
         dialog.show()
 
         Thread {
             try {
                 val conn = URL(pdfUrl).openConnection() as HttpURLConnection
-                conn.instanceFollowRedirects = true; conn.connectTimeout = 10000; conn.readTimeout = 15000
+                conn.instanceFollowRedirects = true; conn.connectTimeout = 12000; conn.readTimeout = 20000
                 CookieManager.getInstance().getCookie(pdfUrl)?.takeIf { it.isNotEmpty() }?.let { conn.setRequestProperty("Cookie", it) }
                 conn.setRequestProperty("User-Agent", userAgent ?: defaultMobileUa)
+                if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 conn.inputStream.use { inp -> FileOutputStream(cachePdf).use { out -> inp.copyTo(out) } }
                 conn.disconnect()
+
+                val hdr = ByteArray(4)
+                cachePdf.inputStream().use { it.read(hdr) }
+                if (String(hdr) != "%PDF") throw Exception("Not a direct PDF")
                 downloaded = true
 
-                val pfd = ParcelFileDescriptor.open(cachePdf, ParcelFileDescriptor.MODE_READ_ONLY)
-                val renderer = PdfRenderer(pfd)
-                val total = renderer.pageCount
-                val showCount = minOf(total, 30)
-                runOnUiThread {
-                    pbPdf.visibility = View.GONE
-                    tvPages.text = if (total > 30) "Showing 30 of $total pages (Save for all)" else "$total Page(s)"
+                val fd = ParcelFileDescriptor.open(cachePdf, ParcelFileDescriptor.MODE_READ_ONLY)
+                val r = PdfRenderer(fd)
+                pfd = fd; renderer = r
+                val total = r.pageCount
+                val screenW = (resources.displayMetrics.widthPixels - dp(20f).toInt()).coerceAtLeast(320)
+                val renderW = screenW.coerceAtMost(1080)
+                val pageHeights = IntArray(total)
+                for (i in 0 until total) {
+                    val pg = r.openPage(i)
+                    pageHeights[i] = (screenW.toFloat() * pg.height / pg.width.coerceAtLeast(1)).toInt().coerceAtLeast(200)
+                    pg.close()
                 }
 
-                for (i in 0 until showCount) {
-                    if (!dialog.isShowing) break
-                    val page = renderer.openPage(i)
-                    val w = (resources.displayMetrics.widthPixels * 1.25f).toInt().coerceIn(720, 1280)
-                    val h = (w.toFloat() * page.height / page.width.coerceAtLeast(1)).toInt().coerceAtLeast(1)
-                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                    bmp.eraseColor(Color.WHITE)
-                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    page.close()
-
-                    runOnUiThread {
-                        if (dialog.isShowing) {
-                            val iv = ImageView(this@MainActivity).apply {
-                                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                                    bottomMargin = dp(10f).toInt()
-                                }
-                                adjustViewBounds = true
-                                setImageBitmap(bmp)
+                runOnUiThread {
+                    if (!dialog.isShowing) return@runOnUiThread
+                    pbPdf.visibility = View.GONE
+                    tvPages.text = "$total Page(s) • Scroll to read"
+                    lvPages.adapter = object : BaseAdapter() {
+                        override fun getCount() = total
+                        override fun getItem(p: Int) = p
+                        override fun getItemId(p: Int) = p.toLong()
+                        override fun getView(pos: Int, cv: View?, parent: ViewGroup): View {
+                            val iv = (cv as? ImageView) ?: ImageView(this@MainActivity).apply {
+                                scaleType = ImageView.ScaleType.FIT_CENTER
+                                setBackgroundColor(Color.WHITE)
                             }
-                            llPages.addView(iv)
+                            iv.layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, pageHeights[pos])
+                            iv.tag = pos
+                            val cached = bmpCache.get(pos)
+                            if (cached != null && !cached.isRecycled) {
+                                iv.setImageBitmap(cached)
+                            } else {
+                                iv.setImageBitmap(null)
+                                pageExec.execute {
+                                    var bmp: Bitmap? = null
+                                    synchronized(pdfLock) {
+                                        val rr = renderer ?: return@synchronized
+                                        if (!dialog.isShowing || pos >= rr.pageCount) return@synchronized
+                                        val pg = rr.openPage(pos)
+                                        val h = (renderW.toFloat() * pg.height / pg.width.coerceAtLeast(1)).toInt().coerceAtLeast(1)
+                                        val b = Bitmap.createBitmap(renderW, h, Bitmap.Config.ARGB_8888)
+                                        b.eraseColor(Color.WHITE)
+                                        pg.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                        pg.close()
+                                        bmpCache.put(pos, b)
+                                        bmp = b
+                                    }
+                                    if (bmp != null) {
+                                        runOnUiThread { if (iv.tag == pos && dialog.isShowing) iv.setImageBitmap(bmp) }
+                                    }
+                                }
+                            }
+                            return iv
                         }
                     }
                 }
-                renderer.close(); pfd.close()
             } catch (_: Exception) {
                 runOnUiThread {
                     if (dialog.isShowing) {
                         dialog.dismiss()
-                        Toast.makeText(this@MainActivity, "Inline view fail hua, file download ki ja rahi hai...", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, "PDF open nahi ho saka, download try karein", Toast.LENGTH_SHORT).show()
                         startSystemDownload(pdfUrl, userAgent, "application/pdf", fileName)
                     }
                 }
