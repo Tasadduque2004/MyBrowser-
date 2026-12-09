@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -12,6 +13,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shell;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -19,7 +21,11 @@ namespace TasadduquesBrowser;
 
 public partial class MainWindow : Window
 {
+    private const string AppVersion = "3.7";
     private const string HomeUrl = "https://tasadduquebrowser.local/";
+    private const string VersionJsonUrl = "https://tasadduque2004.github.io/MyBrowser-/version.json";
+    private const string PcZipUrl = "https://tasadduque2004.github.io/MyBrowser-/Tasadduques-Browser-PC.zip";
+
     private static readonly string[] AdHosts = {
         "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
         "adnxs.com", "pubmatic.com", "taboola.com", "outbrain.com", "criteo.com", "moatads.com",
@@ -36,7 +42,7 @@ public partial class MainWindow : Window
 
     private readonly LocalDb _db = new();
     private readonly FirebaseSync _fb;
-    private readonly HttpClient _suggestHttp = new() { Timeout = TimeSpan.FromSeconds(3) };
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
     private readonly List<WebView2> _tabs = new();
     private CoreWebView2Environment _wvEnv;
     private int _curIdx = -1;
@@ -57,6 +63,7 @@ public partial class MainWindow : Window
         _accentIdx = Math.Clamp(_accentIdx, 0, Accents.Length - 1);
 
         ApplyTheme();
+        StateChanged += (_, _) => RootGrid.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
         PreviewKeyDown += MainWindow_PreviewKeyDown;
         Loaded += MainWindow_Loaded;
     }
@@ -81,10 +88,15 @@ public partial class MainWindow : Window
             UpdateAccountButton();
             await _fb.SyncFromCloudAsync();
             RefreshHomeIfOpen();
+            _ = CheckForPcUpdateAsync(false);
         }
         else if (_db.GetPref("guest_mode") != "1")
         {
             ShowAuthModal();
+        }
+        else
+        {
+            _ = CheckForPcUpdateAsync(false);
         }
         UpdateAccountButton();
     }
@@ -96,11 +108,15 @@ public partial class MainWindow : Window
             if (e.Key == Key.T) { _ = CreateNewTabAsync(HomeUrl); e.Handled = true; }
             else if (e.Key == Key.W && _curIdx >= 0) { CloseTab(_curIdx); e.Handled = true; }
             else if (e.Key == Key.L) { TxtUrl.Focus(); TxtUrl.SelectAll(); e.Handled = true; }
-            else if (e.Key == Key.F) { BtnFind_Click(null, null); e.Handled = true; }
+            else if (e.Key == Key.F) { ToggleFindBar(); e.Handled = true; }
         }
         else if (e.Key == Key.F5) { BtnRefresh_Click(null, null); e.Handled = true; }
         else if (e.Key == Key.Escape) { ModalOverlay.Visibility = Visibility.Collapsed; SuggestBox.Visibility = Visibility.Collapsed; }
     }
+
+    private void BtnMin_Click(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void BtnMax_Click(object s, RoutedEventArgs e) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    private void BtnCloseWin_Click(object s, RoutedEventArgs e) => Close();
 
     private static Brush HexBrush(string hex) => new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
     private static LinearGradientBrush GradBrush(string h1, string h2) => new(
@@ -132,14 +148,14 @@ public partial class MainWindow : Window
         ModalCard.BorderBrush = HexBrush(BorderHex());
 
         var iconBr = HexBrush(_dark ? "#E2E8F0" : "#334155");
-        foreach (var b in new[] { BtnBack, BtnForward, BtnRefresh, BtnHome, BtnReader, BtnPdf, BtnFind, BtnDownloads, BtnBookmarks, BtnHistory, BtnTheme, BtnAccent })
+        foreach (var b in new[] { BtnBack, BtnForward, BtnRefresh, BtnHome, BtnDownloads, BtnHistory, BtnMore, BtnMin, BtnMax, BtnCloseWin })
             b.Foreground = iconBr;
-        BtnTheme.Content = _dark ? "🌙" : "☀️";
         BtnNewTab.Background = GradBrush(Acc1(), Acc2()); BtnNewTab.Foreground = Brushes.White;
         BtnAdBlock.Background = HexBrush(_adBlock ? "#10B981" : (_dark ? "#252F47" : "#E2E8F0"));
         BtnAdBlock.Foreground = _adBlock ? Brushes.White : iconBr;
         BtnAdBlock.Content = $"🛡️ {_blockedAds}";
         LoadBar.Foreground = HexBrush(Acc1());
+        UpdateAccountButton();
         RebuildTabStrip();
         RefreshHomeIfOpen();
     }
@@ -154,7 +170,7 @@ public partial class MainWindow : Window
     private void ShowToast(string msg)
     {
         TxtToast.Text = msg; ToastBar.Visibility = Visibility.Visible;
-        _ = Task.Delay(2500).ContinueWith(_ => Dispatcher.Invoke(() => ToastBar.Visibility = Visibility.Collapsed));
+        _ = Task.Delay(2600).ContinueWith(_ => Dispatcher.Invoke(() => ToastBar.Visibility = Visibility.Collapsed));
     }
 
     private static bool IsAdHost(string url)
@@ -184,7 +200,6 @@ public partial class MainWindow : Window
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return url;
         return u.Host.StartsWith("www.") ? u.Host[4..] : u.Host;
     }
-
     private async Task CreateNewTabAsync(string url)
     {
         if (_wvEnv == null) return;
@@ -293,17 +308,18 @@ public partial class MainWindow : Window
             int idx = i; var wv = _tabs[i];
             var u = wv.Source?.ToString() ?? HomeUrl;
             var title = u.StartsWith(HomeUrl) ? "Start Page" : (ExtractGoogleQuery(u) ?? (string.IsNullOrWhiteSpace(wv.CoreWebView2?.DocumentTitle) ? "New Tab" : wv.CoreWebView2.DocumentTitle));
-            if (title.Length > 20) title = title[..20] + "…";
+            if (title.Length > 22) title = title[..22] + "…";
             bool active = i == _curIdx;
 
             var pill = new Border
             {
-                CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(10, 4, 6, 4),
-                Background = active ? HexBrush(Surface()) : HexBrush(_dark ? "#151B2B" : "#CBD5E1"),
-                BorderBrush = active ? HexBrush(Acc1()) : Brushes.Transparent, BorderThickness = new Thickness(active ? 1.5 : 0), Cursor = Cursors.Hand
+                CornerRadius = new CornerRadius(10, 10, 0, 0), Margin = new Thickness(0, 2, 4, 0), Padding = new Thickness(12, 6, 8, 6),
+                Background = active ? HexBrush(Surface()) : HexBrush(_dark ? "#131826" : "#CBD5E1"),
+                BorderBrush = active ? HexBrush(Acc1()) : Brushes.Transparent, BorderThickness = new Thickness(active ? 1.5 : 0, active ? 1.5 : 0, active ? 1.5 : 0, 0), Cursor = Cursors.Hand
             };
+            WindowChrome.SetIsHitTestVisibleInChrome(pill, true);
             var sp = new StackPanel { Orientation = Orientation.Horizontal };
-            var tb = new TextBlock { Text = title, Foreground = HexBrush(active ? TextPri() : TextSec()), FontSize = 12, FontWeight = active ? FontWeights.Bold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            var tb = new TextBlock { Text = title, Foreground = HexBrush(active ? TextPri() : TextSec()), FontSize = 12, FontWeight = active ? FontWeights.Bold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
             var closeBtn = new Button { Content = "✕", Width = 18, Height = 18, FontSize = 10, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = HexBrush(TextSec()), Cursor = Cursors.Hand };
             closeBtn.Click += (s, e) => { e.Handled = true; CloseTab(idx); };
             sp.Children.Add(tb); sp.Children.Add(closeBtn); pill.Child = sp;
@@ -340,21 +356,22 @@ public partial class MainWindow : Window
         var bmHtml = bms.Count == 0 ? "" : "<div class='sec'>⭐ Your Bookmarks</div><div class='grid'>" + string.Join("", bms.Take(6).Select(b =>
             $"<a class='tile' href='{Esc(b.Url)}'><div class='b' style='background:linear-gradient(135deg,{a1},{a2})'>{Esc((b.Title.Length > 0 ? b.Title[0].ToString() : "B").ToUpper())}</div><span>{Esc(b.Title)}</span></a>")) + "</div>";
         return $@"<!DOCTYPE html><html><head><style>
-            *{{box-sizing:border-box;font-family:'Segoe UI',sans-serif}} body{{margin:0;padding:40px 20px;background:{bg};color:{tx};display:flex;flex-direction:column;align-items:center}}
-            .orb{{width:72px;height:72px;border-radius:22px;background:linear-gradient(135deg,{a1},{a2});display:flex;align-items:center;justify-content:center;color:#fff;font-size:34px;font-weight:900;box-shadow:0 12px 30px {a1}55;margin-bottom:12px}}
+            *{{box-sizing:border-box;font-family:'Segoe UI',sans-serif}} body{{margin:0;padding:42px 20px;background:{bg};color:{tx};display:flex;flex-direction:column;align-items:center}}
+            .orb{{width:72px;height:72px;border-radius:22px;background:linear-gradient(135deg,{a1},{a2});display:flex;align-items:center;justify-content:center;color:#fff;font-size:34px;font-weight:900;box-shadow:0 14px 32px {a1}55;margin-bottom:14px}}
             h1{{margin:0;font-size:30px;font-weight:900;background:linear-gradient(90deg,{a1},{a2});-webkit-background-clip:text;-webkit-text-fill-color:transparent}}
-            .stats{{margin:8px 0 24px;font-size:12px;font-weight:600;color:{sub};background:{card};border:1px solid {br};padding:6px 14px;border-radius:99px}}
-            .sbox{{width:100%;max-width:540px;display:flex;background:{card};border:1.5px solid {br};border-radius:99px;padding:6px 8px 6px 20px;box-shadow:0 10px 28px rgba(0,0,0,0.06);margin-bottom:28px}}
+            .stats{{margin:10px 0 26px;font-size:12px;font-weight:600;color:{sub};background:{card};border:1px solid {br};padding:6px 16px;border-radius:99px}}
+            .sbox{{width:100%;max-width:560px;display:flex;background:{card};border:1.5px solid {br};border-radius:99px;padding:7px 8px 7px 22px;box-shadow:0 12px 30px rgba(0,0,0,0.06);margin-bottom:30px}}
             .sbox input{{flex:1;border:none;outline:none;background:transparent;color:{tx};font-size:15px}}
-            .sbox button{{border:none;border-radius:99px;background:linear-gradient(135deg,{a1},{a2});color:#fff;font-weight:700;padding:10px 22px;cursor:pointer}}
-            .sec{{width:100%;max-width:540px;font-size:11px;font-weight:800;color:{sub};margin-bottom:10px;text-transform:uppercase}}
-            .grid{{width:100%;max-width:540px;display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:22px}}
-            .tile{{background:{card};border:1px solid {br};border-radius:16px;padding:14px 6px;text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;font-weight:600}}
-            .b{{width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:16px}}
-            .tile span{{max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+            .sbox button{{border:none;border-radius:99px;background:linear-gradient(135deg,{a1},{a2});color:#fff;font-weight:700;padding:10px 24px;cursor:pointer}}
+            .sec{{width:100%;max-width:560px;font-size:11px;font-weight:800;color:{sub};margin-bottom:10px;text-transform:uppercase;letter-spacing:.6px}}
+            .grid{{width:100%;max-width:560px;display:grid;grid-template-columns:repeat(6,1fr);gap:11px;margin-bottom:24px}}
+            .tile{{background:{card};border:1px solid {br};border-radius:16px;padding:15px 6px;text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:7px;font-size:11px;font-weight:600;transition:transform .15s}}
+            .tile:hover{{transform:translateY(-3px)}}
+            .b{{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:16px}}
+            .tile span{{max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
         </style></head><body>
             <div class='orb'>T</div><h1>Tasadduque's Browser</h1>
-            <div class='stats'>🛡️ {_blockedAds} Ads Blocked &bull; ⭐ {bms.Count} Bookmarks &bull; 💻 Windows PC</div>
+            <div class='stats'>🛡️ {_blockedAds} Ads Blocked &bull; ⭐ {bms.Count} Bookmarks &bull; 💻 Windows PC v{AppVersion}</div>
             <form class='sbox' onsubmit='go(event)'><input id='q' placeholder='Search Google or type URL...' autofocus><button type='submit'>Search</button></form>
             {bmHtml}<div class='sec'>Quick Launch</div>
             <div class='grid'>
@@ -378,17 +395,12 @@ public partial class MainWindow : Window
         GetCurWv()?.CoreWebView2?.Navigate(url);
     }
 
-    private void TxtUrl_KeyDown(object s, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter) { SuggestBox.Visibility = Visibility.Collapsed; LoadUrlOrSearch(TxtUrl.Text.Trim()); GetCurWv()?.Focus(); }
-    }
+    private void TxtUrl_KeyDown(object s, KeyEventArgs e) { if (e.Key == Key.Enter) { SuggestBox.Visibility = Visibility.Collapsed; LoadUrlOrSearch(TxtUrl.Text.Trim()); GetCurWv()?.Focus(); } }
     private void TxtUrl_GotFocus(object s, RoutedEventArgs e)
     {
-        var cur = GetCurWv()?.Source?.ToString() ?? "";
-        _suppressUrlChange = true;
+        var cur = GetCurWv()?.Source?.ToString() ?? ""; _suppressUrlChange = true;
         TxtUrl.Text = cur.StartsWith(HomeUrl) ? "" : (ExtractGoogleQuery(cur) ?? cur);
-        TxtUrl.SelectAll(); _suppressUrlChange = false;
-        _ = UpdateSuggestionsAsync("");
+        TxtUrl.SelectAll(); _suppressUrlChange = false; _ = UpdateSuggestionsAsync("");
     }
     private void TxtUrl_LostFocus(object s, RoutedEventArgs e)
     {
@@ -402,14 +414,13 @@ public partial class MainWindow : Window
     {
         _lastSuggestQ = q;
         var hist = _db.GetAllHistory().Where(h => string.IsNullOrEmpty(q) || h.Title.Contains(q, StringComparison.OrdinalIgnoreCase) || h.Url.Contains(q, StringComparison.OrdinalIgnoreCase))
-            .DistinctBy(h => h.Url).Take(string.IsNullOrEmpty(q) ? 6 : 3)
-            .Select(h => new SuggestItem(ExtractGoogleQuery(h.Url) ?? h.Title, h.Url, true)).ToList();
+            .DistinctBy(h => h.Url).Take(string.IsNullOrEmpty(q) ? 6 : 3).Select(h => new SuggestItem(ExtractGoogleQuery(h.Url) ?? h.Title, h.Url, true)).ToList();
         ShowSuggestions(hist);
         if (q.Length < 2) return;
         var live = new List<SuggestItem>();
         try
         {
-            var body = await _suggestHttp.GetStringAsync($"https://suggestqueries.google.com/complete/search?client=firefox&q={Uri.EscapeDataString(q)}");
+            var body = await _http.GetStringAsync($"https://suggestqueries.google.com/complete/search?client=firefox&q={Uri.EscapeDataString(q)}");
             var arr = JsonNode.Parse(body)?[1]?.AsArray();
             if (arr != null) foreach (var item in arr.Take(6)) { var t = item?.ToString(); if (!string.IsNullOrWhiteSpace(t)) live.Add(new SuggestItem(t, "", false)); }
         }
@@ -420,8 +431,7 @@ public partial class MainWindow : Window
     private void ShowSuggestions(List<SuggestItem> items)
     {
         LstSuggest.Items.Clear();
-        foreach (var it in items)
-            LstSuggest.Items.Add(new TextBlock { Text = (it.IsHistory ? "🕒  " : "🔍  ") + it.Text, Foreground = HexBrush(TextPri()), FontSize = 13, Padding = new Thickness(6, 5, 6, 5), Tag = it });
+        foreach (var it in items) LstSuggest.Items.Add(new TextBlock { Text = (it.IsHistory ? "🕒  " : "🔍  ") + it.Text, Foreground = HexBrush(TextPri()), FontSize = 13, Padding = new Thickness(6, 5, 6, 5), Tag = it });
         SuggestBox.Visibility = (TxtUrl.IsFocused && items.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -430,8 +440,7 @@ public partial class MainWindow : Window
         if (LstSuggest.SelectedItem is TextBlock tb && tb.Tag is SuggestItem it)
         {
             SuggestBox.Visibility = Visibility.Collapsed;
-            if (it.IsHistory && !string.IsNullOrEmpty(it.Url)) GetCurWv()?.CoreWebView2?.Navigate(it.Url);
-            else LoadUrlOrSearch(it.Text);
+            if (it.IsHistory && !string.IsNullOrEmpty(it.Url)) GetCurWv()?.CoreWebView2?.Navigate(it.Url); else LoadUrlOrSearch(it.Text);
         }
     }
 
@@ -439,11 +448,7 @@ public partial class MainWindow : Window
     private void BtnBack_Click(object s, RoutedEventArgs e) { if (GetCurWv()?.CanGoBack == true) GetCurWv().GoBack(); }
     private void BtnForward_Click(object s, RoutedEventArgs e) { if (GetCurWv()?.CanGoForward == true) GetCurWv().GoForward(); }
     private void BtnHome_Click(object s, RoutedEventArgs e) => GetCurWv()?.CoreWebView2?.Navigate(HomeUrl);
-    private void BtnRefresh_Click(object s, RoutedEventArgs e)
-    {
-        var wv = GetCurWv(); if (wv?.CoreWebView2 == null) return;
-        if (LoadBar.Visibility == Visibility.Visible) wv.CoreWebView2.Stop(); else wv.Reload();
-    }
+    private void BtnRefresh_Click(object s, RoutedEventArgs e) { var wv = GetCurWv(); if (wv?.CoreWebView2 != null) { if (LoadBar.Visibility == Visibility.Visible) wv.CoreWebView2.Stop(); else wv.Reload(); } }
     private void BtnStar_Click(object s, RoutedEventArgs e)
     {
         var wv = GetCurWv(); var u = wv?.Source?.ToString() ?? "";
@@ -453,47 +458,149 @@ public partial class MainWindow : Window
         UpdateNavState(); RefreshHomeIfOpen();
     }
     private void BtnAdBlock_Click(object s, RoutedEventArgs e) { _adBlock = !_adBlock; _db.SetPref("ad_block", _adBlock ? "1" : "0"); ApplyTheme(); GetCurWv()?.Reload(); ShowToast(_adBlock ? "🚫 Ad Blocker ON" : "Ad Blocker OFF"); }
-    private void BtnTheme_Click(object s, RoutedEventArgs e) { _dark = !_dark; _db.SetPref("dark_mode", _dark ? "1" : "0"); ApplyTheme(); }
-    private void BtnAccent_Click(object s, RoutedEventArgs e) { _accentIdx = (_accentIdx + 1) % Accents.Length; _db.SetPref("accent_idx", _accentIdx.ToString()); ApplyTheme(); ShowToast($"Theme: {Accents[_accentIdx].Name}"); }
-    private void BtnFind_Click(object s, RoutedEventArgs e) { FindBar.Visibility = FindBar.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible; if (FindBar.Visibility == Visibility.Visible) TxtFind.Focus(); }
+    private void ToggleFindBar() { FindBar.Visibility = FindBar.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible; if (FindBar.Visibility == Visibility.Visible) TxtFind.Focus(); }
     private void TxtFind_KeyDown(object s, KeyEventArgs e) { if (e.Key == Key.Enter) BtnFindNext_Click(null, null); }
     private void BtnFindNext_Click(object s, RoutedEventArgs e) { var q = (TxtFind.Text ?? "").Replace("'", "\\'"); if (!string.IsNullOrEmpty(q)) _ = GetCurWv()?.CoreWebView2?.ExecuteScriptAsync($"window.find('{q}')"); }
     private void BtnFindClose_Click(object s, RoutedEventArgs e) { FindBar.Visibility = Visibility.Collapsed; }
-    private async void BtnPdf_Click(object s, RoutedEventArgs e)
-    {
-        var wv = GetCurWv(); if (wv?.CoreWebView2 == null) return;
-        var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "PDF Document (*.pdf)|*.pdf", FileName = "Tasadduque_Page.pdf" };
-        if (dlg.ShowDialog() == true) { var ok = await wv.CoreWebView2.PrintToPdfAsync(dlg.FileName); ShowToast(ok ? "✅ PDF Saved!" : "PDF save failed"); }
-    }
     private void BtnHistory_Click(object s, RoutedEventArgs e) => ShowHistoryModal();
-    private void BtnBookmarks_Click(object s, RoutedEventArgs e) => ShowBookmarksModal();
     private void BtnDownloads_Click(object s, RoutedEventArgs e) => ShowDownloadsModal();
-    private async void BtnReader_Click(object s, RoutedEventArgs e) => await OpenReaderModalAsync();
     private void BtnAccount_Click(object s, RoutedEventArgs e) => ShowAuthModal();
+    private void BtnMore_Click(object s, RoutedEventArgs e) => ShowMoreMenuModal();
 
     private void OpenModal(UIElement content, double width = 500)
     {
-        ModalCard.Width = width;
-        ModalContent.Content = content;
-        ModalOverlay.Visibility = Visibility.Visible;
+        ModalCard.Width = width; ModalContent.Content = content; ModalOverlay.Visibility = Visibility.Visible;
     }
 
     private Button MakeBtn(string text, bool primary = false, bool danger = false) => new()
     {
-        Content = text, Padding = new Thickness(12, 6, 12, 6), Cursor = Cursors.Hand, BorderThickness = new Thickness(0),
-        FontWeight = FontWeights.SemiBold, FontSize = 12,
+        Content = text, Padding = new Thickness(14, 7, 14, 7), Style = (Style)FindResource("PillBtn"),
         Background = primary ? GradBrush(Acc1(), Acc2()) : (danger ? HexBrush("#EF4444") : HexBrush(_dark ? "#252F47" : "#E2E8F0")),
         Foreground = (primary || danger) ? Brushes.White : HexBrush(TextPri())
     };
 
     private StackPanel ModalHeader(string title)
     {
-        var g = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+        var g = new Grid { Margin = new Thickness(0, 0, 0, 14) };
         g.Children.Add(new TextBlock { Text = title, FontSize = 18, FontWeight = FontWeights.Bold, Foreground = HexBrush(TextPri()), VerticalAlignment = VerticalAlignment.Center });
-        var close = new Button { Content = "✕", Width = 30, Height = 30, HorizontalAlignment = HorizontalAlignment.Right, BorderThickness = new Thickness(0), Cursor = Cursors.Hand, Background = HexBrush(_dark ? "#252F47" : "#E2E8F0"), Foreground = HexBrush(TextPri()) };
+        var close = new Button { Content = "✕", Width = 30, Height = 30, HorizontalAlignment = HorizontalAlignment.Right, Style = (Style)FindResource("IconBtn"), Foreground = HexBrush(TextPri()) };
         close.Click += (_, _) => ModalOverlay.Visibility = Visibility.Collapsed;
         g.Children.Add(close);
         var sp = new StackPanel(); sp.Children.Add(g); return sp;
+    }
+
+    private void ShowMoreMenuModal()
+    {
+        var root = ModalHeader($"Quick Controls (v{AppVersion})");
+
+        var grid3 = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        for (int i = 0; i < 3; i++) grid3.ColumnDefinitions.Add(new ColumnDefinition());
+        var bRead = MakeBtn("📖 Reader Mode"); bRead.Margin = new Thickness(0, 0, 4, 0);
+        var bPdf = MakeBtn("🖨️ Save PDF"); bPdf.Margin = new Thickness(4, 0, 4, 0);
+        var bFind = MakeBtn("🔍 Find Page"); bFind.Margin = new Thickness(4, 0, 0, 0);
+        bRead.Click += async (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; await OpenReaderModalAsync(); };
+        bPdf.Click += async (_, _) =>
+        {
+            ModalOverlay.Visibility = Visibility.Collapsed;
+            var wv = GetCurWv(); if (wv?.CoreWebView2 == null) return;
+            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "PDF Document (*.pdf)|*.pdf", FileName = "Tasadduque_Page.pdf" };
+            if (dlg.ShowDialog() == true) { var ok = await wv.CoreWebView2.PrintToPdfAsync(dlg.FileName); ShowToast(ok ? "✅ PDF Saved!" : "PDF save failed"); }
+        };
+        bFind.Click += (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; ToggleFindBar(); };
+        Grid.SetColumn(bRead, 0); Grid.SetColumn(bPdf, 1); Grid.SetColumn(bFind, 2);
+        grid3.Children.Add(bRead); grid3.Children.Add(bPdf); grid3.Children.Add(bFind);
+        root.Children.Add(grid3);
+
+        var row2 = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        row2.ColumnDefinitions.Add(new ColumnDefinition()); row2.ColumnDefinitions.Add(new ColumnDefinition());
+        var bBm = MakeBtn($"📑 Bookmarks ({_db.GetAllBookmarks().Count})"); bBm.Margin = new Thickness(0, 0, 4, 0);
+        var bDark = MakeBtn(_dark ? "☀️ Light Mode" : "🌙 Dark Mode", _dark); bDark.Margin = new Thickness(4, 0, 0, 0);
+        bBm.Click += (_, _) => ShowBookmarksModal();
+        bDark.Click += (_, _) => { _dark = !_dark; _db.SetPref("dark_mode", _dark ? "1" : "0"); ApplyTheme(); ShowMoreMenuModal(); };
+        Grid.SetColumn(bBm, 0); Grid.SetColumn(bDark, 1);
+        row2.Children.Add(bBm); row2.Children.Add(bDark);
+        root.Children.Add(row2);
+
+        var accPanel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 14), HorizontalAlignment = HorizontalAlignment.Center };
+        accPanel.Children.Add(new TextBlock { Text = "🎨 Theme Color:  ", Foreground = HexBrush(TextSec()), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        for (int i = 0; i < Accents.Length; i++)
+        {
+            int idx = i;
+            var dot = new Border
+            {
+                Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Margin = new Thickness(4, 0, 4, 0), Cursor = Cursors.Hand,
+                Background = GradBrush(Accents[i].A1, Accents[i].A2),
+                BorderBrush = i == _accentIdx ? HexBrush(TextPri()) : Brushes.Transparent, BorderThickness = new Thickness(i == _accentIdx ? 2.5 : 0)
+            };
+            dot.MouseLeftButtonUp += (_, _) => { _accentIdx = idx; _db.SetPref("accent_idx", idx.ToString()); ApplyTheme(); ShowMoreMenuModal(); };
+            accPanel.Children.Add(dot);
+        }
+        root.Children.Add(accPanel);
+
+        var bUpd = MakeBtn("🔄 Check for PC Updates", true); bUpd.Height = 36;
+        bUpd.Click += async (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; ShowToast("Checking for updates..."); await CheckForPcUpdateAsync(true); };
+        root.Children.Add(bUpd);
+
+        OpenModal(root, 440);
+    }
+
+    private static bool IsNewerVersion(string remote, string current)
+    {
+        var r = remote.TrimStart('v', 'V').Split('.').Select(x => int.TryParse(x, out var n) ? n : 0).ToArray();
+        var c = current.TrimStart('v', 'V').Split('.').Select(x => int.TryParse(x, out var n) ? n : 0).ToArray();
+        for (int i = 0; i < Math.Max(r.Length, c.Length); i++)
+        {
+            int rv = i < r.Length ? r[i] : 0, cv = i < c.Length ? c[i] : 0;
+            if (rv > cv) return true; if (rv < cv) return false;
+        }
+        return false;
+    }
+
+    private async Task CheckForPcUpdateAsync(bool manual)
+    {
+        try
+        {
+            var json = await _http.GetStringAsync($"{VersionJsonUrl}?t={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
+            var node = JsonNode.Parse(json);
+            var remote = node?["pcVersion"]?.ToString() ?? node?["tag"]?.ToString() ?? "";
+            if (!string.IsNullOrEmpty(remote) && IsNewerVersion(remote, AppVersion))
+                ShowUpdateModal(remote);
+            else if (manual)
+                ShowToast($"✅ You are on the latest version (v{AppVersion})!");
+        }
+        catch { if (manual) ShowToast("Update check failed, check internet"); }
+    }
+
+    private void ShowUpdateModal(string remoteVer)
+    {
+        var root = ModalHeader($"🚀 Update Available (v{remoteVer})");
+        root.Children.Add(new TextBlock { Text = $"Naya version (v{remoteVer}) aa gaya hai! Abhi aap v{AppVersion} chala rahe hain. Update Now dabane par app khud download hokar restart ho jayega.", TextWrapping = TextWrapping.Wrap, Foreground = HexBrush(TextSec()), FontSize = 13, Margin = new Thickness(0, 0, 0, 16) });
+        var btn = MakeBtn("⬇️ Update & Restart Now", true); btn.Height = 40;
+        btn.Click += async (_, _) => { btn.IsEnabled = false; btn.Content = "Downloading update..."; await DownloadAndApplyPcUpdateAsync(btn); };
+        root.Children.Add(btn);
+        OpenModal(root, 430);
+    }
+
+    private async Task DownloadAndApplyPcUpdateAsync(Button statusBtn)
+    {
+        try
+        {
+            var bytes = await _http.GetByteArrayAsync($"{PcZipUrl}?t={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
+            var tmp = Path.Combine(Path.GetTempPath(), "tb_pc_upd");
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+            Directory.CreateDirectory(tmp);
+            var zipPath = Path.Combine(tmp, "pc.zip");
+            await File.WriteAllBytesAsync(zipPath, bytes);
+            ZipFile.ExtractToDirectory(zipPath, tmp, true);
+            var newExe = Directory.GetFiles(tmp, "*.exe").FirstOrDefault();
+            var curExe = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(newExe) && !string.IsNullOrEmpty(curExe))
+            {
+                Process.Start(new ProcessStartInfo("cmd.exe", $"/c timeout /t 2 /nobreak >nul & copy /Y \"{newExe}\" \"{curExe}\" & start \"\" \"{curExe}\"") { CreateNoWindow = true, UseShellExecute = false });
+                Application.Current.Shutdown();
+            }
+        }
+        catch (Exception ex) { statusBtn.IsEnabled = true; statusBtn.Content = "⬇️ Retry Update"; ShowToast($"Update error: {ex.Message}"); }
     }
 
     private void ShowAuthModal()
@@ -503,9 +610,9 @@ public partial class MainWindow : Window
         {
             root.Children.Add(new TextBlock { Text = $"Signed in as: {_fb.Email}", Foreground = HexBrush(TextSec()), FontSize = 13, Margin = new Thickness(0, 0, 0, 14) });
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var syncBtn = MakeBtn("🔄 Sync History & Bookmarks Now", true); syncBtn.Margin = new Thickness(0, 0, 8, 0);
+            var syncBtn = MakeBtn("🔄 Sync History & Bookmarks", true); syncBtn.Margin = new Thickness(0, 0, 8, 0);
             syncBtn.Click += async (_, _) => { await _fb.SyncFromCloudAsync(); RefreshHomeIfOpen(); ShowToast("✅ Cloud Synced!"); ModalOverlay.Visibility = Visibility.Collapsed; };
-            var outBtn = MakeBtn("Sign Out / Switch", false, true);
+            var outBtn = MakeBtn("Sign Out", false, true);
             outBtn.Click += (_, _) => { _fb.SignOut(); UpdateAccountButton(); ShowAuthModal(); };
             row.Children.Add(syncBtn); row.Children.Add(outBtn); root.Children.Add(row);
             OpenModal(root, 440); return;
@@ -538,11 +645,8 @@ public partial class MainWindow : Window
 
         var errTxt = new TextBlock { Foreground = HexBrush("#EF4444"), FontSize = 12, Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         root.Children.Add(errTxt);
-
-        var submitBtn = MakeBtn("Sign In  →", true); submitBtn.Height = 38; submitBtn.FontSize = 13;
-        root.Children.Add(submitBtn);
-
-        var guestBtn = new Button { Content = "Continue as Guest (Local Mode)", Margin = new Thickness(0, 10, 0, 0), Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = HexBrush(TextSec()), Cursor = Cursors.Hand, FontWeight = FontWeights.SemiBold };
+        var submitBtn = MakeBtn("Sign In  →", true); submitBtn.Height = 38; submitBtn.FontSize = 13; root.Children.Add(submitBtn);
+        var guestBtn = new Button { Content = "Continue as Guest (Local Mode)", Margin = new Thickness(0, 10, 0, 0), Style = (Style)FindResource("IconBtn"), Foreground = HexBrush(TextSec()), FontWeight = FontWeights.SemiBold, Padding = new Thickness(8) };
         root.Children.Add(guestBtn);
 
         void SyncMode()
@@ -552,11 +656,9 @@ public partial class MainWindow : Window
             tUp.Background = isSignUp ? GradBrush(Acc1(), Acc2()) : HexBrush(_dark ? "#252F47" : "#E2E8F0");
             tUp.Foreground = isSignUp ? Brushes.White : HexBrush(TextPri());
             lblConfirm.Visibility = pbConf.Visibility = isSignUp ? Visibility.Visible : Visibility.Collapsed;
-            submitBtn.Content = isSignUp ? "Create Account  →" : "Sign In  →";
-            errTxt.Visibility = Visibility.Collapsed;
+            submitBtn.Content = isSignUp ? "Create Account  →" : "Sign In  →"; errTxt.Visibility = Visibility.Collapsed;
         }
-        tIn.Click += (_, _) => { isSignUp = false; SyncMode(); };
-        tUp.Click += (_, _) => { isSignUp = true; SyncMode(); };
+        tIn.Click += (_, _) => { isSignUp = false; SyncMode(); }; tUp.Click += (_, _) => { isSignUp = true; SyncMode(); };
         eyeBtn.Click += (_, _) => {
             showPass = !showPass;
             if (showPass) { tbPassVis.Text = pb.Password; pb.Visibility = Visibility.Collapsed; tbPassVis.Visibility = Visibility.Visible; }
@@ -568,11 +670,9 @@ public partial class MainWindow : Window
             if (string.IsNullOrEmpty(em) || !em.Contains("@") || pw.Length < 6) { errTxt.Text = "Enter valid email and password (min 6 chars)"; errTxt.Visibility = Visibility.Visible; return; }
             if (isSignUp && pw != pbConf.Password) { errTxt.Text = "Passwords do not match!"; errTxt.Visibility = Visibility.Visible; return; }
             submitBtn.IsEnabled = false;
-            var (ok, err) = await _fb.SignInOrUpAsync(em, pw, isSignUp);
-            submitBtn.IsEnabled = true;
+            var (ok, err) = await _fb.SignInOrUpAsync(em, pw, isSignUp); submitBtn.IsEnabled = true;
             if (!ok) { errTxt.Text = err; errTxt.Visibility = Visibility.Visible; return; }
-            UpdateAccountButton(); ModalOverlay.Visibility = Visibility.Collapsed;
-            ShowToast($"✅ Synced with {_fb.Email}");
+            UpdateAccountButton(); ModalOverlay.Visibility = Visibility.Collapsed; ShowToast($"✅ Synced with {_fb.Email}");
             await _fb.SyncFromCloudAsync(); RefreshHomeIfOpen();
         };
         OpenModal(root, 430);
@@ -583,10 +683,7 @@ public partial class MainWindow : Window
         var root = ModalHeader("Permanent History (Cannot Delete)");
         var searchBox = new TextBox { Height = 34, Padding = new Thickness(10, 0, 10, 0), VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 10), Background = HexBrush(CardBg()), Foreground = HexBrush(TextPri()), BorderBrush = HexBrush(BorderHex()) };
         root.Children.Add(searchBox);
-        var listPanel = new StackPanel();
-        var sv = new ScrollViewer { Height = 400, Content = listPanel };
-        root.Children.Add(sv);
-
+        var listPanel = new StackPanel(); root.Children.Add(new ScrollViewer { Height = 400, Content = listPanel });
         var all = _db.GetAllHistory();
         void Render(string q)
         {
@@ -601,20 +698,16 @@ public partial class MainWindow : Window
                 var acts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
                 var bOpen = MakeBtn("Open", true); bOpen.Margin = new Thickness(0, 0, 4, 0); bOpen.Click += (_, _) => { GetCurWv()?.CoreWebView2?.Navigate(h.Url); ModalOverlay.Visibility = Visibility.Collapsed; };
                 var bTab = MakeBtn("+ Tab"); bTab.Click += (_, _) => { _ = CreateNewTabAsync(h.Url); ModalOverlay.Visibility = Visibility.Collapsed; };
-                acts.Children.Add(bOpen); acts.Children.Add(bTab);
-                Grid.SetColumn(info, 0); Grid.SetColumn(acts, 1); g.Children.Add(info); g.Children.Add(acts); card.Child = g;
+                acts.Children.Add(bOpen); acts.Children.Add(bTab); Grid.SetColumn(info, 0); Grid.SetColumn(acts, 1); g.Children.Add(info); g.Children.Add(acts); card.Child = g;
                 listPanel.Children.Add(card);
             }
         }
-        searchBox.TextChanged += (_, _) => Render(searchBox.Text.Trim());
-        Render(""); OpenModal(root, 580);
+        searchBox.TextChanged += (_, _) => Render(searchBox.Text.Trim()); Render(""); OpenModal(root, 580);
     }
 
     private void ShowBookmarksModal()
     {
-        var root = ModalHeader("Saved Bookmarks");
-        var listPanel = new StackPanel();
-        root.Children.Add(new ScrollViewer { Height = 400, Content = listPanel });
+        var root = ModalHeader("Saved Bookmarks"); var listPanel = new StackPanel(); root.Children.Add(new ScrollViewer { Height = 400, Content = listPanel });
         void Render()
         {
             listPanel.Children.Clear();
@@ -637,9 +730,7 @@ public partial class MainWindow : Window
 
     private void ShowDownloadsModal()
     {
-        var root = ModalHeader("Downloads");
-        var listPanel = new StackPanel();
-        root.Children.Add(new ScrollViewer { Height = 400, Content = listPanel });
+        var root = ModalHeader("Downloads"); var listPanel = new StackPanel(); root.Children.Add(new ScrollViewer { Height = 400, Content = listPanel });
         void Render()
         {
             listPanel.Children.Clear();

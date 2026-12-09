@@ -40,14 +40,15 @@ jobs:
           if gh release download pc-latest --pattern "Tasadduques-Browser-PC.exe" -D _pc_tmp; then
             (cd _pc_tmp && zip -9 ../_site/Tasadduques-Browser-PC.zip Tasadduques-Browser-PC.exe)
           fi
-          TAG=$(gh release view --json tagName -q .tagName || echo "v3.6")
+          TAG=$(gh release view --json tagName -q .tagName || echo "v3.7")
+          PC_VER=$(grep '<Version>' pc/TasadduquesBrowser.csproj | sed -E 's/.*>([^<]+)<.*/\1/' || echo "3.7")
           APK_SIZE="10.0 MB"
           if [ -f "_site/Tasadduques-Browser.apk" ]; then
             APK_BYTES=$(stat -c%s "_site/Tasadduques-Browser.apk")
             APK_SIZE=$(awk "BEGIN {printf \"%.1f MB\", $APK_BYTES/1048576}")
           fi
           DATE_STR=$(date -u +"%d %b %Y")
-          printf '{"tag":"%s","apkSize":"%s","date":"%s"}\n' "$TAG" "$APK_SIZE" "$DATE_STR" > _site/version.json
+          printf '{"tag":"%s","apkSize":"%s","pcVersion":"%s","date":"%s"}\n' "$TAG" "$APK_SIZE" "$PC_VER" "$DATE_STR" > _site/version.json
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
