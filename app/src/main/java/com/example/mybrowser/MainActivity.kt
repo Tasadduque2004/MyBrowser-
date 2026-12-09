@@ -61,6 +61,9 @@ import com.google.firebase.firestore.Query
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import org.json.JSONArray
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
+import java.io.StringReader
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayInputStream
@@ -138,6 +141,10 @@ class MainActivity : AppCompatActivity() {
     private var isAdBlockEnabled = true
     private var textZoomPercent = 100
     private var accentIdx = 0
+    private var isDiscoverEnabled = true
+    data class NewsItem(val title: String, val url: String, val source: String)
+    private val cachedNews = mutableListOf<NewsItem>()
+    private var lastNewsFetchMs = 0L
     private val blockedAdsCount = AtomicInteger(0)
 
     private val suggestExecutor = Executors.newSingleThreadExecutor()
@@ -206,6 +213,7 @@ class MainActivity : AppCompatActivity() {
         isAdBlockEnabled = prefs.getBoolean("ad_block", true)
         textZoomPercent = prefs.getInt("text_zoom", 100)
         accentIdx = prefs.getInt("accent_idx", 0).coerceIn(ACCENTS.indices)
+        isDiscoverEnabled = prefs.getBoolean("discover_enabled", true)
         AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -701,59 +709,172 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
     private fun escapeHtml(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    inner class HomeBridge {
+        @JavascriptInterface
+        fun toggleDiscover() {
+            runOnUiThread {
+                val cur = getCurrentWebView() ?: return@runOnUiThread
+                if (cur.url?.startsWith(HOME_URL) != true) return@runOnUiThread
+                isDiscoverEnabled = !isDiscoverEnabled
+                getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("discover_enabled", isDiscoverEnabled).apply()
+                loadHomePage(cur)
+                Toast.makeText(this@MainActivity, if (isDiscoverEnabled) "📰 Discover News ON" else "Discover Hidden", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun buildNewsJson(): String {
+        val arr = JSONArray()
+        synchronized(cachedNews) {
+            for (n in cachedNews) {
+                arr.put(JSONObject().apply { put("title", n.title); put("url", n.url); put("source", n.source) })
+            }
+        }
+        return arr.toString()
+    }
+
+    private fun fetchDiscoverNews(targetWv: WebView?) {
+        val now = System.currentTimeMillis()
+        if (cachedNews.isNotEmpty() && now - lastNewsFetchMs < 15 * 60 * 1000) return
+        Thread {
+            val list = mutableListOf<NewsItem>()
+            try {
+                val conn = URL("https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en").openConnection() as HttpURLConnection
+                conn.connectTimeout = 5000; conn.readTimeout = 5000
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                val xml = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val factory = XmlPullParserFactory.newInstance()
+                val parser = factory.newPullParser()
+                parser.setInput(StringReader(xml))
+                var ev = parser.eventType
+                var inItem = false; var title = ""; var link = ""; var src = ""
+                while (ev != XmlPullParser.END_DOCUMENT && list.size < 8) {
+                    val tag = parser.name
+                    if (ev == XmlPullParser.START_TAG) {
+                        if (tag == "item") { inItem = true; title = ""; link = ""; src = "" }
+                        else if (inItem && tag == "title") title = parser.nextText()
+                        else if (inItem && tag == "link") link = parser.nextText()
+                        else if (inItem && tag == "source") src = parser.nextText()
+                    } else if (ev == XmlPullParser.END_TAG && tag == "item" && inItem) {
+                        inItem = false
+                        val cleanTitle = if (src.isNotBlank()) title.removeSuffix(" - $src").trim() else title.trim()
+                        if (cleanTitle.isNotEmpty() && link.startsWith("http")) {
+                            list.add(NewsItem(cleanTitle, link, src.ifBlank { "Top News" }))
+                        }
+                    }
+                    ev = parser.next()
+                }
+            } catch (_: Exception) {}
+            if (list.isNotEmpty()) {
+                synchronized(cachedNews) { cachedNews.clear(); cachedNews.addAll(list); lastNewsFetchMs = System.currentTimeMillis() }
+                runOnUiThread {
+                    if (targetWv != null && targetWv.url?.startsWith(HOME_URL) == true && isDiscoverEnabled) {
+                        targetWv.evaluateJavascript("if(window.renderNews) renderNews(${buildNewsJson()});", null)
+                    }
+                }
+            }
+        }.start()
+    }
+
     private fun buildHomeHtml(): String {
-        val bg = if (isDarkMode) "#0B0F19" else "#F1F5F9"; val card = if (isDarkMode) "#151B2B" else "#FFFFFF"
-        val border = if (isDarkMode) "#26314A" else "#E2E8F0"; val text = if (isDarkMode) "#F8FAFC" else "#0F172A"; val sub = if (isDarkMode) "#94A3B8" else "#64748B"
-        val a1 = accStart(); val a2 = accEnd(); val allBms = dbHelper.getAllBookmarks(); val bms = allBms.take(6); val dlCount = dbHelper.getAllDownloads().size
+        val bg = if (isDarkMode) "#070B14" else "#EEF2FF"
+        val bg2 = if (isDarkMode) "#0F172A" else "#F8FAFC"
+        val card = if (isDarkMode) "rgba(21,27,43,0.78)" else "rgba(255,255,255,0.82)"
+        val border = if (isDarkMode) "rgba(148,163,184,0.16)" else "rgba(99,102,241,0.14)"
+        val text = if (isDarkMode) "#F8FAFC" else "#0F172A"
+        val sub = if (isDarkMode) "#94A3B8" else "#64748B"
+        val a1 = accStart(); val a2 = accEnd()
+        val allBms = dbHelper.getAllBookmarks(); val bms = allBms.take(4); val dlCount = dbHelper.getAllDownloads().size
+        val topSites = dbHelper.getTopSites(8)
+        val topHtml = topSites.joinToString("") { s ->
+            val g = getAvatarGradient(s.url)
+            """<a class="tile" href="${escapeHtml(s.url)}"><div class="badge" style="background:linear-gradient(135deg,${g.first},${g.second})">${escapeHtml(s.name.firstOrNull()?.uppercaseChar()?.toString() ?: "W")}</div><span class="label">${escapeHtml(s.name)}</span></a>"""
+        }
         val bmSection = if (bms.isNotEmpty()) {
             val tiles = bms.joinToString("") { bm ->
                 val g = getAvatarGradient(bm.url)
                 """<a class="tile" href="${escapeHtml(bm.url)}"><div class="badge" style="background:linear-gradient(135deg,${g.first},${g.second})">${escapeHtml(bm.title.firstOrNull()?.uppercaseChar()?.toString() ?: "B")}</div><span class="label">${escapeHtml(bm.title)}</span></a>"""
             }
-            """<div class="sec-title">⭐ Your Bookmarks</div><div class="grid" style="margin-bottom:20px;">$tiles</div>"""
+            """<div class="sec-row"><span class="sec-title">⭐ Bookmarks</span></div><div class="grid" style="margin-bottom:18px;">$tiles</div>"""
         } else ""
+        val discSection = if (isDiscoverEnabled) {
+            """<div class="sec-row"><span class="sec-title">📰 Discover • Latest News</span><button class="tog-btn" onclick="AndroidHomeBridge.toggleDiscover()">Hide ✕</button></div><div id="newsFeed" class="news-list"><div class="news-loading">Loading latest headlines...</div></div>"""
+        } else {
+            """<div class="disc-off"><span>📰 Discover News is hidden</span><button class="tog-btn" onclick="AndroidHomeBridge.toggleDiscover()">Turn On</button></div>"""
+        }
+        val initialNews = if (isDiscoverEnabled) buildNewsJson() else "[]"
+
         return """
             <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
             <style>
               * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-              body { margin: 0; padding: 20px 18px 28px; background: $bg; color: $text; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
-              .clock-pill { background: $card; border: 1px solid $border; border-radius: 99px; padding: 6px 14px; font-size: 12px; font-weight: 700; color: $sub; margin-top: 6px; margin-bottom: 18px; }
+              body { margin: 0; padding: 18px 16px 30px; min-height: 100vh; color: $text; background: linear-gradient(160deg, $bg 0%, $bg2 100%); position: relative; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; }
+              .aura1 { position: fixed; top: -80px; left: -60px; width: 260px; height: 260px; border-radius: 50%; background: ${a1}33; filter: blur(55px); pointer-events: none; z-index: 0; }
+              .aura2 { position: fixed; bottom: -80px; right: -60px; width: 280px; height: 280px; border-radius: 50%; background: ${a2}33; filter: blur(60px); pointer-events: none; z-index: 0; }
+              .main { position: relative; z-index: 1; width: 100%; max-width: 460px; display: flex; flex-direction: column; align-items: center; }
+              .clock-pill { background: $card; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid $border; border-radius: 99px; padding: 6px 14px; font-size: 11.5px; font-weight: 700; color: $sub; margin-bottom: 16px; }
               .hero { text-align: center; margin-bottom: 18px; }
-              .orb { width: 68px; height: 68px; border-radius: 22px; margin: 0 auto 12px; background: linear-gradient(135deg, $a1, $a2); display: flex; align-items: center; justify-content: center; box-shadow: 0 12px 28px ${a1}55; font-size: 30px; color: #fff; font-weight: 900; }
-              .title { font-size: 26px; font-weight: 900; letter-spacing: -0.6px; margin: 0; background: linear-gradient(90deg, $a1, $a2); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-              .stats { display: inline-flex; gap: 8px; margin-top: 8px; font-size: 11px; font-weight: 700; color: $sub; background: $card; border: 1px solid $border; padding: 5px 12px; border-radius: 99px; }
-              .search-box { width: 100%; max-width: 440px; display: flex; background: $card; border: 1.5px solid $border; border-radius: 28px; padding: 6px 8px 6px 18px; box-shadow: 0 10px 26px rgba(0,0,0,0.07); margin-bottom: 24px; }
-              .search-box input { flex: 1; border: none; outline: none; background: transparent; color: $text; font-size: 15px; }
+              .orb { width: 66px; height: 66px; border-radius: 22px; margin: 0 auto 10px; background: linear-gradient(135deg, $a1, $a2); display: flex; align-items: center; justify-content: center; box-shadow: 0 12px 30px ${a1}55; font-size: 29px; color: #fff; font-weight: 900; }
+              .title { font-size: 24px; font-weight: 900; letter-spacing: -0.5px; margin: 0; background: linear-gradient(90deg, $a1, $a2); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+              .stats { display: inline-flex; gap: 8px; margin-top: 7px; font-size: 11px; font-weight: 700; color: $sub; background: $card; backdrop-filter: blur(12px); border: 1px solid $border; padding: 5px 12px; border-radius: 99px; }
+              .search-box { width: 100%; display: flex; background: $card; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1.5px solid $border; border-radius: 28px; padding: 6px 7px 6px 18px; box-shadow: 0 12px 28px rgba(0,0,0,0.08); margin-bottom: 22px; }
+              .search-box input { flex: 1; border: none; outline: none; background: transparent; color: $text; font-size: 14.5px; }
               .search-box button { border: none; border-radius: 22px; background: linear-gradient(135deg, $a1, $a2); color: #fff; font-weight: 800; padding: 10px 18px; font-size: 13px; }
-              .sec-title { width: 100%; max-width: 440px; font-size: 11px; font-weight: 800; color: $sub; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.7px; }
-              .grid { width: 100%; max-width: 440px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; }
-              .tile { background: $card; border: 1px solid $border; border-radius: 20px; padding: 14px 8px; text-align: center; text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; transition: transform 0.12s ease; }
-              .tile:active { transform: scale(0.94); }
-              .badge { width: 42px; height: 42px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 17px; margin-bottom: 7px; }
-              .label { font-size: 11px; font-weight: 700; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+              .sec-row { width: 100%; display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+              .sec-title { font-size: 11px; font-weight: 800; color: $sub; text-transform: uppercase; letter-spacing: 0.7px; }
+              .tog-btn { border: 1px solid $border; background: $card; color: $sub; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 99px; }
+              .grid { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+              .tile { background: $card; backdrop-filter: blur(12px); border: 1px solid $border; border-radius: 18px; padding: 12px 4px; text-align: center; text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; transition: transform 0.12s; }
+              .tile:active { transform: scale(0.93); }
+              .badge { width: 40px; height: 40px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 16px; margin-bottom: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.12); }
+              .label { font-size: 11px; font-weight: 700; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+              .news-list { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+              .news-card { background: $card; backdrop-filter: blur(12px); border: 1px solid $border; border-radius: 16px; padding: 13px 14px; text-decoration: none; color: $text; display: block; transition: transform 0.12s; }
+              .news-card:active { transform: scale(0.98); }
+              .news-src { display: inline-block; font-size: 10px; font-weight: 800; color: #fff; background: linear-gradient(135deg, $a1, $a2); padding: 2px 8px; border-radius: 99px; margin-bottom: 6px; }
+              .news-h { font-size: 13.5px; font-weight: 700; line-height: 1.4; }
+              .news-loading { width: 100%; text-align: center; padding: 18px; font-size: 12px; color: $sub; background: $card; border: 1px solid $border; border-radius: 16px; }
+              .disc-off { width: 100%; display: flex; align-items: center; justify-content: space-between; background: $card; border: 1px solid $border; border-radius: 14px; padding: 10px 14px; font-size: 12px; color: $sub; }
             </style></head><body>
-              <div id="clk" class="clock-pill">Welcome</div>
-              <div class="hero"><div class="orb">T</div><h1 class="title">Tasadduque's Browser</h1><div class="stats"><span>🛡️ ${blockedAdsCount.get()} Ads</span><span>•</span><span>⭐ ${allBms.size} Saved</span><span>•</span><span>📥 $dlCount Files</span></div></div>
-              <form class="search-box" onsubmit="goSearch(event)"><input id="q" type="text" placeholder="Search Google or type URL..." autocomplete="off"><button type="submit">Go</button></form>
-              $bmSection
-              <div class="sec-title">Quick Launch</div>
-              <div class="grid">
-                <a class="tile" href="https://www.google.com"><div class="badge" style="background:linear-gradient(135deg,#4285F4,#34A853)">G</div><span class="label">Google</span></a>
-                <a class="tile" href="https://www.youtube.com"><div class="badge" style="background:linear-gradient(135deg,#EF4444,#F97316)">Y</div><span class="label">YouTube</span></a>
-                <a class="tile" href="https://en.wikipedia.org"><div class="badge" style="background:linear-gradient(135deg,#475569,#64748B)">W</div><span class="label">Wikipedia</span></a>
-                <a class="tile" href="https://chatgpt.com"><div class="badge" style="background:linear-gradient(135deg,#10A37F,#06B6D4)">C</div><span class="label">ChatGPT</span></a>
-                <a class="tile" href="https://news.google.com"><div class="badge" style="background:linear-gradient(135deg,#F59E0B,#EF4444)">N</div><span class="label">News</span></a>
-                <a class="tile" href="https://github.com"><div class="badge" style="background:linear-gradient(135deg,$a1,$a2)">H</div><span class="label">GitHub</span></a>
+              <div class="aura1"></div><div class="aura2"></div>
+              <div class="main">
+                <div id="clk" class="clock-pill">Welcome</div>
+                <div class="hero">
+                  <div class="orb">T</div>
+                  <h1 class="title">Tasadduque's Browser</h1>
+                  <div class="stats"><span>🛡️ ${blockedAdsCount.get()} Ads</span><span>•</span><span>⭐ ${allBms.size} Saved</span><span>•</span><span>📥 $dlCount Files</span></div>
+                </div>
+                <form class="search-box" onsubmit="goSearch(event)"><input id="q" type="text" placeholder="Search Google or type URL..." autocomplete="off"><button type="submit">Go</button></form>
+                <div class="sec-row"><span class="sec-title">⚡ Top Sites</span></div>
+                <div class="grid">$topHtml</div>
+                $bmSection
+                $discSection
               </div>
               <script>
                 function updClk(){var d=new Date(),h=d.getHours(),g=h<12?'Good Morning':(h<17?'Good Afternoon':'Good Evening'),t=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),dt=d.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'});document.getElementById('clk').innerText=g+' • '+t+' • '+dt;}
                 updClk(); setInterval(updClk, 20000);
                 function goSearch(e){e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0)){window.location.href=v;}else if(v.indexOf(' ')===-1&&v.indexOf('.')>0){window.location.href='https://'+v;}else{window.location.href='https://www.google.com/search?q='+encodeURIComponent(v);}}
+                window.renderNews = function(arr){
+                  var box = document.getElementById('newsFeed'); if(!box) return;
+                  if(!arr || arr.length === 0){ box.innerHTML = '<div class="news-loading">Could not load news right now.</div>'; return; }
+                  box.innerHTML = arr.map(function(n){
+                    var d1=document.createElement('div'); d1.textContent=n.source;
+                    var d2=document.createElement('div'); d2.textContent=n.title;
+                    return '<a class="news-card" href="'+n.url.replace(/"/g,'&quot;')+'"><span class="news-src">'+d1.innerHTML+'</span><div class="news-h">'+d2.innerHTML+'</div></a>';
+                  }).join('');
+                };
+                var initN = $initialNews;
+                if(initN && initN.length > 0) window.renderNews(initN);
               </script>
             </body></html>
         """.trimIndent()
     }
-    private fun loadHomePage(webView: WebView) { webView.loadDataWithBaseURL(HOME_URL, buildHomeHtml(), "text/html", "UTF-8", HOME_URL) }
+
+    private fun loadHomePage(webView: WebView) {
+        webView.loadDataWithBaseURL(HOME_URL, buildHomeHtml(), "text/html", "UTF-8", HOME_URL)
+        if (isDiscoverEnabled) fetchDiscoverNews(webView)
+    }
     private fun showLongPressDialog(linkUrl: String?, imgUrl: String?) {
         val target = linkUrl ?: imgUrl ?: return
         val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE); dialog.setContentView(R.layout.dialog_context)
@@ -792,7 +913,7 @@ class MainActivity : AppCompatActivity() {
 
         applyWebViewDarkAndDesktop(webView)
         CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
-        webView.addJavascriptInterface(BlobBridge(), "AndroidBlobBridge")
+        webView.addJavascriptInterface(BlobBridge(), "AndroidBlobBridge"); webView.addJavascriptInterface(HomeBridge(), "AndroidHomeBridge")
 
         webView.setOnLongClickListener {
             val res = webView.hitTestResult; val type = res.type; val extra = res.extra

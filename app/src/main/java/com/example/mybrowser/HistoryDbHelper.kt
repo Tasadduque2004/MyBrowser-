@@ -4,12 +4,14 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.net.Uri
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 data class HistoryItem(val title: String, val url: String, val time: String)
 data class BookmarkItem(val title: String, val url: String)
+data class TopSite(val name: String, val url: String)
 data class DownloadItem(val id: Long, val fileName: String, val url: String, val mimeType: String, val localUri: String, val dmId: Long, val time: String)
 
 class HistoryDbHelper(context: Context) : SQLiteOpenHelper(context, "BrowserHistory.db", null, 3) {
@@ -32,6 +34,41 @@ class HistoryDbHelper(context: Context) : SQLiteOpenHelper(context, "BrowserHist
         val exists = c.moveToFirst(); c.close()
         if (!exists) db.insert("history", null, ContentValues().apply { put("title", title); put("url", url); put("visited_at", time) })
         db.close()
+    }
+    fun getTopSites(limit: Int = 8): List<TopSite> {
+        val counts = linkedMapOf<String, Int>()
+        val urls = linkedMapOf<String, String>()
+        val db = readableDatabase
+        val c = db.rawQuery("SELECT url FROM history ORDER BY id DESC LIMIT 300", null)
+        if (c.moveToFirst()) do {
+            val raw = c.getString(0) ?: continue
+            try {
+                val uri = Uri.parse(raw)
+                val host = uri.host?.lowercase() ?: continue
+                if (host == "mybrowser.local" || (host.contains("google.") && uri.path?.startsWith("/search") == true)) continue
+                val key = host.removePrefix("www.").removePrefix("m.").removePrefix("en.")
+                counts[key] = (counts[key] ?: 0) + 1
+                if (!urls.containsKey(key)) urls[key] = "https://$host"
+            } catch (_: Exception) {}
+        } while (c.moveToNext())
+        c.close(); db.close()
+
+        val sorted = counts.entries.sortedByDescending { it.value }.map { e ->
+            val label = e.key.substringBefore(".").replaceFirstChar { it.uppercase() }.ifBlank { e.key }
+            TopSite(label, urls[e.key] ?: "https://${e.key}")
+        }.toMutableList()
+
+        val defaults = listOf(
+            TopSite("Google", "https://www.google.com"), TopSite("YouTube", "https://www.youtube.com"),
+            TopSite("ChatGPT", "https://chatgpt.com"), TopSite("Wikipedia", "https://en.wikipedia.org"),
+            TopSite("News", "https://news.google.com"), TopSite("GitHub", "https://github.com"),
+            TopSite("Amazon", "https://www.amazon.in"), TopSite("Instagram", "https://www.instagram.com")
+        )
+        for (d in defaults) {
+            if (sorted.size >= limit) break
+            if (sorted.none { it.name.equals(d.name, true) }) sorted.add(d)
+        }
+        return sorted.take(limit)
     }
     fun addBookmark(title: String, url: String) {
         val db = writableDatabase
