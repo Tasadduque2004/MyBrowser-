@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using System.Xml.Linq;
@@ -22,7 +23,7 @@ namespace TasadduquesBrowser;
 
 public partial class MainWindow : Window
 {
-    private const string AppVersion = "3.9";
+    private const string AppVersion = "4.0";
     private const string HomeUrl = "https://tasadduquebrowser.local/";
     private const string VersionJsonUrl = "https://tasadduque2004.github.io/MyBrowser-/version.json";
     private const string PcZipUrl = "https://tasadduque2004.github.io/MyBrowser-/Tasadduques-Browser-PC.zip";
@@ -40,7 +41,7 @@ public partial class MainWindow : Window
     };
 
     private record SuggestItem(string Text, string Url, bool IsHistory);
-    private record NewsRow(string Title, string Url, string Source);
+    private record NewsRow(string Title, string Url, string Source, string Img);
 
     private readonly LocalDb _db = new();
     private readonly FirebaseSync _fb;
@@ -361,88 +362,136 @@ public partial class MainWindow : Window
 
     private static string Esc(string s) => (s ?? "").Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
 
-    private async Task FetchDiscoverNewsAsync(WebView2 targetWv)
+    private async Task<List<NewsRow>> ParseRssFeedAsync(string feedUrl, string defSource)
     {
-        if (_cachedNews.Count > 0 && (DateTime.UtcNow - _lastNewsFetch).TotalMinutes < 15) return;
+        var list = new List<NewsRow>();
         try
         {
-            var xml = await _http.GetStringAsync("https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en");
+            var xml = await _http.GetStringAsync(feedUrl);
             var doc = XDocument.Parse(xml);
-            var list = new List<NewsRow>();
-            foreach (var it in doc.Descendants("item").Take(8))
+            var rx = new Regex(@"src=[""'](https?://[^""']+)[""']", RegexOptions.IgnoreCase);
+            foreach (var it in doc.Descendants("item"))
             {
-                var rawT = it.Element("title")?.Value ?? "";
-                var link = it.Element("link")?.Value ?? "";
-                var src = it.Element("source")?.Value ?? "Top News";
-                var cleanT = !string.IsNullOrEmpty(src) && rawT.EndsWith(" - " + src) ? rawT[..^(src.Length + 3)] : rawT;
-                if (!string.IsNullOrWhiteSpace(cleanT) && link.StartsWith("http")) list.Add(new NewsRow(cleanT, link, src));
-            }
-            if (list.Count > 0)
-            {
-                _cachedNews.Clear(); _cachedNews.AddRange(list); _lastNewsFetch = DateTime.UtcNow;
-                if ((targetWv.Source?.ToString() ?? "").StartsWith(HomeUrl) && _discoverOn)
-                    await targetWv.CoreWebView2.ExecuteScriptAsync($"if(window.renderNews) renderNews({System.Text.Json.JsonSerializer.Serialize(_cachedNews)});");
+                if (list.Count >= 9) break;
+                var title = (it.Element("title")?.Value ?? "").Trim();
+                var link = (it.Element("link")?.Value ?? "").Trim();
+                var src = (it.Element("source")?.Value ?? defSource).Trim();
+                if (string.IsNullOrEmpty(src)) src = defSource;
+                var img = it.Element("enclosure")?.Attribute("url")?.Value
+                       ?? it.Elements().FirstOrDefault(x => x.Name.LocalName == "thumbnail" || x.Name.LocalName == "content")?.Attribute("url")?.Value
+                       ?? "";
+                if (string.IsNullOrEmpty(img))
+                {
+                    var m = rx.Match(it.Element("description")?.Value ?? "");
+                    if (m.Success) img = m.Groups[1].Value;
+                }
+                img = img.Replace("http://", "https://").Trim();
+                if (!string.IsNullOrWhiteSpace(title) && link.StartsWith("http") && img.StartsWith("http"))
+                    list.Add(new NewsRow(title, link, src, img));
             }
         }
         catch { }
+        return list;
+    }
+
+    private async Task FetchDiscoverNewsAsync(WebView2 targetWv)
+    {
+        if (_cachedNews.Count > 0 && (DateTime.UtcNow - _lastNewsFetch).TotalMinutes < 15) return;
+        var list = await ParseRssFeedAsync("https://timesofindia.indiatimes.com/rssfeedstopstories.cms", "Times of India");
+        if (list.Count == 0) list = await ParseRssFeedAsync("https://feeds.bbci.co.uk/news/world/rss.xml", "BBC News");
+        if (list.Count > 0)
+        {
+            _cachedNews.Clear(); _cachedNews.AddRange(list); _lastNewsFetch = DateTime.UtcNow;
+            if ((targetWv.Source?.ToString() ?? "").StartsWith(HomeUrl) && _discoverOn)
+                await targetWv.CoreWebView2.ExecuteScriptAsync($"if(window.renderNews) renderNews({System.Text.Json.JsonSerializer.Serialize(_cachedNews)});");
+        }
     }
 
     private string BuildHomeHtml()
     {
-        var bg1 = _dark ? "#070B14" : "#EEF2FF"; var bg2 = _dark ? "#0F172A" : "#F8FAFC";
-        var card = _dark ? "rgba(21,27,43,0.78)" : "rgba(255,255,255,0.84)";
-        var br = _dark ? "rgba(148,163,184,0.18)" : "rgba(99,102,241,0.16)";
+        var bg = _dark ? "radial-gradient(circle at 12% 10%, #1E1B4B 0%, #070B14 55%)" : "linear-gradient(155deg, #EEF2FF 0%, #F8FAFC 55%, #E0F2FE 100%)";
+        var card = _dark ? "rgba(18,24,38,0.74)" : "rgba(255,255,255,0.82)";
+        var solid = _dark ? "#141B2D" : "#FFFFFF";
+        var br = _dark ? "rgba(255,255,255,0.12)" : "rgba(15,23,42,0.08)";
         var tx = TextPri(); var sub = TextSec(); var a1 = Acc1(); var a2 = Acc2();
-        var topHtml = string.Join("", _db.GetTopSites(8).Select(s =>
-            $"<a class='tile' href='{Esc(s.Url)}'><div class='b' style='background:linear-gradient(135deg,{a1},{a2})'>{Esc((s.Name.Length > 0 ? s.Name[0].ToString() : "W").ToUpper())}</div><span>{Esc(s.Name)}</span></a>"));
+
+        string MakeTile(string name, string url)
+        {
+            var host = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : "google.com";
+            var fav = $"https://www.google.com/s2/favicons?domain={Esc(host)}&sz=64";
+            var ltr = Esc((name.Length > 0 ? name[0].ToString() : "W").ToUpper());
+            return $"<a class='tile' href='{Esc(url)}'><div class='ico'><img src='{fav}' onerror=\"this.style.display='none';this.nextElementSibling.style.display='flex'\"/><div class='fb' style='display:none;background:linear-gradient(135deg,{a1},{a2})'>{ltr}</div></div><span>{Esc(name)}</span></a>";
+        }
+
+        var topHtml = string.Join("", _db.GetTopSites(8).Select(s => MakeTile(s.Name, s.Url)));
         var bms = _db.GetAllBookmarks();
-        var bmHtml = bms.Count == 0 ? "" : "<div class='sec-row'><span class='sec-t'>⭐ Your Bookmarks</span></div><div class='grid'>" + string.Join("", bms.Take(4).Select(b =>
-            $"<a class='tile' href='{Esc(b.Url)}'><div class='b' style='background:linear-gradient(135deg,#F59E0B,#EF4444)'>{Esc((b.Title.Length > 0 ? b.Title[0].ToString() : "B").ToUpper())}</div><span>{Esc(b.Title)}</span></a>")) + "</div>";
+        var bmHtml = bms.Count == 0 ? "" : "<div class='sec-row'><span class='sec-t'>⭐ Your Bookmarks</span></div><div class='grid'>" + string.Join("", bms.Take(4).Select(b => MakeTile(b.Title, b.Url))) + "</div>";
         var discHtml = _discoverOn
-            ? "<div class='sec-row'><span class='sec-t'>📰 Discover • Latest News</span><button class='tog' onclick=\"chrome.webview.postMessage('toggle_discover')\">Hide ✕</button></div><div id='news' class='nlist'><div class='nload'>Loading latest headlines...</div></div>"
-            : "<div class='doff'><span>📰 Discover News is hidden</span><button class='tog' onclick=\"chrome.webview.postMessage('toggle_discover')\">Turn On</button></div>";
+            ? "<div class='sec-row'><span class='sec-t'>🔥 Discover • Top Stories</span><button class='tog' onclick=\"chrome.webview.postMessage('toggle_discover')\">Hide ✕</button></div><div id='news' class='nlist'><div class='nload'>Fetching top stories with photos...</div></div>"
+            : "<div class='doff'><span>📰 Discover feed is hidden</span><button class='tog' onclick=\"chrome.webview.postMessage('toggle_discover')\">Turn On</button></div>";
         var initNews = _discoverOn ? System.Text.Json.JsonSerializer.Serialize(_cachedNews) : "[]";
 
         return $@"<!DOCTYPE html><html><head><style>
             *{{box-sizing:border-box;font-family:'Segoe UI',sans-serif}}
-            body{{margin:0;padding:34px 20px 44px;min-height:100vh;background:linear-gradient(160deg,{bg1},{bg2});color:{tx};display:flex;flex-direction:column;align-items:center}}
-            .a1{{position:fixed;top:-90px;left:-70px;width:320px;height:320px;border-radius:50%;background:{a1}33;filter:blur(70px);pointer-events:none}}
-            .a2{{position:fixed;bottom:-90px;right:-70px;width:340px;height:340px;border-radius:50%;background:{a2}33;filter:blur(75px);pointer-events:none}}
-            .main{{position:relative;z-index:1;width:100%;max-width:640px;display:flex;flex-direction:column;align-items:center}}
-            .orb{{width:68px;height:68px;border-radius:22px;background:linear-gradient(135deg,{a1},{a2});display:flex;align-items:center;justify-content:center;color:#fff;font-size:32px;font-weight:900;box-shadow:0 14px 32px {a1}55;margin-bottom:12px}}
-            h1{{margin:0;font-size:28px;font-weight:900;background:linear-gradient(90deg,{a1},{a2});-webkit-background-clip:text;-webkit-text-fill-color:transparent}}
-            .stats{{margin:8px 0 22px;font-size:12px;font-weight:600;color:{sub};background:{card};backdrop-filter:blur(12px);border:1px solid {br};padding:6px 16px;border-radius:99px}}
-            .sbox{{width:100%;display:flex;background:{card};backdrop-filter:blur(14px);border:1.5px solid {br};border-radius:99px;padding:7px 8px 7px 22px;box-shadow:0 12px 30px rgba(0,0,0,0.07);margin-bottom:26px}}
+            body{{margin:0;padding:24px 24px 44px;min-height:100vh;background:{bg};background-attachment:fixed;color:{tx}}}
+            .main{{width:100%;max-width:740px;margin:0 auto}}
+            .topbar{{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}}
+            .bmini{{font-size:11px;font-weight:800;letter-spacing:.7px;text-transform:uppercase;color:{a1}}}
+            .greet{{font-size:24px;font-weight:900;margin-top:2px}}
+            .dsub{{font-size:12px;color:{sub};font-weight:600}}
+            .stats{{font-size:12px;font-weight:700;color:{sub};background:{card};backdrop-filter:blur(12px);border:1px solid {br};padding:7px 14px;border-radius:99px}}
+            .sbox{{width:100%;display:flex;align-items:center;background:{card};backdrop-filter:blur(16px);border:1.5px solid {br};border-radius:99px;padding:7px 8px 7px 16px;box-shadow:0 12px 30px rgba(0,0,0,0.07);margin-bottom:24px}}
+            .gdot{{width:24px;height:24px;border-radius:50%;margin-right:12px;background:conic-gradient(#EA4335 0 90deg,#4285F4 90deg 180deg,#34A853 180deg 270deg,#FBBC05 270deg);display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:900;flex-shrink:0}}
             .sbox input{{flex:1;border:none;outline:none;background:transparent;color:{tx};font-size:15px}}
             .sbox button{{border:none;border-radius:99px;background:linear-gradient(135deg,{a1},{a2});color:#fff;font-weight:700;padding:10px 24px;cursor:pointer}}
-            .sec-row{{width:100%;display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}}
-            .sec-t{{font-size:11px;font-weight:800;color:{sub};text-transform:uppercase;letter-spacing:.7px}}
+            .sec-row{{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}}
+            .sec-t{{font-size:11.5px;font-weight:800;color:{sub};text-transform:uppercase;letter-spacing:.7px}}
             .tog{{border:1px solid {br};background:{card};color:{sub};font-size:11px;font-weight:700;padding:4px 12px;border-radius:99px;cursor:pointer}}
-            .grid{{width:100%;display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-bottom:22px}}
-            .tile{{background:{card};backdrop-filter:blur(12px);border:1px solid {br};border-radius:16px;padding:14px 6px;text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:7px;font-size:12px;font-weight:600;transition:transform .15s}}
+            .grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-bottom:22px}}
+            .tile{{background:{card};backdrop-filter:blur(12px);border:1px solid {br};border-radius:18px;padding:14px 8px;text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:7px;font-size:12px;font-weight:700;transition:transform .15s}}
             .tile:hover{{transform:translateY(-3px);border-color:{a1}}}
-            .b{{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:16px}}
-            .tile span{{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
-            .nlist{{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:10px}}
-            .ncard{{background:{card};backdrop-filter:blur(12px);border:1px solid {br};border-radius:16px;padding:14px;text-decoration:none;color:{tx};display:block;transition:transform .15s}}
-            .ncard:hover{{transform:translateY(-2px);border-color:{a1}}}
+            .ico{{width:42px;height:42px;border-radius:14px;background:{solid};border:1px solid {br};display:flex;align-items:center;justify-content:center;overflow:hidden}}
+            .ico img{{width:24px;height:24px;border-radius:6px;object-fit:contain}}
+            .fb{{width:42px;height:42px;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:16px}}
+            .tile span{{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+            .nlist{{display:grid;grid-template-columns:1fr 1fr;gap:12px}}
+            .hero-n{{grid-column:1/-1;position:relative;border-radius:20px;overflow:hidden;height:220px;display:block;text-decoration:none;border:1px solid {br}}}
+            .hero-n img{{width:100%;height:100%;object-fit:cover;display:block}}
+            .hero-ov{{position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,0.88) 12%,rgba(0,0,0,0.12) 65%,transparent);display:flex;flex-direction:column;justify-content:flex-end;padding:18px}}
+            .hero-h{{color:#fff;font-size:18px;font-weight:800;line-height:1.35}}
+            .ncard{{background:{card};backdrop-filter:blur(12px);border:1px solid {br};border-radius:18px;overflow:hidden;text-decoration:none;color:{tx};display:flex;flex-direction:column;transition:transform .15s}}
+            .ncard:hover{{transform:translateY(-3px);border-color:{a1}}}
+            .nthumb{{width:100%;height:132px;object-fit:cover;background:{solid}}}
+            .nb{{padding:12px}}
             .nsrc{{display:inline-block;font-size:10px;font-weight:800;color:#fff;background:linear-gradient(135deg,{a1},{a2});padding:2px 8px;border-radius:99px;margin-bottom:6px}}
             .nh{{font-size:13px;font-weight:700;line-height:1.4}}
-            .nload{{grid-column:1/-1;text-align:center;padding:18px;font-size:12px;color:{sub};background:{card};border:1px solid {br};border-radius:14px}}
-            .doff{{width:100%;display:flex;justify-content:space-between;align-items:center;background:{card};border:1px solid {br};border-radius:14px;padding:10px 16px;font-size:12px;color:{sub}}}
+            .nload{{grid-column:1/-1;text-align:center;padding:20px;font-size:12.5px;color:{sub};background:{card};border:1px solid {br};border-radius:14px}}
+            .doff{{display:flex;justify-content:space-between;align-items:center;background:{card};border:1px solid {br};border-radius:14px;padding:11px 16px;font-size:12px;color:{sub}}}
         </style></head><body>
-            <div class='a1'></div><div class='a2'></div>
             <div class='main'>
-                <div class='orb'>T</div><h1>Tasadduque's Browser</h1>
-                <div class='stats'>🛡️ {_blockedAds} Ads Blocked &bull; ⭐ {bms.Count} Bookmarks &bull; 💻 Windows PC v{AppVersion}</div>
-                <form class='sbox' onsubmit='go(event)'><input id='q' placeholder='Search Google or type URL...' autofocus><button type='submit'>Search</button></form>
+                <div class='topbar'>
+                    <div><div class='bmini'>Tasadduque's Browser • PC v{AppVersion}</div><div id='gr' class='greet'>Welcome</div><div id='dt' class='dsub'>Today</div></div>
+                    <div class='stats'>🛡️ {_blockedAds} Blocked &bull; ⭐ {bms.Count} Saved</div>
+                </div>
+                <form class='sbox' onsubmit='go(event)'><div class='gdot'>G</div><input id='q' placeholder='Search Google or type URL...' autofocus><button type='submit'>Search</button></form>
                 <div class='sec-row'><span class='sec-t'>⚡ Top Sites</span></div>
                 <div class='grid'>{topHtml}</div>
                 {bmHtml}{discHtml}
             </div>
             <script>
+                function clk(){{var d=new Date(),h=d.getHours();document.getElementById('gr').innerText=(h<12?'Good Morning':(h<17?'Good Afternoon':'Good Evening'));document.getElementById('dt').innerText=d.toLocaleDateString([],{{weekday:'short',day:'numeric',month:'short'}})+' • '+d.toLocaleTimeString([],{{hour:'2-digit',minute:'2-digit'}});}}
+                clk(); setInterval(clk, 20000);
                 function go(e){{e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0))location.href=v;else if(v.indexOf(' ')===-1&&v.indexOf('.')>0)location.href='https://'+v;else location.href='https://www.google.com/search?q='+encodeURIComponent(v);}}
-                window.renderNews=function(arr){{var box=document.getElementById('news');if(!box)return;if(!arr||!arr.length){{box.innerHTML='<div class=""nload"">No news right now.</div>';return;}}box.innerHTML=arr.map(function(n){{var s=document.createElement('div');s.textContent=n.Source;var t=document.createElement('div');t.textContent=n.Title;return '<a class=""ncard"" href=""'+n.Url.replace(/""/g,'&quot;')+'""><span class=""nsrc"">'+s.innerHTML+'</span><div class=""nh"">'+t.innerHTML+'</div></a>';}}).join('');}};
+                function esc(t){{var d=document.createElement('div');d.textContent=t;return d.innerHTML;}}
+                window.renderNews=function(arr){{
+                    var box=document.getElementById('news');if(!box)return;
+                    if(!arr||!arr.length){{box.innerHTML='<div class=""nload"">No news right now.</div>';return;}}
+                    box.innerHTML=arr.map(function(n,i){{
+                        var u=n.Url.replace(/""/g,'&quot;'), im=n.Img.replace(/""/g,'&quot;');
+                        if(i===0) return '<a class=""hero-n"" href=""'+u+'""><img src=""'+im+'""/><div class=""hero-ov""><span class=""nsrc"">🔥 '+esc(n.Source)+'</span><div class=""hero-h"">'+esc(n.Title)+'</div></div></a>';
+                        return '<a class=""ncard"" href=""'+u+'""><img class=""nthumb"" src=""'+im+'""/><div class=""nb""><span class=""nsrc"">'+esc(n.Source)+'</span><div class=""nh"">'+esc(n.Title)+'</div></div></a>';
+                    }}).join('');
+                }};
                 var initN={initNews}; if(initN&&initN.length)window.renderNews(initN);
             </script>
         </body></html>";
