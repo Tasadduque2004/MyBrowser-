@@ -22,7 +22,10 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
 import android.os.Message
+import android.os.ParcelFileDescriptor
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
@@ -813,7 +816,7 @@ class MainActivity : AppCompatActivity() {
                     webView.evaluateJavascript("(function(){fetch('$dlUrl').then(function(r){return r.blob();}).then(function(b){var rd=new FileReader();rd.onloadend=function(){AndroidBlobBridge.saveBase64File(rd.result,'$safeMime','$safeName');};rd.readAsDataURL(b);}).catch(function(){AndroidBlobBridge.onBlobError();});})();", null)
                 }
                 dlUrl.startsWith("data:") -> saveDataUrlToDownloads(dlUrl, mimeType ?: "application/octet-stream", fileName)
-                dlUrl.startsWith("http://") || dlUrl.startsWith("https://") -> startSystemDownload(dlUrl, userAgent, mimeType, fileName)
+                dlUrl.startsWith("http://") || dlUrl.startsWith("https://") -> if (mimeType?.contains("pdf", true) == true || fileName.endsWith(".pdf", true)) openInlinePdf(dlUrl, userAgent, fileName) else startSystemDownload(dlUrl, userAgent, mimeType, fileName)
             }
         }
         webView.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
@@ -983,6 +986,121 @@ class MainActivity : AppCompatActivity() {
         val title = (wv.title ?: "Tasadduque_Page").replace(Regex("[^a-zA-Z0-9._-]"), "_")
         val jobName = "${title}_${System.currentTimeMillis() / 1000}"
         pm.print(jobName, wv.createPrintDocumentAdapter(jobName), PrintAttributes.Builder().build())
+    }
+    private fun saveCachedPdfToDownloads(cacheFile: File, rawFileName: String) {
+        if (!cacheFile.exists() || !ensureLegacyStoragePermission()) {
+            Toast.makeText(this, "PDF load hone dein ya Storage permission allow karein", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val finalName = rawFileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").let { if (it.endsWith(".pdf", true)) it else "$it.pdf" }
+            var savedUri = ""
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, finalName)
+                    put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                })
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { out -> cacheFile.inputStream().use { it.copyTo(out) } }
+                    savedUri = uri.toString()
+                }
+            } else {
+                @Suppress("DEPRECATION") val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (!dir.exists()) dir.mkdirs()
+                FileOutputStream(File(dir, finalName)).use { out -> cacheFile.inputStream().use { it.copyTo(out) } }
+            }
+            dbHelper.addDownload(finalName, "PDF Viewer", "application/pdf", savedUri, -1L)
+            Toast.makeText(this, "✅ Saved to Downloads: $finalName", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Save failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openInlinePdf(pdfUrl: String, userAgent: String?, fileName: String) {
+        val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE); dialog.setContentView(R.layout.dialog_pdf_viewer)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.96).toInt(), (resources.displayMetrics.heightPixels * 0.92).toInt())
+
+        val root: LinearLayout = dialog.findViewById(R.id.pdfRoot)
+        val tvTitle: TextView = dialog.findViewById(R.id.tvPdfTitle)
+        val tvPages: TextView = dialog.findViewById(R.id.tvPdfPages)
+        val btnSave: TextView = dialog.findViewById(R.id.btnPdfSave)
+        val btnClose: ImageButton = dialog.findViewById(R.id.btnPdfClose)
+        val pbPdf: ProgressBar = dialog.findViewById(R.id.pbPdf)
+        val llPages: LinearLayout = dialog.findViewById(R.id.llPdfPages)
+
+        root.background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f)
+        tvTitle.text = fileName; tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
+        tvPages.setTextColor(Color.parseColor(cTextSecondary()))
+        btnSave.background = gradientBg(accStart(), accEnd(), 12f)
+        btnClose.background = roundedBg(cPillMuted(), 16f); btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
+        animateDialogEntry(root)
+
+        val cachePdf = File(cacheDir, "inline_${System.currentTimeMillis()}.pdf")
+        var downloaded = false
+
+        btnSave.setOnClickListener {
+            if (downloaded) saveCachedPdfToDownloads(cachePdf, fileName)
+            else Toast.makeText(this, "PDF abhi load ho raha hai...", Toast.LENGTH_SHORT).show()
+        }
+        btnClose.setOnClickListener { dialog.dismiss() }
+        dialog.setOnDismissListener { cachePdf.delete() }
+        dialog.show()
+
+        Thread {
+            try {
+                val conn = URL(pdfUrl).openConnection() as HttpURLConnection
+                conn.instanceFollowRedirects = true; conn.connectTimeout = 10000; conn.readTimeout = 15000
+                CookieManager.getInstance().getCookie(pdfUrl)?.takeIf { it.isNotEmpty() }?.let { conn.setRequestProperty("Cookie", it) }
+                conn.setRequestProperty("User-Agent", userAgent ?: defaultMobileUa)
+                conn.inputStream.use { inp -> FileOutputStream(cachePdf).use { out -> inp.copyTo(out) } }
+                conn.disconnect()
+                downloaded = true
+
+                val pfd = ParcelFileDescriptor.open(cachePdf, ParcelFileDescriptor.MODE_READ_ONLY)
+                val renderer = PdfRenderer(pfd)
+                val total = renderer.pageCount
+                val showCount = minOf(total, 30)
+                runOnUiThread {
+                    pbPdf.visibility = View.GONE
+                    tvPages.text = if (total > 30) "Showing 30 of $total pages (Save for all)" else "$total Page(s)"
+                }
+
+                for (i in 0 until showCount) {
+                    if (!dialog.isShowing) break
+                    val page = renderer.openPage(i)
+                    val w = (resources.displayMetrics.widthPixels * 1.25f).toInt().coerceIn(720, 1280)
+                    val h = (w.toFloat() * page.height / page.width.coerceAtLeast(1)).toInt().coerceAtLeast(1)
+                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(Color.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    page.close()
+
+                    runOnUiThread {
+                        if (dialog.isShowing) {
+                            val iv = ImageView(this@MainActivity).apply {
+                                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                                    bottomMargin = dp(10f).toInt()
+                                }
+                                adjustViewBounds = true
+                                setImageBitmap(bmp)
+                            }
+                            llPages.addView(iv)
+                        }
+                    }
+                }
+                renderer.close(); pfd.close()
+            } catch (_: Exception) {
+                runOnUiThread {
+                    if (dialog.isShowing) {
+                        dialog.dismiss()
+                        Toast.makeText(this@MainActivity, "Inline view fail hua, file download ki ja rahi hai...", Toast.LENGTH_SHORT).show()
+                        startSystemDownload(pdfUrl, userAgent, "application/pdf", fileName)
+                    }
+                }
+            }
+        }.start()
     }
     private fun openReaderMode() {
         val wv = getCurrentWebView() ?: return; val curUrl = wv.url ?: ""
