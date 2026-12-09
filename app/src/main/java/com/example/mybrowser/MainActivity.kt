@@ -142,7 +142,7 @@ class MainActivity : AppCompatActivity() {
     private var textZoomPercent = 100
     private var accentIdx = 0
     private var isDiscoverEnabled = true
-    data class NewsItem(val title: String, val url: String, val source: String)
+    data class NewsItem(val title: String, val url: String, val source: String, val img: String)
     private val cachedNews = mutableListOf<NewsItem>()
     private var lastNewsFetchMs = 0L
     private val blockedAdsCount = AtomicInteger(0)
@@ -727,45 +727,60 @@ class MainActivity : AppCompatActivity() {
         val arr = JSONArray()
         synchronized(cachedNews) {
             for (n in cachedNews) {
-                arr.put(JSONObject().apply { put("title", n.title); put("url", n.url); put("source", n.source) })
+                arr.put(JSONObject().apply { put("title", n.title); put("url", n.url); put("source", n.source); put("img", n.img) })
             }
         }
         return arr.toString()
+    }
+
+    private fun parseRssFeed(feedUrl: String, defaultSource: String): List<NewsItem> {
+        val list = mutableListOf<NewsItem>()
+        try {
+            val conn = URL(feedUrl).openConnection() as HttpURLConnection
+            conn.connectTimeout = 6000; conn.readTimeout = 6000
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+            val xml = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val parser = XmlPullParserFactory.newInstance().newPullParser()
+            parser.setInput(StringReader(xml))
+            var ev = parser.eventType
+            var inItem = false; var title = ""; var link = ""; var img = ""; var src = defaultSource
+            val imgRx = Regex("""src=["'](https?://[^"']+)["']""", RegexOption.IGNORE_CASE)
+            while (ev != XmlPullParser.END_DOCUMENT && list.size < 10) {
+                val tag = parser.name?.lowercase() ?: ""
+                if (ev == XmlPullParser.START_TAG) {
+                    if (tag == "item") { inItem = true; title = ""; link = ""; img = ""; src = defaultSource }
+                    else if (inItem && tag == "title") title = parser.nextText()
+                    else if (inItem && tag == "link") link = parser.nextText()
+                    else if (inItem && tag == "source") src = parser.nextText().ifBlank { defaultSource }
+                    else if (inItem && (tag == "enclosure" || tag.endsWith("thumbnail") || tag.endsWith("content"))) {
+                        val u = parser.getAttributeValue(null, "url") ?: ""
+                        if (u.startsWith("http") && img.isBlank()) img = u
+                    }
+                    else if (inItem && tag == "description") {
+                        val desc = parser.nextText()
+                        if (img.isBlank()) img = imgRx.find(desc)?.groupValues?.get(1) ?: ""
+                    }
+                } else if (ev == XmlPullParser.END_TAG && tag == "item" && inItem) {
+                    inItem = false
+                    val cleanTitle = title.trim()
+                    val cleanImg = img.replace("http://", "https://").trim()
+                    if (cleanTitle.isNotEmpty() && link.startsWith("http") && cleanImg.startsWith("http")) {
+                        list.add(NewsItem(cleanTitle, link, src, cleanImg))
+                    }
+                }
+                ev = parser.next()
+            }
+        } catch (_: Exception) {}
+        return list
     }
 
     private fun fetchDiscoverNews(targetWv: WebView?) {
         val now = System.currentTimeMillis()
         if (cachedNews.isNotEmpty() && now - lastNewsFetchMs < 15 * 60 * 1000) return
         Thread {
-            val list = mutableListOf<NewsItem>()
-            try {
-                val conn = URL("https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en").openConnection() as HttpURLConnection
-                conn.connectTimeout = 5000; conn.readTimeout = 5000
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0")
-                val xml = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-                val factory = XmlPullParserFactory.newInstance()
-                val parser = factory.newPullParser()
-                parser.setInput(StringReader(xml))
-                var ev = parser.eventType
-                var inItem = false; var title = ""; var link = ""; var src = ""
-                while (ev != XmlPullParser.END_DOCUMENT && list.size < 8) {
-                    val tag = parser.name
-                    if (ev == XmlPullParser.START_TAG) {
-                        if (tag == "item") { inItem = true; title = ""; link = ""; src = "" }
-                        else if (inItem && tag == "title") title = parser.nextText()
-                        else if (inItem && tag == "link") link = parser.nextText()
-                        else if (inItem && tag == "source") src = parser.nextText()
-                    } else if (ev == XmlPullParser.END_TAG && tag == "item" && inItem) {
-                        inItem = false
-                        val cleanTitle = if (src.isNotBlank()) title.removeSuffix(" - $src").trim() else title.trim()
-                        if (cleanTitle.isNotEmpty() && link.startsWith("http")) {
-                            list.add(NewsItem(cleanTitle, link, src.ifBlank { "Top News" }))
-                        }
-                    }
-                    ev = parser.next()
-                }
-            } catch (_: Exception) {}
+            var list = parseRssFeed("https://timesofindia.indiatimes.com/rssfeedstopstories.cms", "Times of India")
+            if (list.isEmpty()) list = parseRssFeed("https://feeds.bbci.co.uk/news/world/rss.xml", "BBC News")
             if (list.isNotEmpty()) {
                 synchronized(cachedNews) { cachedNews.clear(); cachedNews.addAll(list); lastNewsFetchMs = System.currentTimeMillis() }
                 runOnUiThread {
@@ -778,90 +793,117 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildHomeHtml(): String {
-        val bg = if (isDarkMode) "#070B14" else "#EEF2FF"
-        val bg2 = if (isDarkMode) "#0F172A" else "#F8FAFC"
-        val card = if (isDarkMode) "rgba(21,27,43,0.78)" else "rgba(255,255,255,0.82)"
-        val border = if (isDarkMode) "rgba(148,163,184,0.16)" else "rgba(99,102,241,0.14)"
+        val card = if (isDarkMode) "rgba(18,24,38,0.72)" else "rgba(255,255,255,0.78)"
+        val cardSolid = if (isDarkMode) "#141B2D" else "#FFFFFF"
+        val border = if (isDarkMode) "rgba(255,255,255,0.12)" else "rgba(15,23,42,0.08)"
         val text = if (isDarkMode) "#F8FAFC" else "#0F172A"
         val sub = if (isDarkMode) "#94A3B8" else "#64748B"
         val a1 = accStart(); val a2 = accEnd()
-        val allBms = dbHelper.getAllBookmarks(); val bms = allBms.take(4); val dlCount = dbHelper.getAllDownloads().size
-        val topSites = dbHelper.getTopSites(8)
-        val topHtml = topSites.joinToString("") { s ->
+        val bms = dbHelper.getAllBookmarks().take(4)
+
+        val topHtml = dbHelper.getTopSites(8).joinToString("") { s ->
+            val host = try { Uri.parse(s.url).host ?: "google.com" } catch (_: Exception) { "google.com" }
+            val fav = "https://www.google.com/s2/favicons?domain=${escapeHtml(host)}&sz=64"
             val g = getAvatarGradient(s.url)
-            """<a class="tile" href="${escapeHtml(s.url)}"><div class="badge" style="background:linear-gradient(135deg,${g.first},${g.second})">${escapeHtml(s.name.firstOrNull()?.uppercaseChar()?.toString() ?: "W")}</div><span class="label">${escapeHtml(s.name)}</span></a>"""
+            val ltr = escapeHtml(s.name.firstOrNull()?.uppercaseChar()?.toString() ?: "W")
+            """<a class="tile" href="${escapeHtml(s.url)}"><div class="ico-wrap"><img class="fav" src="$fav" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><div class="fb" style="display:none;background:linear-gradient(135deg,${g.first},${g.second})">$ltr</div></div><span class="label">${escapeHtml(s.name)}</span></a>"""
         }
+
         val bmSection = if (bms.isNotEmpty()) {
             val tiles = bms.joinToString("") { bm ->
+                val host = try { Uri.parse(bm.url).host ?: "google.com" } catch (_: Exception) { "google.com" }
+                val fav = "https://www.google.com/s2/favicons?domain=${escapeHtml(host)}&sz=64"
                 val g = getAvatarGradient(bm.url)
-                """<a class="tile" href="${escapeHtml(bm.url)}"><div class="badge" style="background:linear-gradient(135deg,${g.first},${g.second})">${escapeHtml(bm.title.firstOrNull()?.uppercaseChar()?.toString() ?: "B")}</div><span class="label">${escapeHtml(bm.title)}</span></a>"""
+                val ltr = escapeHtml(bm.title.firstOrNull()?.uppercaseChar()?.toString() ?: "B")
+                """<a class="tile" href="${escapeHtml(bm.url)}"><div class="ico-wrap"><img class="fav" src="$fav" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><div class="fb" style="display:none;background:linear-gradient(135deg,${g.first},${g.second})">$ltr</div></div><span class="label">${escapeHtml(bm.title)}</span></a>"""
             }
-            """<div class="sec-row"><span class="sec-title">⭐ Bookmarks</span></div><div class="grid" style="margin-bottom:18px;">$tiles</div>"""
+            """<div class="sec-row"><span class="sec-title">⭐ Bookmarks</span></div><div class="grid" style="margin-bottom:16px;">$tiles</div>"""
         } else ""
+
         val discSection = if (isDiscoverEnabled) {
-            """<div class="sec-row"><span class="sec-title">📰 Discover • Latest News</span><button class="tog-btn" onclick="AndroidHomeBridge.toggleDiscover()">Hide ✕</button></div><div id="newsFeed" class="news-list"><div class="news-loading">Loading latest headlines...</div></div>"""
+            """<div class="sec-row"><span class="sec-title">🔥 Discover • Top Stories</span><button class="tog-btn" onclick="AndroidHomeBridge.toggleDiscover()">Hide ✕</button></div><div id="newsFeed" class="news-list"><div class="news-loading">Fetching top stories with photos...</div></div>"""
         } else {
-            """<div class="disc-off"><span>📰 Discover News is hidden</span><button class="tog-btn" onclick="AndroidHomeBridge.toggleDiscover()">Turn On</button></div>"""
+            """<div class="disc-off"><span>📰 Discover feed is hidden</span><button class="tog-btn" onclick="AndroidHomeBridge.toggleDiscover()">Turn On</button></div>"""
         }
         val initialNews = if (isDiscoverEnabled) buildNewsJson() else "[]"
+        val bgThemes = if (isDarkMode) {
+            "['radial-gradient(circle at 10% 10%, #312E81 0%, #090D16 55%)', 'radial-gradient(circle at 85% 15%, #0E7490 0%, #070B14 55%)', 'radial-gradient(circle at 20% 20%, #701A75 0%, #090D16 58%)', 'radial-gradient(circle at 80% 10%, #065F46 0%, #070B14 55%)']"
+        } else {
+            "['linear-gradient(155deg, #E0E7FF 0%, #F8FAFC 45%, #CFFAFE 100%)', 'linear-gradient(155deg, #DCFCE7 0%, #F8FAFC 50%, #E0F2FE 100%)', 'linear-gradient(155deg, #FCE7F3 0%, #F8FAFC 50%, #FEF3C7 100%)', 'linear-gradient(155deg, #EDE9FE 0%, #F8FAFC 50%, #E0E7FF 100%)']"
+        }
 
         return """
             <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
             <style>
               * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-              body { margin: 0; padding: 18px 16px 30px; min-height: 100vh; color: $text; background: linear-gradient(160deg, $bg 0%, $bg2 100%); position: relative; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; }
-              .aura1 { position: fixed; top: -80px; left: -60px; width: 260px; height: 260px; border-radius: 50%; background: ${a1}33; filter: blur(55px); pointer-events: none; z-index: 0; }
-              .aura2 { position: fixed; bottom: -80px; right: -60px; width: 280px; height: 280px; border-radius: 50%; background: ${a2}33; filter: blur(60px); pointer-events: none; z-index: 0; }
-              .main { position: relative; z-index: 1; width: 100%; max-width: 460px; display: flex; flex-direction: column; align-items: center; }
-              .clock-pill { background: $card; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid $border; border-radius: 99px; padding: 6px 14px; font-size: 11.5px; font-weight: 700; color: $sub; margin-bottom: 16px; }
-              .hero { text-align: center; margin-bottom: 18px; }
-              .orb { width: 66px; height: 66px; border-radius: 22px; margin: 0 auto 10px; background: linear-gradient(135deg, $a1, $a2); display: flex; align-items: center; justify-content: center; box-shadow: 0 12px 30px ${a1}55; font-size: 29px; color: #fff; font-weight: 900; }
-              .title { font-size: 24px; font-weight: 900; letter-spacing: -0.5px; margin: 0; background: linear-gradient(90deg, $a1, $a2); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-              .stats { display: inline-flex; gap: 8px; margin-top: 7px; font-size: 11px; font-weight: 700; color: $sub; background: $card; backdrop-filter: blur(12px); border: 1px solid $border; padding: 5px 12px; border-radius: 99px; }
-              .search-box { width: 100%; display: flex; background: $card; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1.5px solid $border; border-radius: 28px; padding: 6px 7px 6px 18px; box-shadow: 0 12px 28px rgba(0,0,0,0.08); margin-bottom: 22px; }
-              .search-box input { flex: 1; border: none; outline: none; background: transparent; color: $text; font-size: 14.5px; }
-              .search-box button { border: none; border-radius: 22px; background: linear-gradient(135deg, $a1, $a2); color: #fff; font-weight: 800; padding: 10px 18px; font-size: 13px; }
-              .sec-row { width: 100%; display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-              .sec-title { font-size: 11px; font-weight: 800; color: $sub; text-transform: uppercase; letter-spacing: 0.7px; }
-              .tog-btn { border: 1px solid $border; background: $card; color: $sub; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 99px; }
-              .grid { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
-              .tile { background: $card; backdrop-filter: blur(12px); border: 1px solid $border; border-radius: 18px; padding: 12px 4px; text-align: center; text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; transition: transform 0.12s; }
+              body { margin: 0; padding: 14px 14px 32px; min-height: 100vh; color: $text; background: #090D16; background-attachment: fixed; transition: background 0.35s ease; }
+              .main { width: 100%; max-width: 480px; margin: 0 auto; }
+              .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+              .brand-mini { font-size: 11px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; color: $a1; }
+              .greet { font-size: 20px; font-weight: 900; letter-spacing: -0.4px; margin-top: 1px; }
+              .date-sub { font-size: 11.5px; color: $sub; font-weight: 600; }
+              .wp-btn { background: $card; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid $border; color: $text; padding: 7px 12px; border-radius: 99px; font-size: 11.5px; font-weight: 700; }
+              .search-box { width: 100%; display: flex; align-items: center; background: $card; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1.5px solid $border; border-radius: 26px; padding: 6px 6px 6px 14px; box-shadow: 0 12px 30px rgba(0,0,0,0.08); margin-bottom: 18px; }
+              .g-dot { width: 22px; height: 22px; border-radius: 50%; margin-right: 10px; background: conic-gradient(#EA4335 0 90deg, #4285F4 90deg 180deg, #34A853 180deg 270deg, #FBBC05 270deg); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 12px; font-weight: 900; flex-shrink: 0; }
+              .search-box input { flex: 1; border: none; outline: none; background: transparent; color: $text; font-size: 14.5px; min-width: 0; }
+              .search-box button { border: none; border-radius: 20px; background: linear-gradient(135deg, $a1, $a2); color: #fff; font-weight: 800; padding: 9px 16px; font-size: 12.5px; }
+              .sec-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+              .sec-title { font-size: 11.5px; font-weight: 800; color: $sub; text-transform: uppercase; letter-spacing: 0.7px; }
+              .tog-btn { border: 1px solid $border; background: $card; color: $sub; font-size: 11px; font-weight: 700; padding: 4px 11px; border-radius: 99px; }
+              .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+              .tile { background: $card; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid $border; border-radius: 18px; padding: 11px 4px; text-align: center; text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; transition: transform 0.12s; }
               .tile:active { transform: scale(0.93); }
-              .badge { width: 40px; height: 40px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 16px; margin-bottom: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.12); }
+              .ico-wrap { width: 40px; height: 40px; border-radius: 14px; background: $cardSolid; border: 1px solid $border; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; overflow: hidden; box-shadow: 0 4px 10px rgba(0,0,0,0.06); }
+              .fav { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; }
+              .fb { width: 40px; height: 40px; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 16px; }
               .label { font-size: 11px; font-weight: 700; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-              .news-list { width: 100%; display: flex; flex-direction: column; gap: 10px; }
-              .news-card { background: $card; backdrop-filter: blur(12px); border: 1px solid $border; border-radius: 16px; padding: 13px 14px; text-decoration: none; color: $text; display: block; transition: transform 0.12s; }
+              .news-list { display: flex; flex-direction: column; gap: 11px; }
+              .hero-news { position: relative; border-radius: 20px; overflow: hidden; height: 188px; display: block; text-decoration: none; border: 1px solid $border; box-shadow: 0 10px 26px rgba(0,0,0,0.16); }
+              .hero-news img { width: 100%; height: 100%; object-fit: cover; display: block; }
+              .hero-ov { position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.88) 12%, rgba(0,0,0,0.15) 65%, transparent); display: flex; flex-direction: column; justify-content: flex-end; padding: 14px; }
+              .hero-h { color: #fff; font-size: 15px; font-weight: 800; line-height: 1.35; }
+              .news-card { background: $card; backdrop-filter: blur(12px); border: 1px solid $border; border-radius: 18px; padding: 11px; text-decoration: none; color: $text; display: flex; gap: 12px; align-items: center; }
               .news-card:active { transform: scale(0.98); }
-              .news-src { display: inline-block; font-size: 10px; font-weight: 800; color: #fff; background: linear-gradient(135deg, $a1, $a2); padding: 2px 8px; border-radius: 99px; margin-bottom: 6px; }
-              .news-h { font-size: 13.5px; font-weight: 700; line-height: 1.4; }
-              .news-loading { width: 100%; text-align: center; padding: 18px; font-size: 12px; color: $sub; background: $card; border: 1px solid $border; border-radius: 16px; }
-              .disc-off { width: 100%; display: flex; align-items: center; justify-content: space-between; background: $card; border: 1px solid $border; border-radius: 14px; padding: 10px 14px; font-size: 12px; color: $sub; }
+              .news-txt { flex: 1; min-width: 0; }
+              .news-thumb { width: 92px; height: 72px; border-radius: 12px; object-fit: cover; flex-shrink: 0; background: $cardSolid; }
+              .news-src { display: inline-block; font-size: 10px; font-weight: 800; color: #fff; background: linear-gradient(135deg, $a1, $a2); padding: 2px 8px; border-radius: 99px; margin-bottom: 5px; }
+              .news-h { font-size: 13px; font-weight: 700; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+              .news-loading { text-align: center; padding: 20px; font-size: 12.5px; color: $sub; background: $card; border: 1px solid $border; border-radius: 16px; }
+              .disc-off { display: flex; align-items: center; justify-content: space-between; background: $card; border: 1px solid $border; border-radius: 16px; padding: 11px 14px; font-size: 12px; color: $sub; }
             </style></head><body>
-              <div class="aura1"></div><div class="aura2"></div>
               <div class="main">
-                <div id="clk" class="clock-pill">Welcome</div>
-                <div class="hero">
-                  <div class="orb">T</div>
-                  <h1 class="title">Tasadduque's Browser</h1>
-                  <div class="stats"><span>🛡️ ${blockedAdsCount.get()} Ads</span><span>•</span><span>⭐ ${allBms.size} Saved</span><span>•</span><span>📥 $dlCount Files</span></div>
+                <div class="topbar">
+                  <div>
+                    <div class="brand-mini">Tasadduque's Browser • 🛡️ ${blockedAdsCount.get()}</div>
+                    <div id="greet" class="greet">Welcome</div>
+                    <div id="dtSub" class="date-sub">Today</div>
+                  </div>
+                  <button class="wp-btn" onclick="cycleBg()">🖼️ Style</button>
                 </div>
-                <form class="search-box" onsubmit="goSearch(event)"><input id="q" type="text" placeholder="Search Google or type URL..." autocomplete="off"><button type="submit">Go</button></form>
+                <form class="search-box" onsubmit="goSearch(event)"><div class="g-dot">G</div><input id="q" type="text" placeholder="Search Google or type URL..." autocomplete="off"><button type="submit">Search</button></form>
                 <div class="sec-row"><span class="sec-title">⚡ Top Sites</span></div>
                 <div class="grid">$topHtml</div>
                 $bmSection
                 $discSection
               </div>
               <script>
-                function updClk(){var d=new Date(),h=d.getHours(),g=h<12?'Good Morning':(h<17?'Good Afternoon':'Good Evening'),t=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),dt=d.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'});document.getElementById('clk').innerText=g+' • '+t+' • '+dt;}
+                var bgs = $bgThemes;
+                var bgIdx = parseInt(localStorage.getItem('tb_bg') || '0') % bgs.length;
+                document.body.style.background = bgs[bgIdx];
+                function cycleBg(){ bgIdx = (bgIdx + 1) % bgs.length; localStorage.setItem('tb_bg', bgIdx); document.body.style.background = bgs[bgIdx]; }
+                function updClk(){ var d=new Date(),h=d.getHours(); document.getElementById('greet').innerText=(h<12?'Good Morning':(h<17?'Good Afternoon':'Good Evening')); document.getElementById('dtSub').innerText=d.toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'})+' • '+d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}); }
                 updClk(); setInterval(updClk, 20000);
-                function goSearch(e){e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0)){window.location.href=v;}else if(v.indexOf(' ')===-1&&v.indexOf('.')>0){window.location.href='https://'+v;}else{window.location.href='https://www.google.com/search?q='+encodeURIComponent(v);}}
+                function goSearch(e){ e.preventDefault(); var v=document.getElementById('q').value.trim(); if(!v)return; if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0))window.location.href=v; else if(v.indexOf(' ')===-1&&v.indexOf('.')>0)window.location.href='https://'+v; else window.location.href='https://www.google.com/search?q='+encodeURIComponent(v); }
+                function esc(t){ var d=document.createElement('div'); d.textContent=t; return d.innerHTML; }
                 window.renderNews = function(arr){
                   var box = document.getElementById('newsFeed'); if(!box) return;
                   if(!arr || arr.length === 0){ box.innerHTML = '<div class="news-loading">Could not load news right now.</div>'; return; }
-                  box.innerHTML = arr.map(function(n){
-                    var d1=document.createElement('div'); d1.textContent=n.source;
-                    var d2=document.createElement('div'); d2.textContent=n.title;
-                    return '<a class="news-card" href="'+n.url.replace(/"/g,'&quot;')+'"><span class="news-src">'+d1.innerHTML+'</span><div class="news-h">'+d2.innerHTML+'</div></a>';
+                  box.innerHTML = arr.map(function(n, idx){
+                    var u = n.url.replace(/"/g,'&quot;'), im = n.img.replace(/"/g,'&quot;');
+                    if(idx === 0){
+                      return '<a class="hero-news" href="'+u+'"><img src="'+im+'" onerror="this.style.display=\'none\'" /><div class="hero-ov"><span class="news-src">🔥 '+esc(n.source)+'</span><div class="hero-h">'+esc(n.title)+'</div></div></a>';
+                    }
+                    return '<a class="news-card" href="'+u+'"><div class="news-txt"><span class="news-src">'+esc(n.source)+'</span><div class="news-h">'+esc(n.title)+'</div></div><img class="news-thumb" src="'+im+'" onerror="this.style.display=\'none\'" /></a>';
                   }).join('');
                 };
                 var initN = $initialNews;
