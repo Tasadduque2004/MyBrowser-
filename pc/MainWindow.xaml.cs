@@ -380,38 +380,6 @@ public partial class MainWindow : Window
                 var img = it.Element("enclosure")?.Attribute("url")?.Value
                        ?? it.Elements().FirstOrDefault(x => x.Name.LocalName == "thumbnail" || x.Name.LocalName == "content")?.Attribute("url")?.Value
                        ?? "";
-                if (string.IsNullOrEmpty(img))
-                {
-                    var m = rx.Match(it.Element("description")?.Value ?? "");
-                    if (m.Success) img = m.Groups[1].Value;
-                }
-                img = img.Replace("http://", "https://").Trim();
-                if (!string.IsNullOrWhiteSpace(title) && link.StartsWith("http") && img.StartsWith("http"))
-                    list.Add(new NewsRow(title, link, src, img));
-            }
-        }
-        catch { }
-        return list;
-    }
-
-    private async Task<List<NewsRow>> ParseRssFeedAsync(string feedUrl, string defSource)
-    {
-        var list = new List<NewsRow>();
-        try
-        {
-            var xml = await _http.GetStringAsync(feedUrl);
-            var doc = XDocument.Parse(xml);
-            var rx = new Regex(@"src=[""'](https?://[^""']+)[""']", RegexOptions.IgnoreCase);
-            foreach (var it in doc.Descendants("item"))
-            {
-                if (list.Count >= 9) break;
-                var title = (it.Element("title")?.Value ?? "").Trim();
-                var link = (it.Element("link")?.Value ?? "").Trim();
-                var src = (it.Element("source")?.Value ?? defSource).Trim();
-                if (string.IsNullOrEmpty(src)) src = defSource;
-                var img = it.Element("enclosure")?.Attribute("url")?.Value
-                       ?? it.Elements().FirstOrDefault(x => x.Name.LocalName == "thumbnail" || x.Name.LocalName == "content")?.Attribute("url")?.Value
-                       ?? "";
                 if (string.IsNullOrEmpty(img)) { var mt = rx.Match(it.Element("description")?.Value ?? ""); if (mt.Success) img = mt.Groups[1].Value; }
                 img = img.Replace("http://", "https://").Trim();
                 if (!string.IsNullOrWhiteSpace(title) && link.StartsWith("http") && img.StartsWith("http")) list.Add(new NewsRow(title, link, src, img));
