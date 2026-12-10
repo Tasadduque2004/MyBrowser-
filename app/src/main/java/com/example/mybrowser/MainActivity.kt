@@ -829,9 +829,7 @@ class MainActivity : AppCompatActivity() {
             """<div class="disc-off"><span>📰 Discover feed is hidden</span><button class="tog-btn" onclick="AndroidHomeBridge.toggleDiscover()">Turn On</button></div>"""
         }
         val initialNews = if (isDiscoverEnabled) buildNewsJson() else "[]"
-        val bgThemes = if (isDarkMode) {
-            "['radial-gradient(circle at 10% 10%, #312E81 0%, #090D16 55%)', 'radial-gradient(circle at 85% 15%, #0E7490 0%, #070B14 55%)', 'radial-gradient(circle at 20% 20%, #701A75 0%, #090D16 58%)', 'radial-gradient(circle at 80% 10%, #065F46 0%, #070B14 55%)']"
-        } else {
+         else {
             "['linear-gradient(155deg, #E0E7FF 0%, #F8FAFC 45%, #CFFAFE 100%)', 'linear-gradient(155deg, #DCFCE7 0%, #F8FAFC 50%, #E0F2FE 100%)', 'linear-gradient(155deg, #FCE7F3 0%, #F8FAFC 50%, #FEF3C7 100%)', 'linear-gradient(155deg, #EDE9FE 0%, #F8FAFC 50%, #E0E7FF 100%)']"
         }
 

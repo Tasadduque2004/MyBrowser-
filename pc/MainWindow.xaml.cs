@@ -394,6 +394,32 @@ public partial class MainWindow : Window
         return list;
     }
 
+    private async Task<List<NewsRow>> ParseRssFeedAsync(string feedUrl, string defSource)
+    {
+        var list = new List<NewsRow>();
+        try
+        {
+            var xml = await _http.GetStringAsync(feedUrl);
+            var doc = XDocument.Parse(xml);
+            var rx = new Regex(@"src=[""'](https?://[^""']+)[""']", RegexOptions.IgnoreCase);
+            foreach (var it in doc.Descendants("item"))
+            {
+                if (list.Count >= 9) break;
+                var title = (it.Element("title")?.Value ?? "").Trim();
+                var link = (it.Element("link")?.Value ?? "").Trim();
+                var src = (it.Element("source")?.Value ?? defSource).Trim();
+                if (string.IsNullOrEmpty(src)) src = defSource;
+                var img = it.Element("enclosure")?.Attribute("url")?.Value
+                       ?? it.Elements().FirstOrDefault(x => x.Name.LocalName == "thumbnail" || x.Name.LocalName == "content")?.Attribute("url")?.Value
+                       ?? "";
+                if (string.IsNullOrEmpty(img)) { var mt = rx.Match(it.Element("description")?.Value ?? ""); if (mt.Success) img = mt.Groups[1].Value; }
+                img = img.Replace("http://", "https://").Trim();
+                if (!string.IsNullOrWhiteSpace(title) && link.StartsWith("http") && img.StartsWith("http")) list.Add(new NewsRow(title, link, src, img));
+            }
+        } catch { }
+        return list;
+    }
+
     private async Task FetchDiscoverNewsAsync(WebView2 targetWv)
     {
         if (_cachedNews.Count > 0 && (DateTime.UtcNow - _lastNewsFetch).TotalMinutes < 15) return;
@@ -410,10 +436,8 @@ public partial class MainWindow : Window
     private string BuildHomeHtml()
     {
         var bg = _dark ? "radial-gradient(circle at 12% 10%, #1E1B4B 0%, #070B14 55%)" : "linear-gradient(155deg, #EEF2FF 0%, #F8FAFC 55%, #E0F2FE 100%)";
-        var card = _dark ? "rgba(18,24,38,0.74)" : "rgba(255,255,255,0.82)";
-        var solid = _dark ? "#141B2D" : "#FFFFFF";
-        var br = _dark ? "rgba(255,255,255,0.12)" : "rgba(15,23,42,0.08)";
-        var tx = TextPri(); var sub = TextSec(); var a1 = Acc1(); var a2 = Acc2();
+        var card = _dark ? "rgba(18,24,38,0.74)" : "rgba(255,255,255,0.82)"; var solid = _dark ? "#141B2D" : "#FFFFFF";
+        var br = _dark ? "rgba(255,255,255,0.12)" : "rgba(15,23,42,0.08)"; var tx = TextPri(); var sub = TextSec(); var a1 = Acc1(); var a2 = Acc2();
 
         string MakeTile(string name, string url)
         {
@@ -437,8 +461,7 @@ public partial class MainWindow : Window
             .main{{width:100%;max-width:740px;margin:0 auto}}
             .topbar{{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}}
             .bmini{{font-size:11px;font-weight:800;letter-spacing:.7px;text-transform:uppercase;color:{a1}}}
-            .greet{{font-size:24px;font-weight:900;margin-top:2px}}
-            .dsub{{font-size:12px;color:{sub};font-weight:600}}
+            .greet{{font-size:24px;font-weight:900;margin-top:2px}} .dsub{{font-size:12px;color:{sub};font-weight:600}}
             .stats{{font-size:12px;font-weight:700;color:{sub};background:{card};backdrop-filter:blur(12px);border:1px solid {br};padding:7px 14px;border-radius:99px}}
             .sbox{{width:100%;display:flex;align-items:center;background:{card};backdrop-filter:blur(16px);border:1.5px solid {br};border-radius:99px;padding:7px 8px 7px 16px;box-shadow:0 12px 30px rgba(0,0,0,0.07);margin-bottom:24px}}
             .gdot{{width:24px;height:24px;border-radius:50%;margin-right:12px;background:conic-gradient(#EA4335 0 90deg,#4285F4 90deg 180deg,#34A853 180deg 270deg,#FBBC05 270deg);display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:900;flex-shrink:0}}
@@ -462,36 +485,23 @@ public partial class MainWindow : Window
             .ncard{{background:{card};backdrop-filter:blur(12px);border:1px solid {br};border-radius:18px;overflow:hidden;text-decoration:none;color:{tx};display:flex;flex-direction:column;transition:transform .15s}}
             .ncard:hover{{transform:translateY(-3px);border-color:{a1}}}
             .nthumb{{width:100%;height:132px;object-fit:cover;background:{solid}}}
-            .nb{{padding:12px}}
-            .nsrc{{display:inline-block;font-size:10px;font-weight:800;color:#fff;background:linear-gradient(135deg,{a1},{a2});padding:2px 8px;border-radius:99px;margin-bottom:6px}}
+            .nb{{padding:12px}} .nsrc{{display:inline-block;font-size:10px;font-weight:800;color:#fff;background:linear-gradient(135deg,{a1},{a2});padding:2px 8px;border-radius:99px;margin-bottom:6px}}
             .nh{{font-size:13px;font-weight:700;line-height:1.4}}
             .nload{{grid-column:1/-1;text-align:center;padding:20px;font-size:12.5px;color:{sub};background:{card};border:1px solid {br};border-radius:14px}}
             .doff{{display:flex;justify-content:space-between;align-items:center;background:{card};border:1px solid {br};border-radius:14px;padding:11px 16px;font-size:12px;color:{sub}}}
         </style></head><body>
             <div class='main'>
-                <div class='topbar'>
-                    <div><div class='bmini'>Tasadduque's Browser • PC v{AppVersion}</div><div id='gr' class='greet'>Welcome</div><div id='dt' class='dsub'>Today</div></div>
-                    <div class='stats'>🛡️ {_blockedAds} Blocked &bull; ⭐ {bms.Count} Saved</div>
-                </div>
+                <div class='topbar'><div><div class='bmini'>Tasadduque's Browser • PC v{AppVersion}</div><div id='gr' class='greet'>Welcome</div><div id='dt' class='dsub'>Today</div></div><div class='stats'>🛡️ {_blockedAds} Blocked &bull; ⭐ {bms.Count} Saved</div></div>
                 <form class='sbox' onsubmit='go(event)'><div class='gdot'>G</div><input id='q' placeholder='Search Google or type URL...' autofocus><button type='submit'>Search</button></form>
                 <div class='sec-row'><span class='sec-t'>⚡ Top Sites</span></div>
-                <div class='grid'>{topHtml}</div>
-                {bmHtml}{discHtml}
+                <div class='grid'>{topHtml}</div>{bmHtml}{discHtml}
             </div>
             <script>
                 function clk(){{var d=new Date(),h=d.getHours();document.getElementById('gr').innerText=(h<12?'Good Morning':(h<17?'Good Afternoon':'Good Evening'));document.getElementById('dt').innerText=d.toLocaleDateString([],{{weekday:'short',day:'numeric',month:'short'}})+' • '+d.toLocaleTimeString([],{{hour:'2-digit',minute:'2-digit'}});}}
                 clk(); setInterval(clk, 20000);
                 function go(e){{e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0))location.href=v;else if(v.indexOf(' ')===-1&&v.indexOf('.')>0)location.href='https://'+v;else location.href='https://www.google.com/search?q='+encodeURIComponent(v);}}
                 function esc(t){{var d=document.createElement('div');d.textContent=t;return d.innerHTML;}}
-                window.renderNews=function(arr){{
-                    var box=document.getElementById('news');if(!box)return;
-                    if(!arr||!arr.length){{box.innerHTML='<div class=""nload"">No news right now.</div>';return;}}
-                    box.innerHTML=arr.map(function(n,i){{
-                        var u=n.Url.replace(/""/g,'&quot;'), im=n.Img.replace(/""/g,'&quot;');
-                        if(i===0) return '<a class=""hero-n"" href=""'+u+'""><img src=""'+im+'""/><div class=""hero-ov""><span class=""nsrc"">🔥 '+esc(n.Source)+'</span><div class=""hero-h"">'+esc(n.Title)+'</div></div></a>';
-                        return '<a class=""ncard"" href=""'+u+'""><img class=""nthumb"" src=""'+im+'""/><div class=""nb""><span class=""nsrc"">'+esc(n.Source)+'</span><div class=""nh"">'+esc(n.Title)+'</div></div></a>';
-                    }}).join('');
-                }};
+                window.renderNews=function(arr){{var box=document.getElementById('news');if(!box)return;if(!arr||!arr.length){{box.innerHTML='<div class=""nload"">No news right now.</div>';return;}}box.innerHTML=arr.map(function(n,i){{var u=n.Url.replace(/""/g,'&quot;'),im=n.Img.replace(/""/g,'&quot;');if(i===0)return '<a class=""hero-n"" href=""'+u+'""><img src=""'+im+'""/><div class=""hero-ov""><span class=""nsrc"">🔥 '+esc(n.Source)+'</span><div class=""hero-h"">'+esc(n.Title)+'</div></div></a>';return '<a class=""ncard"" href=""'+u+'""><img class=""nthumb"" src=""'+im+'""/><div class=""nb""><span class=""nsrc"">'+esc(n.Source)+'</span><div class=""nh"">'+esc(n.Title)+'</div></div></a>';}}).join('');}};
                 var initN={initNews}; if(initN&&initN.length)window.renderNews(initN);
             </script>
         </body></html>";
