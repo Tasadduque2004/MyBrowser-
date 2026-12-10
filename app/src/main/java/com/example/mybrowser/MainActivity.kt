@@ -991,6 +991,7 @@ class MainActivity : AppCompatActivity() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val targetUrl = request?.url.toString()
                 if (targetUrl.startsWith(HOME_URL)) { view?.let { loadHomePage(it) }; return true }
+                if (targetUrl.lowercase().substringBefore("?").substringBefore("#").endsWith(".pdf")) { openInlinePdf(targetUrl, null, URLUtil.guessFileName(targetUrl, null, "application/pdf")); return true }
                 if (targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) return false
                 if (targetUrl.startsWith("intent://")) {
                     return try {
@@ -1066,10 +1067,17 @@ class MainActivity : AppCompatActivity() {
                 pop.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
                         val u = req?.url.toString()
+                        if (u.lowercase().substringBefore("?").substringBefore("#").endsWith(".pdf")) { closePopupWebView(); openInlinePdf(u, null, URLUtil.guessFileName(u, null, "application/pdf")); return true }
                         if (u.startsWith("http://") || u.startsWith("https://")) return false
                         return try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))); true } catch (_: Exception) { true }
                     }
-                    override fun onPageFinished(v: WebView?, u: String?) { super.onPageFinished(v, u); CookieManager.getInstance().flush() }
+                    override fun onPageFinished(v: WebView?, u: String?) { super.onPageFinished(v, u); CookieManager.getInstance().flush(); if (!u.isNullOrEmpty()) v?.evaluateJavascript("document.contentType") { ct -> if (ct?.contains("pdf", true) == true) { closePopupWebView(); openInlinePdf(u, null, URLUtil.guessFileName(u, null, "application/pdf")) } } }
+                }
+                pop.setDownloadListener { dlUrl, ua, cd, mime, _ ->
+                    val fn = URLUtil.guessFileName(dlUrl, cd, mime)
+                    closePopupWebView()
+                    if (mime?.contains("pdf", true) == true || fn.endsWith(".pdf", true)) openInlinePdf(dlUrl, ua, fn)
+                    else if (dlUrl.startsWith("http")) startSystemDownload(dlUrl, ua, mime, fn)
                 }
                 pop.webChromeClient = object : WebChromeClient() { override fun onCloseWindow(window: WebView?) { closePopupWebView() } }
                 webContainer.addView(pop); popupWebView = pop
@@ -1231,10 +1239,20 @@ class MainActivity : AppCompatActivity() {
 
         Thread {
             try {
-                val conn = URL(pdfUrl).openConnection() as HttpURLConnection
-                conn.instanceFollowRedirects = true; conn.connectTimeout = 12000; conn.readTimeout = 20000
-                CookieManager.getInstance().getCookie(pdfUrl)?.takeIf { it.isNotEmpty() }?.let { conn.setRequestProperty("Cookie", it) }
-                conn.setRequestProperty("User-Agent", userAgent ?: defaultMobileUa)
+                var curUrl = pdfUrl
+                var conn: HttpURLConnection
+                var hops = 0
+                while (true) {
+                    conn = URL(curUrl).openConnection() as HttpURLConnection
+                    conn.instanceFollowRedirects = false; conn.connectTimeout = 12000; conn.readTimeout = 20000
+                    CookieManager.getInstance().getCookie(curUrl)?.takeIf { it.isNotEmpty() }?.let { conn.setRequestProperty("Cookie", it) }
+                    conn.setRequestProperty("User-Agent", userAgent ?: defaultMobileUa)
+                    val code = conn.responseCode
+                    if (code in listOf(301, 302, 303, 307, 308) && hops < 6) {
+                        val loc = conn.getHeaderField("Location") ?: break
+                        conn.disconnect(); curUrl = URL(URL(curUrl), loc).toString(); hops++
+                    } else break
+                }
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 conn.inputStream.use { inp -> FileOutputStream(cachePdf).use { out -> inp.copyTo(out) } }
                 conn.disconnect()
