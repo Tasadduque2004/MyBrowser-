@@ -62,6 +62,19 @@
                 <TextView android:id="@+id/tvMenuFindLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔍 Find" android:textSize="12sp" android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:orientation="horizontal">
+            <LinearLayout android:id="@+id/btnMenuNotes" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="4dp" android:layout_weight="1" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="horizontal" android:paddingVertical="11dp">
+                <TextView android:id="@+id/tvMenuNotesLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📝 Quick Notes" android:textSize="12.5sp" android:textStyle="bold" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/btnMenuClearCache" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_weight="1" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="horizontal" android:paddingVertical="11dp">
+                <TextView android:id="@+id/tvMenuClearCacheLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🧹 Clear Cache" android:textSize="12.5sp" android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/btnMenuSearchEngine" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:padding="12dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🌐" android:textSize="18sp" />
+            <TextView android:id="@+id/tvMenuEngineLabel" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:text="Search Engine" android:textSize="13sp" android:textStyle="bold" />
+            <TextView android:id="@+id/tvMenuEngineValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingHorizontal="10dp" android:paddingVertical="4dp" android:text="Google" android:textColor="#FFFFFF" android:textSize="11sp" android:textStyle="bold" />
+        </LinearLayout>
         <LinearLayout android:id="@+id/btnMenuAdBlock" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:padding="12dp">
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🚫" android:textSize="18sp" />
             <TextView android:id="@+id/tvMenuAdBlockLabel" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:text="Ad Blocker" android:textSize="13sp" android:textStyle="bold" />

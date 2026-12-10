@@ -80,6 +80,7 @@ import kotlin.math.abs
 class MainActivity : AppCompatActivity() {
 
     data class AccentPreset(val name: String, val startHex: String, val endHex: String)
+    data class EnginePreset(val name: String, val searchUrl: String)
     data class SuggestionItem(val text: String, val url: String, val isHistory: Boolean)
     data class NewsItem(val title: String, val url: String, val source: String, val img: String)
 
@@ -103,10 +104,20 @@ class MainActivity : AppCompatActivity() {
             AccentPreset("Violet", "#8B5CF6", "#EC4899"),
             AccentPreset("Cobalt", "#2563EB", "#38BDF8")
         )
+        private val ENGINES = listOf(
+            EnginePreset("Google", "https://www.google.com/search?q="),
+            EnginePreset("DuckDuckGo", "https://duckduckgo.com/?q="),
+            EnginePreset("Bing", "https://www.bing.com/search?q="),
+            EnginePreset("Brave", "https://search.brave.com/search?q=")
+        )
     }
 
     private lateinit var rootLayout: LinearLayout
     private lateinit var fullscreenContainer: FrameLayout
+    private lateinit var llTopBar: LinearLayout
+    private lateinit var btnTopHome: TextView
+    private lateinit var tvTopDomain: TextView
+    private lateinit var tvTopShield: TextView
     private lateinit var llUrlPill: LinearLayout
     private lateinit var ivSecurity: ImageView
     private lateinit var etUrl: EditText
@@ -123,6 +134,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var webContainer: FrameLayout
     private lateinit var lvSuggestions: ListView
+    private lateinit var btnScrollTop: TextView
     private lateinit var llBottomOuter: LinearLayout
     private lateinit var llBottomDock: LinearLayout
     private lateinit var btnBack: ImageButton
@@ -136,6 +148,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var firestore: FirebaseFirestore
 
     private val tabs = mutableListOf<WebView>()
+    private val closedTabs = mutableListOf<String>()
     private val loadingTabs = mutableSetOf<WebView>()
     private var currentTabIndex = -1
     private var isDarkMode = false
@@ -144,9 +157,12 @@ class MainActivity : AppCompatActivity() {
     private var isDiscoverEnabled = true
     private var textZoomPercent = 100
     private var accentIdx = 0
+    private var engineIdx = 0
+    private var newsCategory = "top"
     private val blockedAdsCount = AtomicInteger(0)
     private val cachedNews = mutableListOf<NewsItem>()
     private var lastNewsFetchMs = 0L
+    private var lastNewsCat = ""
     private var lastPdfUrl = ""
     private var lastPdfMs = 0L
 
@@ -221,7 +237,21 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, if (isDiscoverEnabled) "📰 Discover News ON" else "Discover Hidden", Toast.LENGTH_SHORT).show()
             }
         }
+        @JavascriptInterface fun loadCategory(cat: String) {
+            runOnUiThread {
+                val cur = getCurrentWebView() ?: return@runOnUiThread
+                if (cur.url?.startsWith(HOME_URL) != true) return@runOnUiThread
+                newsCategory = cat
+                fetchDiscoverNews(cur, force = true)
+            }
+        }
+        @JavascriptInterface fun openNotes() {
+            runOnUiThread {
+                if (getCurrentWebView()?.url?.startsWith(HOME_URL) == true) showNotesDialog()
+            }
+        }
     }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val prefs = getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE)
         isDarkMode = prefs.getBoolean("dark_mode_v2", false)
@@ -229,6 +259,7 @@ class MainActivity : AppCompatActivity() {
         isDiscoverEnabled = prefs.getBoolean("discover_enabled", true)
         textZoomPercent = prefs.getInt("text_zoom", 100)
         accentIdx = prefs.getInt("accent_idx", 0).coerceIn(ACCENTS.indices)
+        engineIdx = prefs.getInt("engine_idx", 0).coerceIn(ENGINES.indices)
         AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
 
         super.onCreate(savedInstanceState)
@@ -236,6 +267,8 @@ class MainActivity : AppCompatActivity() {
 
         dbHelper = HistoryDbHelper(this); auth = FirebaseAuth.getInstance(); firestore = FirebaseFirestore.getInstance()
         rootLayout = findViewById(R.id.rootLayout); fullscreenContainer = findViewById(R.id.fullscreenContainer)
+        llTopBar = findViewById(R.id.llTopBar); btnTopHome = findViewById(R.id.btnTopHome)
+        tvTopDomain = findViewById(R.id.tvTopDomain); tvTopShield = findViewById(R.id.tvTopShield)
         llUrlPill = findViewById(R.id.llUrlPill); ivSecurity = findViewById(R.id.ivSecurity)
         etUrl = findViewById(R.id.etUrl); btnClearUrl = findViewById(R.id.btnClearUrl)
         btnQr = findViewById(R.id.btnQr); btnVoice = findViewById(R.id.btnVoice)
@@ -244,6 +277,7 @@ class MainActivity : AppCompatActivity() {
         btnFindPrev = findViewById(R.id.btnFindPrev); btnFindNext = findViewById(R.id.btnFindNext)
         btnFindClose = findViewById(R.id.btnFindClose); progressBar = findViewById(R.id.progressBar)
         webContainer = findViewById(R.id.webContainer); lvSuggestions = findViewById(R.id.lvSuggestions)
+        btnScrollTop = findViewById(R.id.btnScrollTop)
         llBottomOuter = findViewById(R.id.llBottomOuter); llBottomDock = findViewById(R.id.llBottomDock)
         btnBack = findViewById(R.id.btnBack); btnForward = findViewById(R.id.btnForward)
         ivNewTab = findViewById(R.id.ivNewTab); tvTabCount = findViewById(R.id.tvTabCount)
@@ -256,16 +290,34 @@ class MainActivity : AppCompatActivity() {
 
         val incomingUrl = extractIncomingUrl(intent)
         val savedUrls = savedInstanceState?.getStringArrayList("saved_tabs")
+        val sessionUrls = dbHelper.getSessionTabs()
         if (!savedUrls.isNullOrEmpty()) {
             for (u in savedUrls) createNewTab(u)
             val idx = savedInstanceState.getInt("saved_tab_index", 0)
             if (idx in tabs.indices) switchToTab(idx)
             if (incomingUrl != null) createNewTab(incomingUrl)
-        } else createNewTab(incomingUrl ?: HOME_URL)
+        } else if (incomingUrl != null) {
+            createNewTab(incomingUrl)
+        } else if (sessionUrls.isNotEmpty()) {
+            for (u in sessionUrls.take(6)) createNewTab(u)
+            val lastIdx = prefs.getInt("last_tab_idx", 0).coerceIn(tabs.indices)
+            switchToTab(lastIdx)
+        } else {
+            createNewTab(HOME_URL)
+        }
 
         val isGuest = prefs.getBoolean("guest_mode", false)
         if (auth.currentUser == null && !isGuest) showAuthDialog()
         else { if (auth.currentUser != null) syncFromCloud(); checkForAppUpdate(false) }
+
+        btnTopHome.setOnClickListener { animateTap(it); getCurrentWebView()?.let { wv -> loadHomePage(wv) } }
+        tvTopDomain.setOnClickListener { etUrl.requestFocus(); (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(etUrl, InputMethodManager.SHOW_IMPLICIT) }
+        tvTopShield.setOnClickListener {
+            isAdBlockEnabled = !isAdBlockEnabled; prefs.edit().putBoolean("ad_block", isAdBlockEnabled).apply()
+            applyTheme(); getCurrentWebView()?.let { if (it.url?.startsWith(HOME_URL) == false) it.reload() }
+            Toast.makeText(this, if (isAdBlockEnabled) "🚫 Ad Blocker ON" else "Ad Blocker OFF", Toast.LENGTH_SHORT).show()
+        }
+        btnScrollTop.setOnClickListener { animateTap(it); getCurrentWebView()?.scrollTo(0, 0); btnScrollTop.visibility = View.GONE }
 
         etUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -292,18 +344,11 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) {}
         })
         btnClearUrl.setOnClickListener { etUrl.setText(""); etUrl.requestFocus(); updateSuggestions("") }
-        btnQr.setOnClickListener {
-            animateTap(it)
-            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) launchQrScanner()
-            else cameraPermForQr.launch(Manifest.permission.CAMERA)
-        }
+        btnQr.setOnClickListener { animateTap(it); if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) launchQrScanner() else cameraPermForQr.launch(Manifest.permission.CAMERA) }
         btnVoice.setOnClickListener {
             animateTap(it)
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_PROMPT, "Bol kar search karein...")
-            }
-            try { voiceLauncher.launch(intent) } catch (_: Exception) { Toast.makeText(this, "Voice search unavailable", Toast.LENGTH_SHORT).show() }
+            try { voiceLauncher.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply { putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); putExtra(RecognizerIntent.EXTRA_PROMPT, "Bol kar search karein...") }) }
+            catch (_: Exception) { Toast.makeText(this, "Voice search unavailable", Toast.LENGTH_SHORT).show() }
         }
         etFindQuery.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -338,7 +383,6 @@ class MainActivity : AppCompatActivity() {
             }
         })
     }
-
     private fun updateUrlBarButtons(hasFocus: Boolean, hasText: Boolean) {
         val showClear = hasFocus && hasText
         btnClearUrl.visibility = if (showClear) View.VISIBLE else View.GONE
@@ -427,7 +471,9 @@ class MainActivity : AppCompatActivity() {
         if (url.isNullOrEmpty()) return null
         return try {
             val uri = Uri.parse(url); val host = uri.host ?: ""
-            if (host.contains("google.") && uri.path?.startsWith("/search") == true) uri.getQueryParameter("q")?.takeIf { it.isNotBlank() } else null
+            if ((host.contains("google.") || host.contains("bing.") || host.contains("brave.")) && uri.path?.contains("/search") == true) uri.getQueryParameter("q")?.takeIf { it.isNotBlank() }
+            else if (host.contains("duckduckgo.com")) uri.getQueryParameter("q")?.takeIf { it.isNotBlank() }
+            else null
         } catch (_: Exception) { null }
     }
 
@@ -569,10 +615,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openInlinePdf(pdfUrl: String, userAgent: String?, fileName: String) {
-        val now = System.currentTimeMillis()
-        if (pdfUrl == lastPdfUrl && now - lastPdfMs < 2500) return
+        val now = System.currentTimeMillis(); if (pdfUrl == lastPdfUrl && now - lastPdfMs < 2500) return
         lastPdfUrl = pdfUrl; lastPdfMs = now
-
         val dialog = Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE); dialog.setContentView(R.layout.dialog_pdf_viewer)
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -582,7 +626,6 @@ class MainActivity : AppCompatActivity() {
         val tvPages: TextView = dialog.findViewById(R.id.tvPdfPages); val btnSave: TextView = dialog.findViewById(R.id.btnPdfSave)
         val btnClose: ImageButton = dialog.findViewById(R.id.btnPdfClose); val pbPdf: ProgressBar = dialog.findViewById(R.id.pbPdf)
         val lvPages: ListView = dialog.findViewById(R.id.lvPdfPages)
-
         root.setBackgroundColor(Color.parseColor(cBgMain())); tvTitle.text = fileName; tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
         tvPages.setTextColor(Color.parseColor(cTextSecondary())); btnSave.background = gradientBg(accStart(), accEnd(), 12f)
         btnClose.background = roundedBg(cPillMuted(), 17f); btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
@@ -590,15 +633,11 @@ class MainActivity : AppCompatActivity() {
         val cachePdf = File(cacheDir, "inline_${System.currentTimeMillis()}.pdf")
         var downloaded = false; var pfd: ParcelFileDescriptor? = null; var renderer: PdfRenderer? = null
         val pdfLock = Any(); val pageExec = Executors.newSingleThreadExecutor(); val bmpCache = LruCache<Int, Bitmap>(5)
-
         btnSave.setOnClickListener { if (downloaded) saveCachedPdfToDownloads(cachePdf, fileName) else Toast.makeText(this, "PDF abhi load ho raha hai...", Toast.LENGTH_SHORT).show() }
         btnClose.setOnClickListener { dialog.dismiss() }
         dialog.setOnDismissListener {
             pageExec.shutdownNow()
-            synchronized(pdfLock) {
-                try { renderer?.close() } catch (_: Exception) {}; try { pfd?.close() } catch (_: Exception) {}
-                renderer = null; pfd = null; bmpCache.evictAll(); cachePdf.delete()
-            }
+            synchronized(pdfLock) { try { renderer?.close() } catch (_: Exception) {}; try { pfd?.close() } catch (_: Exception) {}; renderer = null; pfd = null; bmpCache.evictAll(); cachePdf.delete() }
         }
         dialog.show()
 
@@ -612,23 +651,18 @@ class MainActivity : AppCompatActivity() {
                     conn.setRequestProperty("User-Agent", userAgent ?: defaultMobileUa)
                     val code = conn.responseCode
                     if (code in listOf(301, 302, 303, 307, 308) && hops < 6) {
-                        val loc = conn.getHeaderField("Location") ?: break
-                        conn.disconnect(); curUrl = URL(URL(curUrl), loc).toString(); hops++
+                        val loc = conn.getHeaderField("Location") ?: break; conn.disconnect(); curUrl = URL(URL(curUrl), loc).toString(); hops++
                     } else break
                 }
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
-                conn.inputStream.use { inp -> FileOutputStream(cachePdf).use { out -> inp.copyTo(out) } }
-                conn.disconnect()
-                val hdr = ByteArray(4); cachePdf.inputStream().use { it.read(hdr) }
-                if (String(hdr) != "%PDF") throw Exception("Not PDF")
+                conn.inputStream.use { inp -> FileOutputStream(cachePdf).use { out -> inp.copyTo(out) } }; conn.disconnect()
+                val hdr = ByteArray(4); cachePdf.inputStream().use { it.read(hdr) }; if (String(hdr) != "%PDF") throw Exception("Not PDF")
                 downloaded = true
-
                 val fd = ParcelFileDescriptor.open(cachePdf, ParcelFileDescriptor.MODE_READ_ONLY); val r = PdfRenderer(fd)
                 pfd = fd; renderer = r; val total = r.pageCount
                 val screenW = (resources.displayMetrics.widthPixels - dp(20f).toInt()).coerceAtLeast(320); val renderW = screenW.coerceAtMost(1080)
                 val pageHeights = IntArray(total)
                 for (i in 0 until total) { val pg = r.openPage(i); pageHeights[i] = (screenW.toFloat() * pg.height / pg.width.coerceAtLeast(1)).toInt().coerceAtLeast(200); pg.close() }
-
                 runOnUiThread {
                     if (!dialog.isShowing) return@runOnUiThread
                     pbPdf.visibility = View.GONE; tvPages.text = "$total Page(s) • Scroll to read"
@@ -644,8 +678,7 @@ class MainActivity : AppCompatActivity() {
                                 pageExec.execute {
                                     var bmp: Bitmap? = null
                                     synchronized(pdfLock) {
-                                        val rr = renderer ?: return@synchronized
-                                        if (!dialog.isShowing || pos >= rr.pageCount) return@synchronized
+                                        val rr = renderer ?: return@synchronized; if (!dialog.isShowing || pos >= rr.pageCount) return@synchronized
                                         val pg = rr.openPage(pos); val h = (renderW.toFloat() * pg.height / pg.width.coerceAtLeast(1)).toInt().coerceAtLeast(1)
                                         val b = Bitmap.createBitmap(renderW, h, Bitmap.Config.ARGB_8888); b.eraseColor(Color.WHITE)
                                         pg.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); pg.close(); bmpCache.put(pos, b); bmp = b
@@ -658,13 +691,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } catch (_: Exception) {
-                runOnUiThread {
-                    if (dialog.isShowing) {
-                        dialog.dismiss()
-                        Toast.makeText(this@MainActivity, "PDF open nahi ho saka, download try karein", Toast.LENGTH_SHORT).show()
-                        startSystemDownload(pdfUrl, userAgent, "application/pdf", fileName)
-                    }
-                }
+                runOnUiThread { if (dialog.isShowing) { dialog.dismiss(); Toast.makeText(this@MainActivity, "PDF open nahi ho saka, download try karein", Toast.LENGTH_SHORT).show(); startSystemDownload(pdfUrl, userAgent, "application/pdf", fileName) } }
             }
         }.start()
     }
@@ -691,12 +718,17 @@ class MainActivity : AppCompatActivity() {
         val secColor = Color.parseColor(cTextSecondary()); val mutedIconColor = Color.parseColor(if (isDarkMode) "#E2E8F0" else "#334155")
         window.statusBarColor = bgColor; window.navigationBarColor = bgColor
         @Suppress("DEPRECATION") window.decorView.systemUiVisibility = if (isDarkMode) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-        rootLayout.setBackgroundColor(bgColor); llBottomOuter.setBackgroundColor(bgColor)
-        llUrlPill.background = roundedBg(cSurface(), 24f, cCardStroke(), 1.2f); lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
+        rootLayout.setBackgroundColor(bgColor); llTopBar.setBackgroundColor(bgColor); llBottomOuter.setBackgroundColor(bgColor)
+        tvTopDomain.setTextColor(textColor)
+        tvTopShield.background = roundedBg(if (isAdBlockEnabled) "#10B981" else cPillMuted(), 13f)
+        tvTopShield.setTextColor(if (isAdBlockEnabled) Color.WHITE else textColor)
+        tvTopShield.text = "🛡️ ${blockedAdsCount.get()}"
+        llUrlPill.background = roundedBg(cBgMain(), 20f, cCardStroke(), 1f); lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
         llFindBar.background = roundedBg(cSurface(), 0f, cCardStroke(), 1f); etFindQuery.setTextColor(textColor); etFindQuery.setHintTextColor(secColor); tvFindCount.setTextColor(secColor)
         btnFindPrev.setTextColor(textColor); btnFindNext.setTextColor(textColor); btnFindClose.setColorFilter(secColor)
-        llBottomDock.background = roundedBg(cSurface(), 28f, cCardStroke(), 1.2f); ivNewTab.background = gradientBg(accStart(), accEnd(), 19f)
-        tvTabCount.background = roundedBg(cSurface(), 7f, accStart(), 1.8f); tvTabCount.setTextColor(Color.parseColor(accStart()))
+        llBottomDock.background = roundedBg(cSurface(), 27f, cCardStroke(), 1.2f); ivNewTab.background = gradientBg(accStart(), accEnd(), 16f)
+        btnScrollTop.background = gradientBg(accStart(), accEnd(), 18f)
+        tvTabCount.background = roundedBg(cSurface(), 6f, accStart(), 1.8f); tvTabCount.setTextColor(Color.parseColor(accStart()))
         etUrl.setTextColor(textColor); etUrl.setHintTextColor(secColor); btnQr.setColorFilter(Color.parseColor(accStart())); btnVoice.setColorFilter(Color.parseColor(accStart()))
         btnBack.setColorFilter(mutedIconColor); btnForward.setColorFilter(mutedIconColor); btnRefresh.setColorFilter(mutedIconColor)
         btnClearUrl.setColorFilter(secColor); btnHistory.setColorFilter(mutedIconColor); btnMenu.setColorFilter(mutedIconColor); ivNewTab.setColorFilter(Color.WHITE)
@@ -725,6 +757,8 @@ class MainActivity : AppCompatActivity() {
     private fun updateNavButtons() {
         val wv = getCurrentWebView(); btnBack.alpha = if (wv?.canGoBack() == true) 1.0f else 0.3f; btnForward.alpha = if (wv?.canGoForward() == true) 1.0f else 0.3f
         val cur = wv?.url ?: ""
+        tvTopDomain.text = if (cur.startsWith(HOME_URL) || cur.isEmpty()) "Tasadduque's Browser" else (getDisplayUrl(cur).ifBlank { cur })
+        tvTopShield.text = "🛡️ ${blockedAdsCount.get()}"
         ivSecurity.setImageResource(if (cur.startsWith("https://") && !cur.startsWith(HOME_URL)) R.drawable.ic_lock else R.drawable.ic_globe)
         btnRefresh.setImageResource(if (wv != null && wv in loadingTabs) R.drawable.ic_close else R.drawable.ic_refresh)
     }
@@ -788,8 +822,7 @@ class MainActivity : AppCompatActivity() {
                         val desc = parser.nextText(); if (img.isBlank()) img = imgRx.find(desc)?.groupValues?.get(1) ?: ""
                     }
                 } else if (ev == XmlPullParser.END_TAG && tag == "item" && inItem) {
-                    inItem = false
-                    val cleanImg = img.replace("http://", "https://").trim()
+                    inItem = false; val cleanImg = img.replace("http://", "https://").trim()
                     if (title.isNotBlank() && link.startsWith("http") && cleanImg.startsWith("http")) list.add(NewsItem(title.trim(), link, src, cleanImg))
                 }
                 ev = parser.next()
@@ -798,67 +831,83 @@ class MainActivity : AppCompatActivity() {
         return list
     }
 
-    private fun fetchDiscoverNews(targetWv: WebView?) {
+    private fun fetchDiscoverNews(targetWv: WebView?, force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (cachedNews.isNotEmpty() && now - lastNewsFetchMs < 15 * 60 * 1000) return
+        if (!force && cachedNews.isNotEmpty() && lastNewsCat == newsCategory && now - lastNewsFetchMs < 15 * 60 * 1000) return
+        val cat = newsCategory
         Thread {
-            var list = parseRssFeed("https://timesofindia.indiatimes.com/rssfeedstopstories.cms", "Times of India")
+            val (feedUrl, defSrc) = when (cat) {
+                "tech" -> "https://timesofindia.indiatimes.com/rssfeeds/66949542.cms" to "TOI Tech"
+                "sports" -> "https://timesofindia.indiatimes.com/rssfeeds/4719148.cms" to "TOI Sports"
+                "business" -> "https://timesofindia.indiatimes.com/rssfeeds/1898055.cms" to "TOI Business"
+                else -> "https://timesofindia.indiatimes.com/rssfeedstopstories.cms" to "Times of India"
+            }
+            var list = parseRssFeed(feedUrl, defSrc)
             if (list.isEmpty()) list = parseRssFeed("https://feeds.bbci.co.uk/news/world/rss.xml", "BBC News")
             if (list.isNotEmpty()) {
-                synchronized(cachedNews) { cachedNews.clear(); cachedNews.addAll(list); lastNewsFetchMs = System.currentTimeMillis() }
+                synchronized(cachedNews) { cachedNews.clear(); cachedNews.addAll(list); lastNewsFetchMs = System.currentTimeMillis(); lastNewsCat = cat }
                 runOnUiThread { if (targetWv != null && targetWv.url?.startsWith(HOME_URL) == true && isDiscoverEnabled) targetWv.evaluateJavascript("if(window.renderNews) renderNews(${buildNewsJson()});", null) }
             }
         }.start()
     }
 
     private fun buildHomeHtml(): String {
-        val bg = if (isDarkMode) "radial-gradient(circle at 15% 8%, #1E1B4B 0%, #070B14 58%)" else "linear-gradient(155deg, #EEF2FF 0%, #F8FAFC 52%, #E0F2FE 100%)"
-        val card = if (isDarkMode) "rgba(18,24,38,0.74)" else "rgba(255,255,255,0.82)"
+        val bg = if (isDarkMode) "radial-gradient(circle at 12% 8%, #064E3B 0%, #070B14 45%, #1E1B4B 100%)" else "linear-gradient(155deg, #ECFEFF 0%, #F8FAFC 48%, #EDE9FE 100%)"
+        val card = if (isDarkMode) "rgba(18,25,42,0.78)" else "rgba(255,255,255,0.85)"
         val solid = if (isDarkMode) "#141B2D" else "#FFFFFF"
-        val border = if (isDarkMode) "rgba(255,255,255,0.12)" else "rgba(15,23,42,0.08)"
+        val border = if (isDarkMode) "rgba(255,255,255,0.11)" else "rgba(15,23,42,0.08)"
         val text = if (isDarkMode) "#F8FAFC" else "#0F172A"; val sub = if (isDarkMode) "#94A3B8" else "#64748B"
-        val a1 = accStart(); val a2 = accEnd(); val bms = dbHelper.getAllBookmarks().take(4)
+        val a1 = accStart(); val a2 = accEnd(); val bms = dbHelper.getAllBookmarks().take(6)
 
         fun makeTile(name: String, url: String): String {
             val host = try { Uri.parse(url).host ?: "google.com" } catch (_: Exception) { "google.com" }
             val fav = "https://www.google.com/s2/favicons?domain=${escapeHtml(host)}&sz=64"
             val g = getAvatarGradient(url); val ltr = escapeHtml(name.firstOrNull()?.uppercaseChar()?.toString() ?: "W")
-            return """<a class="tile" href="${escapeHtml(url)}"><div class="ico-wrap"><img class="fav" src="$fav" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><div class="fb" style="display:none;background:linear-gradient(135deg,${g.first},${g.second})">$ltr</div></div><span class="label">${escapeHtml(name)}</span></a>"""
+            return """<a class="rail-tile" href="${escapeHtml(url)}"><div class="ico-wrap"><img class="fav" src="$fav" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><div class="fb" style="display:none;background:linear-gradient(135deg,${g.first},${g.second})">$ltr</div></div><span class="label">${escapeHtml(name)}</span></a>"""
         }
 
         val topHtml = dbHelper.getTopSites(8).joinToString("") { makeTile(it.name, it.url) }
-        val bmSection = if (bms.isNotEmpty()) """<div class="sec-row"><span class="sec-title">⭐ Bookmarks</span></div><div class="grid" style="margin-bottom:16px;">${bms.joinToString("") { makeTile(it.title, it.url) }}</div>""" else ""
-        val discSection = if (isDiscoverEnabled) """<div class="sec-row"><span class="sec-title">🔥 Discover • Top Stories</span><button class="tog-btn" onclick="AndroidHomeBridge.toggleDiscover()">Hide ✕</button></div><div id="newsFeed" class="news-list"><div class="news-loading">Fetching top stories with photos...</div></div>"""
-        else """<div class="disc-off"><span>📰 Discover feed is hidden</span><button class="tog-btn" onclick="AndroidHomeBridge.toggleDiscover()">Turn On</button></div>"""
+        val bmSection = if (bms.isNotEmpty()) """<div class="sec-row"><span class="sec-title">⭐ Bookmarks</span></div><div class="rail" style="margin-bottom:18px;">${bms.joinToString("") { makeTile(it.title, it.url) }}</div>""" else ""
+        fun catChip(id: String, label: String): String {
+            val act = if (newsCategory == id) " active" else ""
+            return """<button class="chip$act" onclick="selCat('$id', this)">$label</button>"""
+        }
+        val discSection = if (isDiscoverEnabled) {
+            """<div class="sec-row"><span class="sec-title">📰 Discover Feed</span><button class="tog-btn" onclick="AndroidHomeBridge.toggleDiscover()">Hide ✕</button></div><div class="chips">${catChip("top","🔥 Top")}${catChip("tech","💻 Tech")}${catChip("sports","🏏 Sports")}${catChip("business","💼 Business")}</div><div id="newsFeed" class="news-list"><div class="news-loading">Fetching latest photo stories...</div></div>"""
+        } else {
+            """<div class="disc-off"><span>📰 Discover News is off</span><button class="tog-btn" onclick="AndroidHomeBridge.toggleDiscover()">Turn On</button></div>"""
+        }
         val initialNews = if (isDiscoverEnabled) buildNewsJson() else "[]"
 
         return """
             <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
             <style>
               * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-              body { margin: 0; padding: 14px 14px 32px; min-height: 100vh; color: $text; background: $bg; background-attachment: fixed; }
+              body { margin: 0; padding: 14px 14px 28px; min-height: 100vh; color: $text; background: $bg; background-attachment: fixed; }
               .main { width: 100%; max-width: 480px; margin: 0 auto; }
-              .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-              .brand-mini { font-size: 11px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; color: $a1; }
-              .greet { font-size: 21px; font-weight: 900; letter-spacing: -0.4px; margin-top: 1px; }
-              .date-sub { font-size: 11.5px; color: $sub; font-weight: 600; }
-              .shield-pill { background: $card; backdrop-filter: blur(12px); border: 1px solid $border; color: $sub; padding: 6px 12px; border-radius: 99px; font-size: 11px; font-weight: 700; }
-              .search-box { width: 100%; display: flex; align-items: center; background: $card; backdrop-filter: blur(16px); border: 1.5px solid $border; border-radius: 26px; padding: 6px 6px 6px 14px; box-shadow: 0 12px 30px rgba(0,0,0,0.08); margin-bottom: 18px; }
-              .g-dot { width: 22px; height: 22px; border-radius: 50%; margin-right: 10px; background: conic-gradient(#EA4335 0 90deg, #4285F4 90deg 180deg, #34A853 180deg 270deg, #FBBC05 270deg); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 12px; font-weight: 900; flex-shrink: 0; }
-              .search-box input { flex: 1; border: none; outline: none; background: transparent; color: $text; font-size: 14.5px; min-width: 0; }
-              .search-box button { border: none; border-radius: 20px; background: linear-gradient(135deg, $a1, $a2); color: #fff; font-weight: 800; padding: 9px 16px; font-size: 12.5px; }
-              .sec-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-              .sec-title { font-size: 11.5px; font-weight: 800; color: $sub; text-transform: uppercase; letter-spacing: 0.7px; }
-              .tog-btn { border: 1px solid $border; background: $card; color: $sub; font-size: 11px; font-weight: 700; padding: 4px 11px; border-radius: 99px; }
-              .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
-              .tile { background: $card; backdrop-filter: blur(12px); border: 1px solid $border; border-radius: 18px; padding: 11px 4px; text-align: center; text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; transition: transform 0.12s; }
-              .tile:active { transform: scale(0.93); }
-              .ico-wrap { width: 40px; height: 40px; border-radius: 14px; background: $solid; border: 1px solid $border; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; overflow: hidden; box-shadow: 0 4px 10px rgba(0,0,0,0.06); }
-              .fav { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; }
-              .fb { width: 40px; height: 40px; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 16px; }
-              .label { font-size: 11px; font-weight: 700; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+              .bento-top { display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 10px; margin-bottom: 18px; }
+              .bcard { background: $card; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid $border; border-radius: 20px; padding: 14px; }
+              .clk-big { font-size: 24px; font-weight: 900; letter-spacing: -0.6px; background: linear-gradient(90deg, $a1, $a2); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+              .greet { font-size: 13px; font-weight: 800; margin-top: 2px; }
+              .dsub { font-size: 11px; color: $sub; font-weight: 600; margin-top: 2px; }
+              .b-stat { font-size: 12px; font-weight: 800; margin-bottom: 8px; }
+              .notes-btn { width: 100%; border: none; border-radius: 12px; background: linear-gradient(135deg, $a1, $a2); color: #fff; font-size: 11.5px; font-weight: 800; padding: 8px 6px; }
+              .sec-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
+              .sec-title { font-size: 11px; font-weight: 800; color: $sub; text-transform: uppercase; letter-spacing: 0.7px; }
+              .tog-btn { border: 1px solid $border; background: $card; color: $sub; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 99px; }
+              .rail { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 18px; scrollbar-width: none; }
+              .rail::-webkit-scrollbar { display: none; }
+              .rail-tile { flex: 0 0 74px; background: $card; backdrop-filter: blur(12px); border: 1px solid $border; border-radius: 18px; padding: 10px 4px; text-align: center; text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; }
+              .rail-tile:active { transform: scale(0.93); }
+              .ico-wrap { width: 38px; height: 38px; border-radius: 13px; background: $solid; border: 1px solid $border; display: flex; align-items: center; justify-content: center; margin-bottom: 5px; overflow: hidden; }
+              .fav { width: 22px; height: 22px; border-radius: 6px; object-fit: contain; }
+              .fb { width: 38px; height: 38px; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 15px; }
+              .label { font-size: 10.5px; font-weight: 700; max-width: 66px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+              .chips { display: flex; gap: 7px; overflow-x: auto; margin-bottom: 12px; scrollbar-width: none; }
+              .chip { border: 1px solid $border; background: $card; color: $sub; padding: 6px 12px; border-radius: 99px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+              .chip.active { background: linear-gradient(135deg, $a1, $a2); color: #fff; border-color: transparent; }
               .news-list { display: flex; flex-direction: column; gap: 11px; }
-              .hero-news { position: relative; border-radius: 20px; overflow: hidden; height: 188px; display: block; text-decoration: none; border: 1px solid $border; box-shadow: 0 10px 26px rgba(0,0,0,0.16); }
+              .hero-news { position: relative; border-radius: 20px; overflow: hidden; height: 188px; display: block; text-decoration: none; border: 1px solid $border; }
               .hero-news img { width: 100%; height: 100%; object-fit: cover; display: block; }
               .hero-ov { position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.88) 12%, rgba(0,0,0,0.15) 65%, transparent); display: flex; flex-direction: column; justify-content: flex-end; padding: 14px; }
               .hero-h { color: #fff; font-size: 15px; font-weight: 800; line-height: 1.35; }
@@ -871,15 +920,22 @@ class MainActivity : AppCompatActivity() {
               .disc-off { display: flex; align-items: center; justify-content: space-between; background: $card; border: 1px solid $border; border-radius: 16px; padding: 11px 14px; font-size: 12px; color: $sub; }
             </style></head><body>
               <div class="main">
-                <div class="topbar"><div><div class="brand-mini">Tasadduque's Browser</div><div id="greet" class="greet">Welcome</div><div id="dtSub" class="date-sub">Today</div></div><div class="shield-pill">🛡️ ${blockedAdsCount.get()} Blocked</div></div>
-                <form class="search-box" onsubmit="goSearch(event)"><div class="g-dot">G</div><input id="q" type="text" placeholder="Search Google or type URL..." autocomplete="off"><button type="submit">Search</button></form>
+                <div class="bento-top">
+                  <div class="bcard"><div id="clkBig" class="clk-big">--:--</div><div id="greet" class="greet">Welcome</div><div id="dtSub" class="dsub">Today</div></div>
+                  <div class="bcard" style="display:flex;flex-direction:column;justify-content:space-between;">
+                    <div class="b-stat">🛡️ ${blockedAdsCount.get()} Blocked<br><span style="font-size:10.5px;color:$sub">⭐ ${dbHelper.getAllBookmarks().size} Saved</span></div>
+                    <button class="notes-btn" onclick="AndroidHomeBridge.openNotes()">📝 Quick Notes</button>
+                  </div>
+                </div>
                 <div class="sec-row"><span class="sec-title">⚡ Top Sites</span></div>
-                <div class="grid">$topHtml</div>$bmSection$discSection
+                <div class="rail">$topHtml</div>
+                $bmSection
+                $discSection
               </div>
               <script>
-                function updClk(){ var d=new Date(),h=d.getHours(); document.getElementById('greet').innerText=(h<12?'Good Morning':(h<17?'Good Afternoon':'Good Evening')); document.getElementById('dtSub').innerText=d.toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'})+' • '+d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}); }
-                updClk(); setInterval(updClk, 20000);
-                function goSearch(e){ e.preventDefault(); var v=document.getElementById('q').value.trim(); if(!v)return; if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0))window.location.href=v; else if(v.indexOf(' ')===-1&&v.indexOf('.')>0)window.location.href='https://'+v; else window.location.href='https://www.google.com/search?q='+encodeURIComponent(v); }
+                function updClk(){ var d=new Date(),h=d.getHours(); document.getElementById('clkBig').innerText=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}); document.getElementById('greet').innerText=(h<12?'Good Morning':(h<17?'Good Afternoon':'Good Evening')); document.getElementById('dtSub').innerText=d.toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'}); }
+                updClk(); setInterval(updClk, 15000);
+                function selCat(c, el){ document.querySelectorAll('.chip').forEach(function(x){x.classList.remove('active');}); el.classList.add('active'); var box=document.getElementById('newsFeed'); if(box) box.innerHTML='<div class="news-loading">Loading '+c+' stories...</div>'; AndroidHomeBridge.loadCategory(c); }
                 function esc(t){ var d=document.createElement('div'); d.textContent=t; return d.innerHTML; }
                 window.renderNews = function(arr){
                   var box = document.getElementById('newsFeed'); if(!box) return;
@@ -916,12 +972,7 @@ class MainActivity : AppCompatActivity() {
         btnDlImg.background = rb(); btnDlImg.setTextColor(tc); btnCopy.background = rb(); btnCopy.setTextColor(tc); btnShare.background = rb(); btnShare.setTextColor(tc)
         btnDlImg.visibility = if (!imgUrl.isNullOrEmpty()) View.VISIBLE else View.GONE; animateDialogEntry(root)
         btnOpen.setOnClickListener { createNewTab(target); dialog.dismiss() }
-        btnDlImg.setOnClickListener {
-            val img = imgUrl ?: return@setOnClickListener
-            if (img.startsWith("data:")) saveDataUrlToDownloads(img, "image/jpeg", "image_${System.currentTimeMillis() / 1000}.jpg")
-            else startSystemDownload(img, null, "image/jpeg", URLUtil.guessFileName(img, null, "image/jpeg"))
-            dialog.dismiss()
-        }
+        btnDlImg.setOnClickListener { val img = imgUrl ?: return@setOnClickListener; if (img.startsWith("data:")) saveDataUrlToDownloads(img, "image/jpeg", "image_${System.currentTimeMillis() / 1000}.jpg") else startSystemDownload(img, null, "image/jpeg", URLUtil.guessFileName(img, null, "image/jpeg")); dialog.dismiss() }
         btnCopy.setOnClickListener { (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Link", target)); Toast.makeText(this, "Copied!", Toast.LENGTH_SHORT).show(); dialog.dismiss() }
         btnShare.setOnClickListener { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, target) }, "Share via")); dialog.dismiss() }
         dialog.show()
@@ -942,6 +993,9 @@ class MainActivity : AppCompatActivity() {
         CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
         webView.addJavascriptInterface(BlobBridge(), "AndroidBlobBridge"); webView.addJavascriptInterface(HomeBridge(), "AndroidHomeBridge")
 
+        webView.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            if (webView == getCurrentWebView()) btnScrollTop.visibility = if (scrollY > 450) View.VISIBLE else View.GONE
+        }
         webView.setOnLongClickListener {
             val res = webView.hitTestResult; val type = res.type; val extra = res.extra
             if (type == WebView.HitTestResult.SRC_ANCHOR_TYPE || type == WebView.HitTestResult.IMAGE_TYPE || type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
@@ -992,52 +1046,39 @@ class MainActivity : AppCompatActivity() {
                 return try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))); true }
                 catch (_: Exception) { Toast.makeText(this@MainActivity, "App not found for this link", Toast.LENGTH_SHORT).show(); true }
             }
-            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                super.onPageStarted(view, url, favicon); if (view != null) loadingTabs.add(view); if (view == getCurrentWebView()) updateNavButtons()
-            }
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { super.onPageStarted(view, url, favicon); if (view != null) loadingTabs.add(view); if (view == getCurrentWebView()) updateNavButtons() }
             override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                 super.onPageFinished(view, loadedUrl); if (view != null) loadingTabs.remove(view)
                 if (!loadedUrl.isNullOrEmpty() && loadedUrl != "about:blank") {
                     CookieManager.getInstance().flush()
-                    if (isDesktopMode && !loadedUrl.startsWith(HOME_URL)) {
-                        view?.evaluateJavascript("(function(){var m=document.querySelector('meta[name=\"viewport\"]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.setAttribute('content','width=1280, initial-scale=0.35');})();", null)
-                    }
+                    if (isDesktopMode && !loadedUrl.startsWith(HOME_URL)) view?.evaluateJavascript("(function(){var m=document.querySelector('meta[name=\"viewport\"]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.setAttribute('content','width=1280, initial-scale=0.35');})();", null)
                     if (view == getCurrentWebView()) {
                         if (!etUrl.hasFocus()) { suppressSuggestChange = true; etUrl.setText(getDisplayUrl(loadedUrl)); suppressSuggestChange = false }
                         updateNavButtons()
                     }
                     if (!loadedUrl.startsWith(HOME_URL)) {
                         view?.evaluateJavascript("document.contentType") { ct -> if (ct?.contains("pdf", true) == true) openInlinePdf(loadedUrl, null, URLUtil.guessFileName(loadedUrl, null, "application/pdf")) }
-                        if (view?.tag != loadedUrl) {
-                            view?.tag = loadedUrl
-                            saveHistoryAndCloud(extractGoogleQuery(loadedUrl) ?: (view?.title?.ifBlank { loadedUrl } ?: loadedUrl), loadedUrl)
-                        }
+                        if (view?.tag != loadedUrl) { view?.tag = loadedUrl; saveHistoryAndCloud(extractGoogleQuery(loadedUrl) ?: (view?.title?.ifBlank { loadedUrl } ?: loadedUrl), loadedUrl) }
                     }
                 }
             }
         }
         webView.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                if (view == getCurrentWebView()) { if (newProgress < 100) { progressBar.visibility = View.VISIBLE; progressBar.progress = newProgress } else progressBar.visibility = View.GONE }
-            }
+            override fun onProgressChanged(view: WebView?, newProgress: Int) { if (view == getCurrentWebView()) { if (newProgress < 100) { progressBar.visibility = View.VISIBLE; progressBar.progress = newProgress } else progressBar.visibility = View.GONE } }
             override fun onShowFileChooser(webView: WebView?, callback: ValueCallback<Array<Uri>>?, fileChooserParams: FileChooserParams?): Boolean {
                 filePathCallback?.onReceiveValue(null); filePathCallback = callback
                 val wantsImage = resolveAcceptMime(fileChooserParams?.acceptTypes).any { it == "*/*" || it.startsWith("image/") }
-                if (wantsImage && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                    pendingChooserParams = fileChooserParams; cameraPermForChooser.launch(Manifest.permission.CAMERA)
-                } else launchFileAndCameraChooser(fileChooserParams)
+                if (wantsImage && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) { pendingChooserParams = fileChooserParams; cameraPermForChooser.launch(Manifest.permission.CAMERA) }
+                else launchFileAndCameraChooser(fileChooserParams)
                 return true
             }
             override fun onPermissionRequest(request: PermissionRequest?) {
                 if (request == null) return
                 runOnUiThread {
                     if (!request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) { request.deny(); return@runOnUiThread }
-                    AlertDialog.Builder(this@MainActivity).setTitle("Camera Permission")
-                        .setMessage("Kya aap is website ko apna Live Camera use karne dena chahte hain?")
-                        .setPositiveButton("Allow") { _, _ ->
-                            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
-                            else { pendingWebPermissionRequest = request; cameraPermForWebRtc.launch(Manifest.permission.CAMERA) }
-                        }.setNegativeButton("Deny") { _, _ -> request.deny() }.setOnCancelListener { request.deny() }.show()
+                    AlertDialog.Builder(this@MainActivity).setTitle("Camera Permission").setMessage("Kya aap is website ko apna Live Camera use karne dena chahte hain?")
+                        .setPositiveButton("Allow") { _, _ -> if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) else { pendingWebPermissionRequest = request; cameraPermForWebRtc.launch(Manifest.permission.CAMERA) } }
+                        .setNegativeButton("Deny") { _, _ -> request.deny() }.setOnCancelListener { request.deny() }.show()
                 }
             }
             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
@@ -1047,34 +1088,20 @@ class MainActivity : AppCompatActivity() {
             override fun onHideCustomView() { hideCustomVideoView() }
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
                 closePopupWebView()
-                val pop = WebView(this@MainActivity)
-                pop.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                val s = pop.settings
-                s.javaScriptEnabled = true; s.domStorageEnabled = true; s.databaseEnabled = true
-                s.useWideViewPort = true; s.loadWithOverviewMode = true; s.setSupportMultipleWindows(true); s.javaScriptCanOpenWindowsAutomatically = true
-                s.userAgentString = if (isDesktopMode) DESKTOP_UA else defaultMobileUa
+                val pop = WebView(this@MainActivity); pop.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                val s = pop.settings; s.javaScriptEnabled = true; s.domStorageEnabled = true; s.databaseEnabled = true; s.useWideViewPort = true; s.loadWithOverviewMode = true; s.setSupportMultipleWindows(true); s.javaScriptCanOpenWindowsAutomatically = true; s.userAgentString = if (isDesktopMode) DESKTOP_UA else defaultMobileUa
                 CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(pop, true)
-                pop.setDownloadListener { dlUrl, ua, cd, mime, _ ->
-                    val fn = URLUtil.guessFileName(dlUrl, cd, mime); closePopupWebView()
-                    if (mime?.contains("pdf", true) == true || fn.endsWith(".pdf", true)) openInlinePdf(dlUrl, ua, fn)
-                    else if (dlUrl.startsWith("http")) startSystemDownload(dlUrl, ua, mime, fn)
-                }
+                pop.setDownloadListener { dlUrl, ua, cd, mime, _ -> val fn = URLUtil.guessFileName(dlUrl, cd, mime); closePopupWebView(); if (mime?.contains("pdf", true) == true || fn.endsWith(".pdf", true)) openInlinePdf(dlUrl, ua, fn) else if (dlUrl.startsWith("http")) startSystemDownload(dlUrl, ua, mime, fn) }
                 pop.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
-                        val u = req?.url.toString()
-                        if (u.lowercase().substringBefore("?").substringBefore("#").endsWith(".pdf")) { closePopupWebView(); openInlinePdf(u, null, URLUtil.guessFileName(u, null, "application/pdf")); return true }
+                        val u = req?.url.toString(); if (u.lowercase().substringBefore("?").substringBefore("#").endsWith(".pdf")) { closePopupWebView(); openInlinePdf(u, null, URLUtil.guessFileName(u, null, "application/pdf")); return true }
                         if (u.startsWith("http://") || u.startsWith("https://")) return false
                         return try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))); true } catch (_: Exception) { true }
                     }
-                    override fun onPageFinished(v: WebView?, u: String?) {
-                        super.onPageFinished(v, u); CookieManager.getInstance().flush()
-                        if (!u.isNullOrEmpty()) v?.evaluateJavascript("document.contentType") { ct -> if (ct?.contains("pdf", true) == true) { closePopupWebView(); openInlinePdf(u, null, URLUtil.guessFileName(u, null, "application/pdf")) } }
-                    }
+                    override fun onPageFinished(v: WebView?, u: String?) { super.onPageFinished(v, u); CookieManager.getInstance().flush(); if (!u.isNullOrEmpty()) v?.evaluateJavascript("document.contentType") { ct -> if (ct?.contains("pdf", true) == true) { closePopupWebView(); openInlinePdf(u, null, URLUtil.guessFileName(u, null, "application/pdf")) } } }
                 }
                 pop.webChromeClient = object : WebChromeClient() { override fun onCloseWindow(window: WebView?) { closePopupWebView() } }
-                webContainer.addView(pop); popupWebView = pop
-                (resultMsg?.obj as? WebView.WebViewTransport)?.webView = pop; resultMsg?.sendToTarget()
-                return true
+                webContainer.addView(pop); popupWebView = pop; (resultMsg?.obj as? WebView.WebViewTransport)?.webView = pop; resultMsg?.sendToTarget(); return true
             }
         }
         webContainer.addView(webView); tabs.add(webView); switchToTab(tabs.size - 1)
@@ -1082,24 +1109,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun switchToTab(index: Int) {
-        closePopupWebView()
-        if (index !in tabs.indices) return; currentTabIndex = index
+        closePopupWebView(); if (index !in tabs.indices) return; currentTabIndex = index
         for (i in tabs.indices) tabs[i].visibility = if (i == index) View.VISIBLE else View.GONE
         etUrl.clearFocus(); suppressSuggestChange = true; etUrl.setText(getDisplayUrl(tabs[index].url)); suppressSuggestChange = false
-        tvTabCount.text = "${tabs.size}"; updateNavButtons()
+        tvTabCount.text = "${tabs.size}"; btnScrollTop.visibility = if (tabs[index].scrollY > 450) View.VISIBLE else View.GONE
+        updateNavButtons()
     }
 
     private fun closeTab(index: Int) {
         if (index !in tabs.indices) return
+        val u = tabs[index].url ?: ""
+        if (u.isNotEmpty() && !u.startsWith(HOME_URL) && u != "about:blank") {
+            closedTabs.add(u); if (closedTabs.size > 15) closedTabs.removeAt(0)
+        }
         if (tabs.size <= 1) { loadHomePage(tabs[0]); switchToTab(0); return }
         val wv = tabs.removeAt(index); loadingTabs.remove(wv); webContainer.removeView(wv); wv.destroy()
         switchToTab(if (index >= tabs.size) tabs.size - 1 else index)
     }
 
-    private fun closePopupWebView() {
-        val pop = popupWebView ?: return
-        webContainer.removeView(pop); pop.destroy(); popupWebView = null
+    private fun closePopupWebView() { val pop = popupWebView ?: return; webContainer.removeView(pop); pop.destroy(); popupWebView = null }
+    private fun showNotesDialog() {
+        val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE); dialog.setContentView(R.layout.dialog_notes)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        val root: LinearLayout = dialog.findViewById(R.id.notesDialogRoot); val tvH: TextView = dialog.findViewById(R.id.tvNotesHeader)
+        val btnClose: ImageButton = dialog.findViewById(R.id.btnCloseNotes); val et: EditText = dialog.findViewById(R.id.etNotesInput); val btnSave: TextView = dialog.findViewById(R.id.btnSaveNotes)
+        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvH.setTextColor(Color.parseColor(cTextPrimary()))
+        btnClose.background = roundedBg(cPillMuted(), 16f); btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
+        et.background = roundedBg(cCard(), 16f, cCardStroke(), 1f); et.setTextColor(Color.parseColor(cTextPrimary())); et.setHintTextColor(Color.parseColor(cTextSecondary()))
+        et.setText(dbHelper.getNote()); btnSave.background = gradientBg(accStart(), accEnd(), 14f); animateDialogEntry(root)
+        btnSave.setOnClickListener { dbHelper.saveNote(et.text.toString()); Toast.makeText(this, "📝 Note Saved!", Toast.LENGTH_SHORT).show(); dialog.dismiss() }
+        btnClose.setOnClickListener { dialog.dismiss() }; dialog.show()
     }
+
     private fun openDownloadedFile(dl: DownloadItem) {
         try {
             var targetUri: Uri? = if (dl.localUri.isNotEmpty()) Uri.parse(dl.localUri) else null
@@ -1194,8 +1235,11 @@ class MainActivity : AppCompatActivity() {
         val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE); dialog.setContentView(R.layout.dialog_tabs)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
         val root: LinearLayout = dialog.findViewById(R.id.tabsDialogRoot); val tvHeader: TextView = dialog.findViewById(R.id.tvTabsHeader)
-        val btnNewTab: TextView = dialog.findViewById(R.id.btnDialogNewTab); val lvTabs: ListView = dialog.findViewById(R.id.lvTabs)
-        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvHeader.setTextColor(Color.parseColor(cTextPrimary())); btnNewTab.background = gradientBg(accStart(), accEnd(), 20f); tvHeader.text = "Open Tabs (${tabs.size})"
+        val btnReopen: TextView = dialog.findViewById(R.id.btnDialogReopen); val btnNewTab: TextView = dialog.findViewById(R.id.btnDialogNewTab); val lvTabs: ListView = dialog.findViewById(R.id.lvTabs)
+        root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvHeader.setTextColor(Color.parseColor(cTextPrimary()))
+        btnNewTab.background = gradientBg(accStart(), accEnd(), 20f); tvHeader.text = "Tabs (${tabs.size})"
+        btnReopen.background = roundedBg(cPillMuted(), 18f); btnReopen.setTextColor(Color.parseColor(cTextPrimary()))
+        btnReopen.visibility = if (closedTabs.isNotEmpty()) View.VISIBLE else View.GONE
         animateDialogEntry(root)
         lvTabs.adapter = object : BaseAdapter() {
             override fun getCount() = tabs.size; override fun getItem(p: Int) = tabs[p]; override fun getItemId(p: Int) = p.toLong()
@@ -1214,10 +1258,11 @@ class MainActivity : AppCompatActivity() {
                 tvBadge.visibility = if (isActive) View.VISIBLE else View.GONE; tvBadge.background = gradientBg(accStart(), accEnd(), 10f); tvBadge.setTextColor(Color.WHITE)
                 btnClose.background = roundedBg(cPillMuted(), 16f); btnClose.setColorFilter(Color.parseColor(cTextSecondary()))
                 view.setOnClickListener { switchToTab(position); dialog.dismiss() }
-                btnClose.setOnClickListener { closeTab(position); tvHeader.text = "Open Tabs (${tabs.size})"; notifyDataSetChanged() }
+                btnClose.setOnClickListener { closeTab(position); tvHeader.text = "Tabs (${tabs.size})"; btnReopen.visibility = if (closedTabs.isNotEmpty()) View.VISIBLE else View.GONE; notifyDataSetChanged() }
                 return view
             }
         }
+        btnReopen.setOnClickListener { if (closedTabs.isNotEmpty()) { createNewTab(closedTabs.removeAt(closedTabs.lastIndex)); dialog.dismiss() } }
         btnNewTab.setOnClickListener { createNewTab(HOME_URL); dialog.dismiss() }; dialog.show()
     }
 
@@ -1241,11 +1286,7 @@ class MainActivity : AppCompatActivity() {
                 tvTitle.text = bm.title; tvTitle.setTextColor(Color.parseColor(cTextPrimary())); tvUrl.text = bm.url; tvUrl.setTextColor(Color.parseColor(accStart()))
                 btnDel.background = roundedBg(cPillMuted(), 16f); btnDel.setColorFilter(Color.parseColor(cTextSecondary()))
                 view.setOnClickListener { getCurrentWebView()?.loadUrl(bm.url); dialog.dismiss() }
-                btnDel.setOnClickListener {
-                    dbHelper.removeBookmark(bm.url)
-                    auth.currentUser?.uid?.let { uid -> firestore.collection("users").document(uid).collection("bookmarks").whereEqualTo("url", bm.url).get().addOnSuccessListener { s -> for (d in s.documents) d.reference.delete() } }
-                    list.removeAt(position); notifyDataSetChanged(); refreshEmpty(); for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)
-                }
+                btnDel.setOnClickListener { dbHelper.removeBookmark(bm.url); auth.currentUser?.uid?.let { uid -> firestore.collection("users").document(uid).collection("bookmarks").whereEqualTo("url", bm.url).get().addOnSuccessListener { s -> for (d in s.documents) d.reference.delete() } }; list.removeAt(position); notifyDataSetChanged(); refreshEmpty(); for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv) }
                 return view
             }
         }
@@ -1283,15 +1324,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         lvHistory.adapter = adapter; refreshEmptyState()
-        fun applyFilter(q: String) {
-            filteredHistory.clear(); if (q.isEmpty()) filteredHistory.addAll(allHistory) else filteredHistory.addAll(allHistory.filter { it.title.contains(q, true) || it.url.contains(q, true) })
-            adapter.notifyDataSetChanged(); refreshEmptyState()
-        }
-        etSearch.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { applyFilter(s?.toString()?.trim() ?: "") }
-            override fun afterTextChanged(s: Editable?) {}
-        })
+        fun applyFilter(q: String) { filteredHistory.clear(); if (q.isEmpty()) filteredHistory.addAll(allHistory) else filteredHistory.addAll(allHistory.filter { it.title.contains(q, true) || it.url.contains(q, true) }); adapter.notifyDataSetChanged(); refreshEmptyState() }
+        etSearch.addTextChangedListener(object : TextWatcher { override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}; override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { applyFilter(s?.toString()?.trim() ?: "") }; override fun afterTextChanged(s: Editable?) {} })
         syncFromCloud { if (dialog.isShowing) { allHistory = dbHelper.getAllHistory(); applyFilter(etSearch.text?.toString()?.trim() ?: ""); tvSub.text = "Synced: $emailLabel • Cannot delete" } }
         btnClose.setOnClickListener { dialog.dismiss() }; dialog.show()
     }
@@ -1313,6 +1347,9 @@ class MainActivity : AppCompatActivity() {
         val btnReader: LinearLayout = dialog.findViewById(R.id.btnMenuReader); val tvReaderLabel: TextView = dialog.findViewById(R.id.tvMenuReaderLabel)
         val btnPdf: LinearLayout = dialog.findViewById(R.id.btnMenuPdf); val tvPdfLabel: TextView = dialog.findViewById(R.id.tvMenuPdfLabel)
         val btnFind: LinearLayout = dialog.findViewById(R.id.btnMenuFind); val tvFindLabel: TextView = dialog.findViewById(R.id.tvMenuFindLabel)
+        val btnNotes: LinearLayout = dialog.findViewById(R.id.btnMenuNotes); val tvNotesLabel: TextView = dialog.findViewById(R.id.tvMenuNotesLabel)
+        val btnClearCache: LinearLayout = dialog.findViewById(R.id.btnMenuClearCache); val tvClearCacheLabel: TextView = dialog.findViewById(R.id.tvMenuClearCacheLabel)
+        val btnEngine: LinearLayout = dialog.findViewById(R.id.btnMenuSearchEngine); val tvEngineLabel: TextView = dialog.findViewById(R.id.tvMenuEngineLabel); val tvEngineValue: TextView = dialog.findViewById(R.id.tvMenuEngineValue)
         val btnAdBlock: LinearLayout = dialog.findViewById(R.id.btnMenuAdBlock); val tvAdBlockLabel: TextView = dialog.findViewById(R.id.tvMenuAdBlockLabel); val tvAdBlockBadge: TextView = dialog.findViewById(R.id.tvMenuAdBlockBadge)
         val btnTheme: LinearLayout = dialog.findViewById(R.id.btnMenuTheme); val tvThemeIcon: TextView = dialog.findViewById(R.id.tvMenuThemeIcon); val tvThemeLabel: TextView = dialog.findViewById(R.id.tvMenuThemeLabel); val tvThemeBadge: TextView = dialog.findViewById(R.id.tvMenuThemeBadge)
         val btnDesktop: LinearLayout = dialog.findViewById(R.id.btnMenuDesktop); val tvDesktopLabel: TextView = dialog.findViewById(R.id.tvMenuDesktopLabel); val tvDesktopBadge: TextView = dialog.findViewById(R.id.tvMenuDesktopBadge)
@@ -1322,11 +1359,11 @@ class MainActivity : AppCompatActivity() {
 
         fun styleMenu() {
             root.background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f); tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
-            tvTitle.text = "Quick Controls (v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "4.1") + ")"
+            tvTitle.text = "Controls (v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "5.0") + ")"
             val rowBg = { roundedBg(cCard(), 14f, cCardStroke(), 1f) }
             llAccountCard.background = rowBg(); btnTileHome.background = rowBg(); btnTileBookmark.background = rowBg(); btnTileCopy.background = rowBg(); btnTileShare.background = rowBg()
-            llAccentRow.background = rowBg(); btnDownloads.background = rowBg(); btnBookmarksList.background = rowBg()
-            btnReader.background = rowBg(); btnPdf.background = rowBg(); btnFind.background = rowBg(); btnAdBlock.background = rowBg(); btnTheme.background = rowBg(); btnDesktop.background = rowBg(); llZoomRow.background = rowBg()
+            llAccentRow.background = rowBg(); btnDownloads.background = rowBg(); btnBookmarksList.background = rowBg(); btnReader.background = rowBg(); btnPdf.background = rowBg(); btnFind.background = rowBg()
+            btnNotes.background = rowBg(); btnClearCache.background = rowBg(); btnEngine.background = rowBg(); btnAdBlock.background = rowBg(); btnTheme.background = rowBg(); btnDesktop.background = rowBg(); llZoomRow.background = rowBg()
             val tc = Color.parseColor(cTextPrimary())
             btnCheckUpdate.background = roundedBg(cPillMuted(), 12f); btnCheckUpdate.setTextColor(tc)
             tvAccountEmail.setTextColor(tc); tvAccountEmail.text = "👤 ${auth.currentUser?.email ?: "Guest (Local Mode)"}"
@@ -1339,7 +1376,8 @@ class MainActivity : AppCompatActivity() {
             for (i in dots.indices) dots[i].background = gradientBg(ACCENTS[i].startHex, ACCENTS[i].endHex, 12f, if (i == accentIdx) cTextPrimary() else null, if (i == accentIdx) 2.5f else 0f)
             tvDownloadsLabel.setTextColor(tc); tvDownloadsCount.text = "${dbHelper.getAllDownloads().size}"; tvDownloadsCount.background = roundedBg(cPillMuted(), 10f); tvDownloadsCount.setTextColor(tc)
             tvBookmarksLabel.setTextColor(tc); tvBookmarksCount.text = "${dbHelper.getAllBookmarks().size}"; tvBookmarksCount.background = roundedBg(cPillMuted(), 10f); tvBookmarksCount.setTextColor(tc)
-            tvReaderLabel.setTextColor(tc); tvPdfLabel.setTextColor(tc); tvFindLabel.setTextColor(tc)
+            tvReaderLabel.setTextColor(tc); tvPdfLabel.setTextColor(tc); tvFindLabel.setTextColor(tc); tvNotesLabel.setTextColor(tc); tvClearCacheLabel.setTextColor(tc)
+            tvEngineLabel.setTextColor(tc); tvEngineValue.text = ENGINES[engineIdx].name; tvEngineValue.background = gradientBg(accStart(), accEnd(), 12f)
             tvAdBlockLabel.setTextColor(tc); tvAdBlockLabel.text = "Ad Blocker (${blockedAdsCount.get()} blocked)"
             tvAdBlockBadge.text = if (isAdBlockEnabled) "ON" else "OFF"; tvAdBlockBadge.background = roundedBg(if (isAdBlockEnabled) "#10B981" else cPillMuted(), 12f); tvAdBlockBadge.setTextColor(if (isAdBlockEnabled) Color.WHITE else tc)
             tvThemeLabel.setTextColor(tc); tvDesktopLabel.setTextColor(tc); tvZoomLabel.setTextColor(tc); tvZoomValue.setTextColor(tc)
@@ -1359,7 +1397,10 @@ class MainActivity : AppCompatActivity() {
         btnBookmarksList.setOnClickListener { dialog.dismiss(); showBookmarksDialog() }
         btnReader.setOnClickListener { dialog.dismiss(); openReaderMode() }
         btnPdf.setOnClickListener { dialog.dismiss(); savePageAsPdf() }
-        btnAdBlock.setOnClickListener { isAdBlockEnabled = !isAdBlockEnabled; getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("ad_block", isAdBlockEnabled).apply(); styleMenu(); getCurrentWebView()?.let { if (it.url?.startsWith(HOME_URL) == false) it.reload() }; Toast.makeText(this, if (isAdBlockEnabled) "🚫 Ad Blocker ON" else "Ad Blocker OFF", Toast.LENGTH_SHORT).show() }
+        btnNotes.setOnClickListener { dialog.dismiss(); showNotesDialog() }
+        btnClearCache.setOnClickListener { getCurrentWebView()?.clearCache(true); Toast.makeText(this, "🧹 Cache cleared (History safe!)", Toast.LENGTH_SHORT).show(); dialog.dismiss() }
+        btnEngine.setOnClickListener { engineIdx = (engineIdx + 1) % ENGINES.size; getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("engine_idx", engineIdx).apply(); styleMenu(); Toast.makeText(this, "Search Engine: ${ENGINES[engineIdx].name}", Toast.LENGTH_SHORT).show() }
+        btnAdBlock.setOnClickListener { isAdBlockEnabled = !isAdBlockEnabled; getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("ad_block", isAdBlockEnabled).apply(); applyTheme(); styleMenu(); getCurrentWebView()?.let { if (it.url?.startsWith(HOME_URL) == false) it.reload() }; Toast.makeText(this, if (isAdBlockEnabled) "🚫 Ad Blocker ON" else "Ad Blocker OFF", Toast.LENGTH_SHORT).show() }
         btnTileCopy.setOnClickListener { val u = getCurrentWebView()?.url ?: ""; if (u.isNotEmpty() && !u.startsWith(HOME_URL)) { (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("URL", u)); Toast.makeText(this, "Link copied!", Toast.LENGTH_SHORT).show() } else Toast.makeText(this, "Open a website first", Toast.LENGTH_SHORT).show(); dialog.dismiss() }
         btnTileShare.setOnClickListener { val u = getCurrentWebView()?.url ?: ""; if (u.isNotEmpty() && !u.startsWith(HOME_URL)) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, u) }, "Share link via")) else Toast.makeText(this, "Open a website first", Toast.LENGTH_SHORT).show(); dialog.dismiss() }
         btnTheme.setOnClickListener { isDarkMode = !isDarkMode; getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("dark_mode_v2", isDarkMode).apply(); dialog.dismiss(); AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO); Toast.makeText(this, if (isDarkMode) "🌙 Dark Mode ON" else "☀️ Light Mode ON", Toast.LENGTH_SHORT).show() }
@@ -1447,10 +1488,15 @@ class MainActivity : AppCompatActivity() {
         if (input.isEmpty()) return
         val url = if (input.startsWith("http://") || input.startsWith("https://")) input
         else if (Patterns.WEB_URL.matcher(input).matches() && !input.contains(" ")) "https://$input"
-        else "https://www.google.com/search?q=${URLEncoder.encode(input, "UTF-8")}"
+        else ENGINES[engineIdx].searchUrl + URLEncoder.encode(input, "UTF-8")
         getCurrentWebView()?.loadUrl(toDesktopOrMobileUrl(url, isDesktopMode))
     }
 
-    override fun onPause() { super.onPause(); CookieManager.getInstance().flush() }
+    override fun onPause() {
+        super.onPause()
+        CookieManager.getInstance().flush()
+        dbHelper.saveSessionTabs(tabs.map { it.url ?: HOME_URL })
+        getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("last_tab_idx", currentTabIndex).apply()
+    }
     override fun onDestroy() { closePopupWebView(); suggestExecutor.shutdownNow(); for (wv in tabs) wv.destroy(); tabs.clear(); super.onDestroy() }
 }
