@@ -310,13 +310,7 @@ class MainActivity : AppCompatActivity() {
         if (auth.currentUser == null && !isGuest) showAuthDialog()
         else { if (auth.currentUser != null) syncFromCloud(); checkForAppUpdate(false) }
 
-        btnTopHome.setOnClickListener { animateTap(it); getCurrentWebView()?.let { wv -> loadHomePage(wv) } }
-        tvTopDomain.setOnClickListener { etUrl.requestFocus(); (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(etUrl, InputMethodManager.SHOW_IMPLICIT) }
-        tvTopShield.setOnClickListener {
-            isAdBlockEnabled = !isAdBlockEnabled; prefs.edit().putBoolean("ad_block", isAdBlockEnabled).apply()
-            applyTheme(); getCurrentWebView()?.let { if (it.url?.startsWith(HOME_URL) == false) it.reload() }
-            Toast.makeText(this, if (isAdBlockEnabled) "🚫 Ad Blocker ON" else "Ad Blocker OFF", Toast.LENGTH_SHORT).show()
-        }
+
         btnScrollTop.setOnClickListener { animateTap(it); getCurrentWebView()?.scrollTo(0, 0); btnScrollTop.visibility = View.GONE }
 
         etUrl.setOnEditorActionListener { _, actionId, _ ->
@@ -723,10 +717,10 @@ class MainActivity : AppCompatActivity() {
         tvTopShield.background = roundedBg(if (isAdBlockEnabled) "#10B981" else cPillMuted(), 13f)
         tvTopShield.setTextColor(if (isAdBlockEnabled) Color.WHITE else textColor)
         tvTopShield.text = "🛡️ ${blockedAdsCount.get()}"
-        llUrlPill.background = roundedBg(cBgMain(), 20f, cCardStroke(), 1f); lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
+        llUrlPill.background = roundedBg(cSurface(), 24f, cCardStroke(), 1.2f); lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
         llFindBar.background = roundedBg(cSurface(), 0f, cCardStroke(), 1f); etFindQuery.setTextColor(textColor); etFindQuery.setHintTextColor(secColor); tvFindCount.setTextColor(secColor)
         btnFindPrev.setTextColor(textColor); btnFindNext.setTextColor(textColor); btnFindClose.setColorFilter(secColor)
-        llBottomDock.background = roundedBg(cSurface(), 27f, cCardStroke(), 1.2f); ivNewTab.background = gradientBg(accStart(), accEnd(), 16f)
+        llBottomDock.background = roundedBg(cSurface(), 28f, cCardStroke(), 1.2f); ivNewTab.background = gradientBg(accStart(), accEnd(), 19f)
         btnScrollTop.background = gradientBg(accStart(), accEnd(), 18f)
         tvTabCount.background = roundedBg(cSurface(), 6f, accStart(), 1.8f); tvTabCount.setTextColor(Color.parseColor(accStart()))
         etUrl.setTextColor(textColor); etUrl.setHintTextColor(secColor); btnQr.setColorFilter(Color.parseColor(accStart())); btnVoice.setColorFilter(Color.parseColor(accStart()))
@@ -852,89 +846,92 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildHomeHtml(): String {
-        val bg = if (isDarkMode) "radial-gradient(circle at 12% 8%, #064E3B 0%, #070B14 45%, #1E1B4B 100%)" else "linear-gradient(155deg, #ECFEFF 0%, #F8FAFC 48%, #EDE9FE 100%)"
-        val card = if (isDarkMode) "rgba(18,25,42,0.78)" else "rgba(255,255,255,0.85)"
-        val solid = if (isDarkMode) "#141B2D" else "#FFFFFF"
-        val border = if (isDarkMode) "rgba(255,255,255,0.11)" else "rgba(15,23,42,0.08)"
-        val text = if (isDarkMode) "#F8FAFC" else "#0F172A"; val sub = if (isDarkMode) "#94A3B8" else "#64748B"
+        val skySvg = if (isDarkMode) {
+            "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 600' preserveAspectRatio='xMidYMid slice'><defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0%' stop-color='%230B1026'/><stop offset='55%' stop-color='%231E1B4B'/><stop offset='100%' stop-color='%23312E81'/></linearGradient></defs><rect width='800' height='600' fill='url(%23s)'/><circle cx='640' cy='120' r='85' fill='%2338BDF8' opacity='0.18'/><circle cx='160' cy='150' r='120' fill='%23818CF8' opacity='0.15'/><path d='M0 440 L180 300 L360 410 L550 265 L800 420 L800 600 L0 600 Z' fill='%231E293B' opacity='0.72'/><path d='M0 495 L230 375 L440 470 L670 345 L800 460 L800 600 L0 600 Z' fill='%230F172A' opacity='0.94'/></svg>\")"
+        } else {
+            "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 600' preserveAspectRatio='xMidYMid slice'><defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0%' stop-color='%237DD3FC'/><stop offset='50%' stop-color='%23C7D2FE'/><stop offset='100%' stop-color='%23FBCFE8'/></linearGradient></defs><rect width='800' height='600' fill='url(%23s)'/><circle cx='630' cy='125' r='68' fill='%23FEF08A' opacity='0.75'/><path d='M0 435 L175 295 L355 405 L560 260 L800 415 L800 600 L0 600 Z' fill='%236366F1' opacity='0.28'/><path d='M0 495 L230 370 L445 470 L670 340 L800 455 L800 600 L0 600 Z' fill='%234338CA' opacity='0.38'/></svg>\")"
+        }
+        val text = if (isDarkMode) "#F8FAFC" else "#0F172A"
+        val heroSub = if (isDarkMode) "rgba(248,250,252,0.78)" else "rgba(15,23,42,0.72)"
+        val glass = if (isDarkMode) "rgba(15,23,42,0.64)" else "rgba(255,255,255,0.76)"
+        val border = if (isDarkMode) "rgba(255,255,255,0.16)" else "rgba(255,255,255,0.65)"
         val a1 = accStart(); val a2 = accEnd(); val bms = dbHelper.getAllBookmarks().take(6)
 
-        fun makeTile(name: String, url: String): String {
+        fun makeCircle(name: String, url: String): String {
             val host = try { Uri.parse(url).host ?: "google.com" } catch (_: Exception) { "google.com" }
             val fav = "https://www.google.com/s2/favicons?domain=${escapeHtml(host)}&sz=64"
             val g = getAvatarGradient(url); val ltr = escapeHtml(name.firstOrNull()?.uppercaseChar()?.toString() ?: "W")
-            return """<a class="rail-tile" href="${escapeHtml(url)}"><div class="ico-wrap"><img class="fav" src="$fav" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><div class="fb" style="display:none;background:linear-gradient(135deg,${g.first},${g.second})">$ltr</div></div><span class="label">${escapeHtml(name)}</span></a>"""
+            return """<a class="ctile" href="${escapeHtml(url)}"><div class="cico"><img class="fav" src="$fav" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><div class="fb" style="display:none;background:linear-gradient(135deg,${g.first},${g.second})">$ltr</div></div><span class="clbl">${escapeHtml(name)}</span></a>"""
         }
 
-        val topHtml = dbHelper.getTopSites(8).joinToString("") { makeTile(it.name, it.url) }
-        val bmSection = if (bms.isNotEmpty()) """<div class="sec-row"><span class="sec-title">⭐ Bookmarks</span></div><div class="rail" style="margin-bottom:18px;">${bms.joinToString("") { makeTile(it.title, it.url) }}</div>""" else ""
-        fun catChip(id: String, label: String): String {
-            val act = if (newsCategory == id) " active" else ""
-            return """<button class="chip$act" onclick="selCat('$id', this)">$label</button>"""
-        }
+        val topHtml = dbHelper.getTopSites(8).joinToString("") { makeCircle(it.name, it.url) }
+        val bmSection = if (bms.isNotEmpty()) """<div class="sec-row"><span class="sec-title">⭐ Bookmarks</span></div><div class="rail" style="margin-bottom:18px;">${bms.joinToString("") { makeCircle(it.title, it.url) }}</div>""" else ""
+        fun catChip(id: String, label: String) = """<button class="chip${if (newsCategory == id) " active" else ""}" onclick="selCat('$id', this)">$label</button>"""
         val discSection = if (isDiscoverEnabled) {
             """<div class="sec-row"><span class="sec-title">📰 Discover Feed</span><button class="tog-btn" onclick="AndroidHomeBridge.toggleDiscover()">Hide ✕</button></div><div class="chips">${catChip("top","🔥 Top")}${catChip("tech","💻 Tech")}${catChip("sports","🏏 Sports")}${catChip("business","💼 Business")}</div><div id="newsFeed" class="news-list"><div class="news-loading">Fetching latest photo stories...</div></div>"""
-        } else {
-            """<div class="disc-off"><span>📰 Discover News is off</span><button class="tog-btn" onclick="AndroidHomeBridge.toggleDiscover()">Turn On</button></div>"""
-        }
+        } else """<div class="disc-off"><span>📰 Discover News is off</span><button class="tog-btn" onclick="AndroidHomeBridge.toggleDiscover()">Turn On</button></div>"""
         val initialNews = if (isDiscoverEnabled) buildNewsJson() else "[]"
 
         return """
             <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
             <style>
               * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-              body { margin: 0; padding: 14px 14px 28px; min-height: 100vh; color: $text; background: $bg; background-attachment: fixed; }
+              body { margin: 0; padding: 16px 14px 30px; min-height: 100vh; color: $text; background: $skySvg center/cover fixed no-repeat; }
               .main { width: 100%; max-width: 480px; margin: 0 auto; }
-              .bento-top { display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 10px; margin-bottom: 18px; }
-              .bcard { background: $card; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid $border; border-radius: 20px; padding: 14px; }
-              .clk-big { font-size: 24px; font-weight: 900; letter-spacing: -0.6px; background: linear-gradient(90deg, $a1, $a2); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-              .greet { font-size: 13px; font-weight: 800; margin-top: 2px; }
-              .dsub { font-size: 11px; color: $sub; font-weight: 600; margin-top: 2px; }
-              .b-stat { font-size: 12px; font-weight: 800; margin-bottom: 8px; }
-              .notes-btn { width: 100%; border: none; border-radius: 12px; background: linear-gradient(135deg, $a1, $a2); color: #fff; font-size: 11.5px; font-weight: 800; padding: 8px 6px; }
-              .sec-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
-              .sec-title { font-size: 11px; font-weight: 800; color: $sub; text-transform: uppercase; letter-spacing: 0.7px; }
-              .tog-btn { border: 1px solid $border; background: $card; color: $sub; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 99px; }
-              .rail { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 18px; scrollbar-width: none; }
+              .sky-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 18px; }
+              .clk-big { font-size: 34px; font-weight: 900; letter-spacing: -1px; line-height: 1; }
+              .greet { font-size: 13.5px; font-weight: 700; color: $heroSub; margin-top: 4px; }
+              .pill-col { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+              .gl-pill { background: $glass; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid $border; color: $text; padding: 5px 11px; border-radius: 99px; font-size: 11px; font-weight: 700; }
+              .search-box { width: 100%; display: flex; align-items: center; background: $glass; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1.5px solid $border; border-radius: 28px; padding: 6px 6px 6px 16px; box-shadow: 0 12px 28px rgba(0,0,0,0.12); margin-bottom: 22px; }
+              .search-box input { flex: 1; border: none; outline: none; background: transparent; color: $text; font-size: 14.5px; min-width: 0; }
+              .search-box input::placeholder { color: $heroSub; }
+              .search-box button { border: none; border-radius: 22px; background: linear-gradient(135deg, $a1, $a2); color: #fff; font-weight: 800; padding: 9px 17px; font-size: 12.5px; }
+              .sec-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+              .sec-title { font-size: 11.5px; font-weight: 800; color: $heroSub; text-transform: uppercase; letter-spacing: 0.7px; }
+              .tog-btn { border: 1px solid $border; background: $glass; color: $text; font-size: 11px; font-weight: 700; padding: 4px 11px; border-radius: 99px; }
+              .rail { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 20px; scrollbar-width: none; }
               .rail::-webkit-scrollbar { display: none; }
-              .rail-tile { flex: 0 0 74px; background: $card; backdrop-filter: blur(12px); border: 1px solid $border; border-radius: 18px; padding: 10px 4px; text-align: center; text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; }
-              .rail-tile:active { transform: scale(0.93); }
-              .ico-wrap { width: 38px; height: 38px; border-radius: 13px; background: $solid; border: 1px solid $border; display: flex; align-items: center; justify-content: center; margin-bottom: 5px; overflow: hidden; }
-              .fav { width: 22px; height: 22px; border-radius: 6px; object-fit: contain; }
-              .fb { width: 38px; height: 38px; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 15px; }
-              .label { font-size: 10.5px; font-weight: 700; max-width: 66px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+              .ctile { flex: 0 0 64px; text-align: center; text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; }
+              .ctile:active { transform: scale(0.92); }
+              .cico { width: 50px; height: 50px; border-radius: 25px; background: $glass; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid $border; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; box-shadow: 0 6px 16px rgba(0,0,0,0.1); overflow: hidden; }
+              .fav { width: 26px; height: 26px; border-radius: 8px; object-fit: contain; }
+              .fb { width: 50px; height: 50px; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 18px; }
+              .clbl { font-size: 11px; font-weight: 700; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
               .chips { display: flex; gap: 7px; overflow-x: auto; margin-bottom: 12px; scrollbar-width: none; }
-              .chip { border: 1px solid $border; background: $card; color: $sub; padding: 6px 12px; border-radius: 99px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+              .chip { border: 1px solid $border; background: $glass; backdrop-filter: blur(12px); color: $text; padding: 6px 12px; border-radius: 99px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
               .chip.active { background: linear-gradient(135deg, $a1, $a2); color: #fff; border-color: transparent; }
               .news-list { display: flex; flex-direction: column; gap: 11px; }
-              .hero-news { position: relative; border-radius: 20px; overflow: hidden; height: 188px; display: block; text-decoration: none; border: 1px solid $border; }
+              .hero-news { position: relative; border-radius: 20px; overflow: hidden; height: 192px; display: block; text-decoration: none; border: 1px solid $border; box-shadow: 0 10px 28px rgba(0,0,0,0.18); }
               .hero-news img { width: 100%; height: 100%; object-fit: cover; display: block; }
-              .hero-ov { position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.88) 12%, rgba(0,0,0,0.15) 65%, transparent); display: flex; flex-direction: column; justify-content: flex-end; padding: 14px; }
+              .hero-ov { position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.88) 12%, rgba(0,0,0,0.12) 65%, transparent); display: flex; flex-direction: column; justify-content: flex-end; padding: 14px; }
               .hero-h { color: #fff; font-size: 15px; font-weight: 800; line-height: 1.35; }
-              .news-card { background: $card; backdrop-filter: blur(12px); border: 1px solid $border; border-radius: 18px; padding: 11px; text-decoration: none; color: $text; display: flex; gap: 12px; align-items: center; }
+              .news-card { background: $glass; backdrop-filter: blur(14px); border: 1px solid $border; border-radius: 18px; padding: 11px; text-decoration: none; color: $text; display: flex; gap: 12px; align-items: center; }
               .news-txt { flex: 1; min-width: 0; }
-              .news-thumb { width: 92px; height: 72px; border-radius: 12px; object-fit: cover; flex-shrink: 0; background: $solid; }
+              .news-thumb { width: 92px; height: 72px; border-radius: 12px; object-fit: cover; flex-shrink: 0; }
               .news-src { display: inline-block; font-size: 10px; font-weight: 800; color: #fff; background: linear-gradient(135deg, $a1, $a2); padding: 2px 8px; border-radius: 99px; margin-bottom: 5px; }
               .news-h { font-size: 13px; font-weight: 700; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-              .news-loading { text-align: center; padding: 20px; font-size: 12.5px; color: $sub; background: $card; border: 1px solid $border; border-radius: 16px; }
-              .disc-off { display: flex; align-items: center; justify-content: space-between; background: $card; border: 1px solid $border; border-radius: 16px; padding: 11px 14px; font-size: 12px; color: $sub; }
+              .news-loading { text-align: center; padding: 20px; font-size: 12.5px; color: $heroSub; background: $glass; border: 1px solid $border; border-radius: 16px; }
+              .disc-off { display: flex; align-items: center; justify-content: space-between; background: $glass; border: 1px solid $border; border-radius: 16px; padding: 11px 14px; font-size: 12px; color: $heroSub; }
             </style></head><body>
               <div class="main">
-                <div class="bento-top">
-                  <div class="bcard"><div id="clkBig" class="clk-big">--:--</div><div id="greet" class="greet">Welcome</div><div id="dtSub" class="dsub">Today</div></div>
-                  <div class="bcard" style="display:flex;flex-direction:column;justify-content:space-between;">
-                    <div class="b-stat">🛡️ ${blockedAdsCount.get()} Blocked<br><span style="font-size:10.5px;color:$sub">⭐ ${dbHelper.getAllBookmarks().size} Saved</span></div>
-                    <button class="notes-btn" onclick="AndroidHomeBridge.openNotes()">📝 Quick Notes</button>
+                <div class="sky-head">
+                  <div><div id="clkBig" class="clk-big">--:--</div><div id="greet" class="greet">Tasadduque's Browser</div></div>
+                  <div class="pill-col">
+                    <div class="gl-pill">🛡️ ${blockedAdsCount.get()} Blocked</div>
+                    <button class="gl-pill" onclick="AndroidHomeBridge.openNotes()">📝 Notes</button>
                   </div>
                 </div>
+                <form class="search-box" onsubmit="goSearch(event)"><input id="q" type="text" placeholder="Search ${ENGINES[engineIdx].name} or type URL..." autocomplete="off"><button type="submit">Go</button></form>
                 <div class="sec-row"><span class="sec-title">⚡ Top Sites</span></div>
                 <div class="rail">$topHtml</div>
                 $bmSection
                 $discSection
               </div>
               <script>
-                function updClk(){ var d=new Date(),h=d.getHours(); document.getElementById('clkBig').innerText=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}); document.getElementById('greet').innerText=(h<12?'Good Morning':(h<17?'Good Afternoon':'Good Evening')); document.getElementById('dtSub').innerText=d.toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'}); }
+                function updClk(){ var d=new Date(),h=d.getHours(),g=h<12?'Good Morning':(h<17?'Good Afternoon':'Good Evening'); document.getElementById('clkBig').innerText=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}); document.getElementById('greet').innerText=g+' • '+d.toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'}); }
                 updClk(); setInterval(updClk, 15000);
+                function goSearch(e){ e.preventDefault(); var v=document.getElementById('q').value.trim(); if(!v)return; if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0))window.location.href=v; else if(v.indexOf(' ')===-1&&v.indexOf('.')>0)window.location.href='https://'+v; else window.location.href='${ENGINES[engineIdx].searchUrl}'+encodeURIComponent(v); }
                 function selCat(c, el){ document.querySelectorAll('.chip').forEach(function(x){x.classList.remove('active');}); el.classList.add('active'); var box=document.getElementById('newsFeed'); if(box) box.innerHTML='<div class="news-loading">Loading '+c+' stories...</div>'; AndroidHomeBridge.loadCategory(c); }
                 function esc(t){ var d=document.createElement('div'); d.textContent=t; return d.innerHTML; }
                 window.renderNews = function(arr){
@@ -951,7 +948,6 @@ class MainActivity : AppCompatActivity() {
             </body></html>
         """.trimIndent()
     }
-
     private fun loadHomePage(webView: WebView) {
         webView.loadDataWithBaseURL(HOME_URL, buildHomeHtml(), "text/html", "UTF-8", HOME_URL)
         if (isDiscoverEnabled) fetchDiscoverNews(webView)

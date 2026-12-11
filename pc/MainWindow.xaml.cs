@@ -23,7 +23,7 @@ namespace TasadduquesBrowser;
 
 public partial class MainWindow : Window
 {
-    private const string AppVersion = "5.0";
+    private const string AppVersion = "5.1";
     private const string HomeUrl = "https://tasadduquebrowser.local/";
     private const string VersionJsonUrl = "https://tasadduque2004.github.io/MyBrowser-/version.json";
     private const string PcZipUrl = "https://tasadduque2004.github.io/MyBrowser-/Tasadduques-Browser-PC.zip";
@@ -131,11 +131,7 @@ public partial class MainWindow : Window
     private void BtnMin_Click(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void BtnMax_Click(object s, RoutedEventArgs e) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
     private void BtnCloseWin_Click(object s, RoutedEventArgs e) => Close();
-    private void BtnSideToggle_Click(object s, RoutedEventArgs e)
-    {
-        _sidebarOpen = !_sidebarOpen;
-        SidebarCol.Width = _sidebarOpen ? new GridLength(232) : new GridLength(0);
-    }
+
 
     private static Brush HexBrush(string hex) => new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
     private static LinearGradientBrush GradBrush(string h1, string h2) => new(
@@ -169,7 +165,7 @@ public partial class MainWindow : Window
         ModalCard.BorderBrush = HexBrush(BorderHex());
 
         var iconBr = HexBrush(_dark ? "#E2E8F0" : "#334155");
-        foreach (var b in new[] { BtnSideToggle, BtnBack, BtnForward, BtnRefresh, BtnHome, BtnReopen, BtnNotes, BtnReader, BtnPdf, BtnDownloads, BtnBookmarks, BtnHistory, BtnMore, BtnMin, BtnMax, BtnCloseWin })
+        foreach (var b in new[] { BtnBack, BtnForward, BtnRefresh, BtnHome, BtnReopen, BtnNotes, BtnDownloads, BtnHistory, BtnMore, BtnMin, BtnMax, BtnCloseWin })
             b.Foreground = iconBr;
         BtnNewTab.Background = GradBrush(Acc1(), Acc2()); BtnNewTab.Foreground = Brushes.White;
         BtnAdBlock.Background = HexBrush(_adBlock ? "#10B981" : (_dark ? "#252F47" : "#E2E8F0"));
@@ -318,25 +314,26 @@ public partial class MainWindow : Window
         for (int i = 0; i < _tabs.Count; i++)
         {
             int idx = i; var wv = _tabs[i]; var u = wv.Source?.ToString() ?? HomeUrl;
-            var title = u.StartsWith(HomeUrl) ? "🏠 Start Page" : (ExtractGoogleQuery(u) ?? (string.IsNullOrWhiteSpace(wv.CoreWebView2?.DocumentTitle) ? "New Tab" : wv.CoreWebView2.DocumentTitle));
+            var title = u.StartsWith(HomeUrl) ? "Start Page" : (ExtractGoogleQuery(u) ?? (string.IsNullOrWhiteSpace(wv.CoreWebView2?.DocumentTitle) ? "New Tab" : wv.CoreWebView2.DocumentTitle));
+            if (title.Length > 22) title = title[..22] + "…";
             bool active = i == _curIdx;
 
             var pill = new Border
             {
-                CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 0, 5), Padding = new Thickness(10, 8, 8, 8),
-                Background = active ? GradBrush(Acc1(), Acc2()) : HexBrush(_dark ? "#151B2B" : "#FFFFFF"),
-                BorderBrush = active ? Brushes.Transparent : HexBrush(BorderHex()), BorderThickness = new Thickness(active ? 0 : 1), Cursor = Cursors.Hand
+                CornerRadius = new CornerRadius(10, 10, 0, 0), Margin = new Thickness(0, 2, 4, 0), Padding = new Thickness(12, 6, 8, 6),
+                Background = active ? HexBrush(Surface()) : HexBrush(_dark ? "#131826" : "#CBD5E1"),
+                BorderBrush = active ? HexBrush(Acc1()) : Brushes.Transparent, BorderThickness = new Thickness(active ? 1.5 : 0, active ? 1.5 : 0, active ? 1.5 : 0, 0), Cursor = Cursors.Hand
             };
-            var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var tb = new TextBlock { Text = title, Foreground = active ? Brushes.White : HexBrush(TextPri()), FontSize = 12, FontWeight = active ? FontWeights.Bold : FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-            var closeBtn = new Button { Content = "✕", Width = 20, Height = 20, FontSize = 10, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = active ? Brushes.White : HexBrush(TextSec()), Cursor = Cursors.Hand, Margin = new Thickness(6, 0, 0, 0) };
+            WindowChrome.SetIsHitTestVisibleInChrome(pill, true);
+            var sp = new StackPanel { Orientation = Orientation.Horizontal };
+            var tb = new TextBlock { Text = title, Foreground = HexBrush(active ? TextPri() : TextSec()), FontSize = 12, FontWeight = active ? FontWeights.Bold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+            var closeBtn = new Button { Content = "✕", Width = 18, Height = 18, FontSize = 10, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = HexBrush(TextSec()), Cursor = Cursors.Hand };
             closeBtn.Click += (s, e) => { e.Handled = true; CloseTab(idx); };
-            Grid.SetColumn(tb, 0); Grid.SetColumn(closeBtn, 1); g.Children.Add(tb); g.Children.Add(closeBtn); pill.Child = g;
+            sp.Children.Add(tb); sp.Children.Add(closeBtn); pill.Child = sp;
             pill.MouseLeftButtonUp += (_, _) => SwitchToTab(idx);
             TabStripPanel.Children.Add(pill);
         }
     }
-
     private void UpdateNavState()
     {
         var wv = GetCurWv(); BtnBack.IsEnabled = wv?.CanGoBack == true; BtnBack.Opacity = BtnBack.IsEnabled ? 1.0 : 0.35;
@@ -392,20 +389,23 @@ public partial class MainWindow : Window
 
     private string BuildHomeHtml()
     {
-        var bg = _dark ? "radial-gradient(circle at 12% 8%, #064E3B 0%, #070B14 45%, #1E1B4B 100%)" : "linear-gradient(155deg, #ECFEFF 0%, #F8FAFC 48%, #EDE9FE 100%)";
-        var card = _dark ? "rgba(18,25,42,0.78)" : "rgba(255,255,255,0.85)"; var solid = _dark ? "#141B2D" : "#FFFFFF";
-        var br = _dark ? "rgba(255,255,255,0.12)" : "rgba(15,23,42,0.08)"; var tx = TextPri(); var sub = TextSec(); var a1 = Acc1(); var a2 = Acc2();
+        var sky = _dark
+            ? "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 600' preserveAspectRatio='xMidYMid slice'><defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0%25' stop-color='%230B1026'/><stop offset='55%25' stop-color='%231E1B4B'/><stop offset='100%25' stop-color='%23312E81'/></linearGradient></defs><rect width='800' height='600' fill='url(%23s)'/><circle cx='640' cy='120' r='85' fill='%2338BDF8' opacity='0.18'/><circle cx='160' cy='150' r='120' fill='%23818CF8' opacity='0.15'/><path d='M0 440 L180 300 L360 410 L550 265 L800 420 L800 600 L0 600 Z' fill='%231E293B' opacity='0.72'/><path d='M0 495 L230 375 L440 470 L670 345 L800 460 L800 600 L0 600 Z' fill='%230F172A' opacity='0.94'/></svg>\")"
+            : "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 600' preserveAspectRatio='xMidYMid slice'><defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0%25' stop-color='%237DD3FC'/><stop offset='50%25' stop-color='%23C7D2FE'/><stop offset='100%25' stop-color='%23FBCFE8'/></linearGradient></defs><rect width='800' height='600' fill='url(%23s)'/><circle cx='630' cy='125' r='68' fill='%23FEF08A' opacity='0.75'/><path d='M0 435 L175 295 L355 405 L560 260 L800 415 L800 600 L0 600 Z' fill='%236366F1' opacity='0.28'/><path d='M0 495 L230 370 L445 470 L670 340 L800 455 L800 600 L0 600 Z' fill='%234338CA' opacity='0.38'/></svg>\")";
+        var glass = _dark ? "rgba(15,23,42,0.66)" : "rgba(255,255,255,0.76)";
+        var br = _dark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.68)";
+        var tx = TextPri(); var sub = _dark ? "rgba(248,250,252,0.78)" : "rgba(15,23,42,0.72)"; var a1 = Acc1(); var a2 = Acc2();
 
-        string MakeTile(string name, string url)
+        string MakeCircle(string name, string url)
         {
             var host = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : "google.com";
             var fav = $"https://www.google.com/s2/favicons?domain={Esc(host)}&sz=64";
             var ltr = Esc((name.Length > 0 ? name[0].ToString() : "W").ToUpper());
-            return $"<a class='tile' href='{Esc(url)}'><div class='ico'><img src='{fav}' onerror=\"this.style.display='none';this.nextElementSibling.style.display='flex'\"/><div class='fb' style='display:none;background:linear-gradient(135deg,{a1},{a2})'>{ltr}</div></div><span>{Esc(name)}</span></a>";
+            return $"<a class='ctile' href='{Esc(url)}'><div class='cico'><img src='{fav}' onerror=\"this.style.display='none';this.nextElementSibling.style.display='flex'\"/><div class='fb' style='display:none;background:linear-gradient(135deg,{a1},{a2})'>{ltr}</div></div><span>{Esc(name)}</span></a>";
         }
-        var topHtml = string.Join("", _db.GetTopSites(8).Select(s => MakeTile(s.Name, s.Url)));
+        var topHtml = string.Join("", _db.GetTopSites(8).Select(s => MakeCircle(s.Name, s.Url)));
         var bms = _db.GetAllBookmarks();
-        var bmHtml = bms.Count == 0 ? "" : "<div class='sec-row'><span class='sec-t'>⭐ Your Bookmarks</span></div><div class='rail'>" + string.Join("", bms.Take(6).Select(b => MakeTile(b.Title, b.Url))) + "</div>";
+        var bmHtml = bms.Count == 0 ? "" : "<div class='sec-row'><span class='sec-t'>⭐ Bookmarks</span></div><div class='rail'>" + string.Join("", bms.Take(6).Select(b => MakeCircle(b.Title, b.Url))) + "</div>";
         string Chip(string id, string lbl) => $"<button class='chip{(_newsCat == id ? " active" : "")}' onclick=\"selCat('{id}',this)\">{lbl}</button>";
         var discHtml = _discoverOn
             ? $"<div class='sec-row'><span class='sec-t'>📰 Discover Feed</span><button class='tog' onclick=\"chrome.webview.postMessage('toggle_discover')\">Hide ✕</button></div><div class='chips'>{Chip("top","🔥 Top")}{Chip("tech","💻 Tech")}{Chip("sports","🏏 Sports")}{Chip("business","💼 Business")}</div><div id='news' class='nlist'><div class='nload'>Fetching latest photo stories...</div></div>"
@@ -413,53 +413,55 @@ public partial class MainWindow : Window
         var initNews = _discoverOn ? System.Text.Json.JsonSerializer.Serialize(_cachedNews) : "[]";
 
         return $@"<!DOCTYPE html><html><head><style>
-            *{{box-sizing:border-box;font-family:'Segoe UI',sans-serif}} body{{margin:0;padding:24px 24px 44px;min-height:100vh;background:{bg};background-attachment:fixed;color:{tx}}}
+            *{{box-sizing:border-box;font-family:'Segoe UI',sans-serif}} body{{margin:0;padding:28px 24px 48px;min-height:100vh;background:{sky} center/cover fixed no-repeat;color:{tx}}}
             .main{{width:100%;max-width:780px;margin:0 auto}}
-            .bento{{display:grid;grid-template-columns:1.35fr 0.65fr;gap:14px;margin-bottom:22px}}
-            .bcard{{background:{card};backdrop-filter:blur(14px);border:1px solid {br};border-radius:20px;padding:18px}}
-            .clk{{font-size:30px;font-weight:900;background:linear-gradient(90deg,{a1},{a2});-webkit-background-clip:text;-webkit-text-fill-color:transparent}}
-            .gr{{font-size:15px;font-weight:800;margin-top:2px}} .dt{{font-size:12px;color:{sub};font-weight:600;margin-top:2px}}
-            .nbtn{{width:100%;border:none;border-radius:12px;background:linear-gradient(135deg,{a1},{a2});color:#fff;font-weight:700;padding:9px;cursor:pointer;font-size:12.5px}}
+            .sky-head{{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px}}
+            .clk{{font-size:44px;font-weight:900;letter-spacing:-1.5px;line-height:1}}
+            .gr{{font-size:15px;font-weight:700;color:{sub};margin-top:6px}}
+            .pills{{display:flex;gap:8px;align-items:center}}
+            .gpill{{background:{glass};backdrop-filter:blur(14px);border:1px solid {br};color:{tx};padding:7px 14px;border-radius:99px;font-size:12px;font-weight:700;cursor:pointer}}
+            .sbox{{width:100%;display:flex;background:{glass};backdrop-filter:blur(18px);border:1.5px solid {br};border-radius:99px;padding:7px 8px 7px 22px;box-shadow:0 14px 32px rgba(0,0,0,0.12);margin-bottom:28px}}
+            .sbox input{{flex:1;border:none;outline:none;background:transparent;color:{tx};font-size:15.5px}}
+            .sbox button{{border:none;border-radius:99px;background:linear-gradient(135deg,{a1},{a2});color:#fff;font-weight:700;padding:10px 26px;cursor:pointer}}
             .sec-row{{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}}
             .sec-t{{font-size:11.5px;font-weight:800;color:{sub};text-transform:uppercase;letter-spacing:.7px}}
-            .tog{{border:1px solid {br};background:{card};color:{sub};font-size:11px;font-weight:700;padding:4px 12px;border-radius:99px;cursor:pointer}}
-            .rail{{display:grid;grid-template-columns:repeat(8,1fr);gap:10px;margin-bottom:22px}}
-            .tile{{background:{card};backdrop-filter:blur(12px);border:1px solid {br};border-radius:16px;padding:12px 4px;text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;font-weight:700;transition:transform .15s}}
-            .tile:hover{{transform:translateY(-3px);border-color:{a1}}}
-            .ico{{width:38px;height:38px;border-radius:12px;background:{solid};border:1px solid {br};display:flex;align-items:center;justify-content:center;overflow:hidden}}
-            .ico img{{width:22px;height:22px;border-radius:6px;object-fit:contain}}
-            .fb{{width:38px;height:38px;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:15px}}
-            .tile span{{max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+            .tog{{border:1px solid {br};background:{glass};color:{tx};font-size:11px;font-weight:700;padding:4px 12px;border-radius:99px;cursor:pointer}}
+            .rail{{display:grid;grid-template-columns:repeat(8,1fr);gap:12px;margin-bottom:26px}}
+            .ctile{{text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:7px;font-size:11.5px;font-weight:700;transition:transform .15s}}
+            .ctile:hover{{transform:translateY(-4px)}}
+            .cico{{width:52px;height:52px;border-radius:26px;background:{glass};backdrop-filter:blur(14px);border:1px solid {br};display:flex;align-items:center;justify-content:center;box-shadow:0 8px 18px rgba(0,0,0,0.1);overflow:hidden}}
+            .cico img{{width:26px;height:26px;border-radius:7px;object-fit:contain}}
+            .fb{{width:52px;height:52px;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:18px}}
+            .ctile span{{max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
             .chips{{display:flex;gap:8px;margin-bottom:14px}}
-            .chip{{border:1px solid {br};background:{card};color:{sub};padding:6px 14px;border-radius:99px;font-size:12px;font-weight:700;cursor:pointer}}
+            .chip{{border:1px solid {br};background:{glass};backdrop-filter:blur(12px);color:{tx};padding:6px 14px;border-radius:99px;font-size:12px;font-weight:700;cursor:pointer}}
             .chip.active{{background:linear-gradient(135deg,{a1},{a2});color:#fff;border-color:transparent}}
             .nlist{{display:grid;grid-template-columns:1fr 1fr;gap:12px}}
-            .hero-n{{grid-column:1/-1;position:relative;border-radius:20px;overflow:hidden;height:225px;display:block;text-decoration:none;border:1px solid {br}}}
+            .hero-n{{grid-column:1/-1;position:relative;border-radius:20px;overflow:hidden;height:230px;display:block;text-decoration:none;border:1px solid {br}}}
             .hero-n img{{width:100%;height:100%;object-fit:cover;display:block}}
             .hero-ov{{position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,0.88) 12%,rgba(0,0,0,0.12) 65%,transparent);display:flex;flex-direction:column;justify-content:flex-end;padding:18px}}
             .hero-h{{color:#fff;font-size:18px;font-weight:800;line-height:1.35}}
-            .ncard{{background:{card};backdrop-filter:blur(12px);border:1px solid {br};border-radius:18px;overflow:hidden;text-decoration:none;color:{tx};display:flex;flex-direction:column;transition:transform .15s}}
+            .ncard{{background:{glass};backdrop-filter:blur(14px);border:1px solid {br};border-radius:18px;overflow:hidden;text-decoration:none;color:{tx};display:flex;flex-direction:column;transition:transform .15s}}
             .ncard:hover{{transform:translateY(-3px);border-color:{a1}}}
-            .nthumb{{width:100%;height:132px;object-fit:cover;background:{solid}}}
+            .nthumb{{width:100%;height:132px;object-fit:cover}}
             .nb{{padding:12px}} .nsrc{{display:inline-block;font-size:10px;font-weight:800;color:#fff;background:linear-gradient(135deg,{a1},{a2});padding:2px 8px;border-radius:99px;margin-bottom:6px}}
             .nh{{font-size:13px;font-weight:700;line-height:1.4}}
-            .nload{{grid-column:1/-1;text-align:center;padding:20px;font-size:12.5px;color:{sub};background:{card};border:1px solid {br};border-radius:14px}}
-            .doff{{display:flex;justify-content:space-between;align-items:center;background:{card};border:1px solid {br};border-radius:14px;padding:11px 16px;font-size:12px;color:{sub}}}
+            .nload{{grid-column:1/-1;text-align:center;padding:20px;font-size:12.5px;color:{sub};background:{glass};border:1px solid {br};border-radius:14px}}
+            .doff{{display:flex;justify-content:space-between;align-items:center;background:{glass};border:1px solid {br};border-radius:14px;padding:11px 16px;font-size:12px;color:{sub}}}
         </style></head><body>
             <div class='main'>
-                <div class='bento'>
-                    <div class='bcard'><div id='clk' class='clk'>--:--</div><div id='gr' class='gr'>Welcome</div><div id='dt' class='dt'>Today</div></div>
-                    <div class='bcard' style='display:flex;flex-direction:column;justify-content:space-between'>
-                        <div style='font-size:13px;font-weight:700'>🛡️ {_blockedAds} Ads Blocked<br><span style='font-size:11.5px;color:{sub}'>⭐ {bms.Count} Saved &bull; 💻 v{AppVersion}</span></div>
-                        <button class='nbtn' onclick=""chrome.webview.postMessage('open_notes')"">📝 Quick Notes</button>
-                    </div>
+                <div class='sky-head'>
+                    <div><div id='clk' class='clk'>--:--</div><div id='gr' class='gr'>Tasadduque's Browser</div></div>
+                    <div class='pills'><div class='gpill'>🛡️ {_blockedAds} Blocked</div><button class='gpill' onclick=""chrome.webview.postMessage('open_notes')"">📝 Notes</button></div>
                 </div>
+                <form class='sbox' onsubmit='go(event)'><input id='q' placeholder='Search {Engines[_engineIdx].Name} or type URL...' autofocus><button type='submit'>Search</button></form>
                 <div class='sec-row'><span class='sec-t'>⚡ Top Sites</span></div>
                 <div class='rail'>{topHtml}</div>{bmHtml}{discHtml}
             </div>
             <script>
-                function clk(){{var d=new Date(),h=d.getHours();document.getElementById('clk').innerText=d.toLocaleTimeString([],{{hour:'2-digit',minute:'2-digit'}});document.getElementById('gr').innerText=(h<12?'Good Morning':(h<17?'Good Afternoon':'Good Evening'));document.getElementById('dt').innerText=d.toLocaleDateString([],{{weekday:'long',day:'numeric',month:'short'}});}}
+                function clk(){{var d=new Date(),h=d.getHours(),g=h<12?'Good Morning':(h<17?'Good Afternoon':'Good Evening');document.getElementById('clk').innerText=d.toLocaleTimeString([],{{hour:'2-digit',minute:'2-digit'}});document.getElementById('gr').innerText=g+' • '+d.toLocaleDateString([],{{weekday:'long',day:'numeric',month:'short'}});}}
                 clk(); setInterval(clk, 15000);
+                function go(e){{e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0))location.href=v;else if(v.indexOf(' ')===-1&&v.indexOf('.')>0)location.href='https://'+v;else location.href='{Engines[_engineIdx].Url}'+encodeURIComponent(v);}}
                 function selCat(c,el){{document.querySelectorAll('.chip').forEach(x=>x.classList.remove('active'));el.classList.add('active');var b=document.getElementById('news');if(b)b.innerHTML='<div class=""nload"">Loading '+c+' stories...</div>';chrome.webview.postMessage('cat:'+c);}}
                 function esc(t){{var d=document.createElement('div');d.textContent=t;return d.innerHTML;}}
                 window.renderNews=function(arr){{var box=document.getElementById('news');if(!box)return;if(!arr||!arr.length){{box.innerHTML='<div class=""nload"">No news right now.</div>';return;}}box.innerHTML=arr.map(function(n,i){{var u=n.Url.replace(/""/g,'&quot;'),im=n.Img.replace(/""/g,'&quot;');if(i===0)return '<a class=""hero-n"" href=""'+u+'""><img src=""'+im+'""/><div class=""hero-ov""><span class=""nsrc"">🔥 '+esc(n.Source)+'</span><div class=""hero-h"">'+esc(n.Title)+'</div></div></a>';return '<a class=""ncard"" href=""'+u+'""><img class=""nthumb"" src=""'+im+'""/><div class=""nb""><span class=""nsrc"">'+esc(n.Source)+'</span><div class=""nh"">'+esc(n.Title)+'</div></div></a>';}}).join('');}};
@@ -586,6 +588,15 @@ public partial class MainWindow : Window
     private void ShowMoreMenuModal()
     {
         var root = ModalHeader($"Quick Controls (v{AppVersion})");
+        var r0 = new Grid { Margin = new Thickness(0, 0, 0, 10) }; for (int i=0;i<3;i++) r0.ColumnDefinitions.Add(new ColumnDefinition());
+        var bRead = MakeBtn("📖 Reader"); bRead.Margin = new Thickness(0, 0, 4, 0);
+        var bPdf = MakeBtn("🖨️ Save PDF"); bPdf.Margin = new Thickness(4, 0, 4, 0);
+        var bBm = MakeBtn($"📑 Saved ({_db.GetAllBookmarks().Count})"); bBm.Margin = new Thickness(4, 0, 0, 0);
+        bRead.Click += async (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; await OpenReaderModalAsync(); };
+        bPdf.Click += (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; BtnPdf_Click(null, null); };
+        bBm.Click += (_, _) => ShowBookmarksModal();
+        Grid.SetColumn(bRead, 0); Grid.SetColumn(bPdf, 1); Grid.SetColumn(bBm, 2);
+        r0.Children.Add(bRead); r0.Children.Add(bPdf); r0.Children.Add(bBm); root.Children.Add(r0);
         var r1 = new Grid { Margin = new Thickness(0, 0, 0, 10) }; r1.ColumnDefinitions.Add(new ColumnDefinition()); r1.ColumnDefinitions.Add(new ColumnDefinition());
         var bEng = MakeBtn($"🌐 Search: {Engines[_engineIdx].Name}"); bEng.Margin = new Thickness(0, 0, 4, 0);
         var bClr = MakeBtn("🧹 Clear Cache"); bClr.Margin = new Thickness(4, 0, 0, 0);

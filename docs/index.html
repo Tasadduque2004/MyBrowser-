@@ -44,7 +44,7 @@
     /* Interactive Preview Stage */
     .stage { display:flex; flex-direction:column; align-items:center; width:100%; }
     .phone { width:276px; height:520px; border-radius:36px; border:6px solid #1E293B; background:#F1F5F9; box-shadow:0 26px 60px rgba(0,0,0,0.6), 0 0 0 1px rgba(148,163,184,0.2); overflow:hidden; display:flex; flex-direction:column; transition:all .25s; }
-    .phone.dark { background:#0B0F19; }
+    .phone.dark { background:#0B0F19; } .phone.dark .p-body { background:linear-gradient(170deg,#0B1026,#1E1B4B,#0F172A) !important; color:#F8FAFC !important; } .phone.dark .p-body span { color:inherit; }
     .p-notch { width:88px; height:18px; background:#0F172A; border-radius:0 0 12px 12px; margin:0 auto; }
     .p-top { padding:8px 10px; display:flex; align-items:center; gap:6px; }
     .p-url { flex:1; background:#fff; border:1px solid #E2E8F0; border-radius:99px; padding:6px 10px; font-size:10.5px; color:#64748B; display:flex; justify-content:space-between; }
@@ -158,54 +158,48 @@
       </div>
 
       <div class="stage">
-                                <div id="phoneMock" class="phone">
+                                        <div id="phoneMock" class="phone">
           <div class="p-notch"></div>
-          <div class="p-top" style="justify-content:space-between;padding:6px 12px"><span style="font-size:11px">🏠 &nbsp;<b>Tasadduque's</b></span><span style="font-size:10px;display:flex;gap:6px;align-items:center"><span style="background:#10B981;color:#fff;padding:1px 6px;border-radius:99px">🛡️ 24</span><span class="p-tabs">2</span><span>⋮</span></span></div>
-          <div class="p-body" style="justify-content:flex-start;text-align:left;padding:8px 10px">
-            <div style="display:grid;grid-template-columns:1.25fr 0.75fr;gap:6px;width:100%;margin-bottom:10px">
-              <div class="p-tile" style="align-items:flex-start;padding:9px"><div style="font-size:13px;font-weight:900;color:#6366F1">06:37 PM</div><div style="font-size:9px;font-weight:800">Good Evening</div></div>
-              <div class="p-tile" style="justify-content:space-between;padding:8px"><div style="font-size:8.5px;color:#10B981">🛡️ 24 Ads</div><div style="background:linear-gradient(135deg,#6366F1,#06B6D4);color:#fff;font-size:8px;padding:3px 7px;border-radius:7px">📝 Notes</div></div>
+          <div class="p-top"><div class="p-url"><span>🔍 Search or type URL</span><span>📷 🎤</span></div><span style="font-size:13px">↻</span></div>
+          <div class="p-body" style="justify-content:flex-start;text-align:left;padding:12px;background:linear-gradient(170deg,#7DD3FC 0%,#C7D2FE 55%,#FBCFE8 100%);color:#0F172A">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;width:100%;margin-bottom:12px">
+              <div><div style="font-size:22px;font-weight:900;line-height:1">06:53</div><div style="font-size:9.5px;font-weight:700;opacity:0.75;margin-top:2px">Good Evening • Fri, Dec 11</div></div>
+              <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;font-size:8.5px;font-weight:700">
+                <span style="background:rgba(255,255,255,0.65);padding:3px 8px;border-radius:99px">🛡️ 24</span>
+                <span style="background:rgba(255,255,255,0.65);padding:3px 8px;border-radius:99px">📝 Notes</span>
+              </div>
             </div>
-            <div style="font-size:8px;font-weight:800;color:#64748B;margin-bottom:5px">⚡ TOP SITES</div>
-            <div class="p-grid" style="grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px">
-              <div class="p-tile" style="padding:6px 2px"><div class="p-b" style="background:#4285F4">G</div>Google</div>
-              <div class="p-tile" style="padding:6px 2px"><div class="p-b" style="background:#EF4444">▶</div>YouTube</div>
-              <div class="p-tile" style="padding:6px 2px"><div class="p-b" style="background:#10A37F">C</div>ChatGPT</div>
-              <div class="p-tile" style="padding:6px 2px"><div class="p-b" style="background:#1E293B">H</div>GitHub</div>
+            <div class="p-search" style="background:rgba(255,255,255,0.72);border-color:rgba(255,255,255,0.8);margin-bottom:14px"><span>Search Google or type URL...</span><span class="p-go">Go</span></div>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%;margin-bottom:14px;text-align:center">
+              <div style="display:flex;flex-direction:column;align-items:center;gap:4px;font-size:9px;font-weight:700"><div class="p-b" style="width:36px;height:36px;border-radius:18px;background:#4285F4;box-shadow:0 4px 10px rgba(0,0,0,0.12)">G</div>Google</div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:4px;font-size:9px;font-weight:700"><div class="p-b" style="width:36px;height:36px;border-radius:18px;background:#EF4444;box-shadow:0 4px 10px rgba(0,0,0,0.12)">▶</div>YouTube</div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:4px;font-size:9px;font-weight:700"><div class="p-b" style="width:36px;height:36px;border-radius:18px;background:#10A37F;box-shadow:0 4px 10px rgba(0,0,0,0.12)">C</div>ChatGPT</div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:4px;font-size:9px;font-weight:700"><div class="p-b" style="width:36px;height:36px;border-radius:18px;background:#1E293B;box-shadow:0 4px 10px rgba(0,0,0,0.12)">H</div>GitHub</div>
             </div>
-            <div style="display:flex;gap:4px;margin-bottom:8px;font-size:8px;font-weight:700"><span style="background:linear-gradient(135deg,#6366F1,#06B6D4);color:#fff;padding:3px 7px;border-radius:99px">🔥 Top</span><span class="p-tile" style="padding:3px 7px;border-radius:99px">💻 Tech</span><span class="p-tile" style="padding:3px 7px;border-radius:99px">🏏 Sports</span></div>
-            <div style="width:100%;height:112px;border-radius:14px;overflow:hidden;position:relative;background:linear-gradient(135deg,#064E3B,#1E1B4B);display:flex;align-items:flex-end;padding:10px">
-              <div style="text-align:left"><span style="background:linear-gradient(135deg,#6366F1,#06B6D4);color:#fff;font-size:8px;font-weight:800;padding:2px 6px;border-radius:99px">🔥 TOP STORIES</span><div style="color:#fff;font-size:10.5px;font-weight:800;margin-top:4px;line-height:1.25">Photo Discover News, Quick Notes &amp; Fullscreen PDF</div></div>
+            <div style="display:flex;gap:5px;margin-bottom:8px;font-size:8px;font-weight:700"><span style="background:linear-gradient(135deg,#6366F1,#06B6D4);color:#fff;padding:3px 8px;border-radius:99px">🔥 Top</span><span style="background:rgba(255,255,255,0.65);padding:3px 8px;border-radius:99px">💻 Tech</span><span style="background:rgba(255,255,255,0.65);padding:3px 8px;border-radius:99px">🏏 Sports</span></div>
+            <div style="width:100%;height:112px;border-radius:16px;overflow:hidden;position:relative;background:linear-gradient(135deg,#1E1B4B,#0E7490);display:flex;align-items:flex-end;padding:10px">
+              <div style="text-align:left"><span style="background:linear-gradient(135deg,#6366F1,#06B6D4);color:#fff;font-size:8px;font-weight:800;padding:2px 6px;border-radius:99px">🔥 TOP STORIES</span><div style="color:#fff;font-size:10.5px;font-weight:800;margin-top:4px;line-height:1.25">Photo News, Fullscreen PDF Viewer &amp; Notes</div></div>
             </div>
           </div>
-          <div class="p-dock" style="padding:5px 8px;gap:4px"><span>◀</span><span>▶</span><div class="p-url" style="padding:4px 8px;font-size:9px"><span>Search...</span><span>📷🎤</span></div><span class="p-plus" style="width:22px;height:22px;font-size:13px">+</span><span>↻</span></div>
+          <div class="p-dock"><span>◀</span><span>▶</span><span class="p-plus">+</span><span class="p-tabs">2</span><span>🕒</span><span>⋮</span></div>
         </div>
 
-        <div id="pcMock" class="pc-win" style="flex-direction:row">
-          <div style="width:108px;background:#E8EDF5;border-right:1px solid #CBD5E1;padding:8px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;color:#0F172A">
-            <div>
-              <div style="display:flex;align-items:center;gap:5px;font-size:9.5px;font-weight:800;margin-bottom:8px"><span style="background:linear-gradient(135deg,#6366F1,#06B6D4);color:#fff;padding:1px 5px;border-radius:5px">T</span>Tasadduque's</div>
-              <div style="background:linear-gradient(135deg,#6366F1,#06B6D4);color:#fff;font-size:9px;font-weight:700;padding:5px;border-radius:7px;text-align:center;margin-bottom:8px">+ New Tab &nbsp;↩</div>
-              <div style="background:linear-gradient(135deg,#6366F1,#06B6D4);color:#fff;font-size:9px;font-weight:700;padding:5px 7px;border-radius:7px;margin-bottom:4px">🏠 Start Page</div>
-              <div style="background:#fff;font-size:9px;padding:5px 7px;border-radius:7px;border:1px solid #CBD5E1">YouTube</div>
+        <div id="pcMock" class="pc-win">
+          <div class="pc-top"><div class="pc-tabs"><span style="font-weight:900;color:#6366F1;margin-right:6px">T</span><div class="pc-tab">Start Page &nbsp;✕</div><span style="padding:4px 8px;color:#64748B">YouTube ✕</span><span style="padding:4px 8px;color:#64748B">+ ↩</span></div><span>— &nbsp; ▢ &nbsp; ✕</span></div>
+          <div class="pc-bar"><span>← → ↻ ⌂</span><div class="pc-url">🔍 Search Google or type URL...</div><span>🛡️ 24 &nbsp; 📝 &nbsp; ⬇ &nbsp; 🕒 &nbsp; 👤 &nbsp; ⋮</span></div>
+          <div class="pc-body" style="align-items:stretch;text-align:left;padding:16px 24px;justify-content:flex-start;background:linear-gradient(170deg,#7DD3FC 0%,#C7D2FE 55%,#FBCFE8 100%);color:#0F172A">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px">
+              <div><div style="font-size:22px;font-weight:900;line-height:1">06:53</div><div style="font-size:9.5px;font-weight:700;opacity:0.75;margin-top:2px">Good Evening • Windows PC</div></div>
+              <div style="display:flex;gap:6px;font-size:9px;font-weight:700"><span style="background:rgba(255,255,255,0.7);padding:3px 9px;border-radius:99px">🛡️ 24 Blocked</span><span style="background:rgba(255,255,255,0.7);padding:3px 9px;border-radius:99px">📝 Notes</span></div>
             </div>
-            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;text-align:center;font-size:10px"><span>📝</span><span>📖</span><span>🖨️</span><span>⬇</span><span>📑</span><span>🕒</span></div>
-          </div>
-          <div style="flex:1;display:flex;flex-direction:column">
-            <div class="pc-bar" style="justify-content:space-between"><span>◧ ← → ↻ ⌂</span><div class="pc-url">🔍 Search or type URL...</div><span>🛡️ 24 👤 ⋮ — ▢ ✕</span></div>
-            <div class="pc-body" style="align-items:stretch;text-align:left;padding:12px 16px;justify-content:flex-start">
-              <div style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:8px;margin-bottom:10px">
-                <div class="p-tile" style="align-items:flex-start;padding:8px"><div style="font-size:12px;font-weight:900;color:#6366F1">06:37 PM</div><div style="font-size:9px">Good Evening</div></div>
-                <div class="p-tile" style="justify-content:space-between;padding:8px"><div style="font-size:8.5px;color:#10B981">🛡️ 24 Ads</div><div style="background:linear-gradient(135deg,#6366F1,#06B6D4);color:#fff;font-size:8px;padding:2px 8px;border-radius:6px">📝 Quick Notes</div></div>
-              </div>
-              <div class="p-grid" style="grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px">
-                <div class="p-tile"><div class="p-b" style="background:#4285F4">G</div>Google</div>
-                <div class="p-tile"><div class="p-b" style="background:#EF4444">▶</div>YouTube</div>
-                <div class="p-tile"><div class="p-b" style="background:#10A37F">C</div>ChatGPT</div>
-                <div class="p-tile"><div class="p-b" style="background:#1E293B">H</div>GitHub</div>
-              </div>
-              <div style="height:52px;border-radius:10px;background:linear-gradient(135deg,#064E3B,#1E1B4B);padding:8px 12px;display:flex;align-items:center;justify-content:space-between;color:#fff;font-size:9.5px;font-weight:700"><span>🔥 Top • Tech • Sports • Business News</span><span>Hide ✕</span></div>
+            <div class="p-search" style="max-width:100%;background:rgba(255,255,255,0.75);border-color:rgba(255,255,255,0.85);margin-bottom:12px"><span>Search Google or type URL...</span><span class="p-go">Search</span></div>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px;text-align:center">
+              <div style="display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9px;font-weight:700"><div class="p-b" style="width:32px;height:32px;border-radius:16px;background:#4285F4">G</div>Google</div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9px;font-weight:700"><div class="p-b" style="width:32px;height:32px;border-radius:16px;background:#EF4444">▶</div>YouTube</div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9px;font-weight:700"><div class="p-b" style="width:32px;height:32px;border-radius:16px;background:#10A37F">C</div>ChatGPT</div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9px;font-weight:700"><div class="p-b" style="width:32px;height:32px;border-radius:16px;background:#1E293B">H</div>GitHub</div>
             </div>
+            <div style="height:48px;border-radius:12px;background:linear-gradient(135deg,#1E1B4B,#0E7490);padding:8px 12px;display:flex;align-items:center;justify-content:space-between;color:#fff;font-size:10px;font-weight:700"><span>🔥 Discover • Top • Tech • Sports • Business</span><span>Hide ✕</span></div>
           </div>
         </div>
 

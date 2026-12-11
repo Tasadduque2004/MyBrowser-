@@ -5,7 +5,7 @@
         Width="1280" Height="800" MinWidth="820" MinHeight="540"
         WindowStartupLocation="CenterScreen" Icon="app.ico" ResizeMode="CanResize">
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="50" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0"/>
+        <WindowChrome CaptionHeight="42" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0"/>
     </WindowChrome.WindowChrome>
     <Window.Resources>
         <Style x:Key="IconBtn" TargetType="Button">
@@ -30,7 +30,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.88"/></Trigger></ControlTemplate.Triggers>
@@ -41,120 +41,89 @@
     </Window.Resources>
 
     <Grid x:Name="RootGrid" Background="#F1F5F9">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition x:Name="SidebarCol" Width="232"/>
-            <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="42"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="3"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
 
-        <!-- Arc-Style Left Vertical Sidebar -->
-        <Border x:Name="SidebarPanel" Grid.Column="0" Background="#E2E8F0" BorderBrush="#CBD5E1" BorderThickness="0,0,1,0" Padding="10,12,10,12">
+        <!-- Full-Width Top Horizontal Tabs -->
+        <Border x:Name="TabStripBar" Grid.Row="0" Background="#E2E8F0" Padding="10,6,6,0">
             <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-
-                <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,0,12">
-                    <Border Width="28" Height="28" CornerRadius="9" Margin="0,0,9,0">
-                        <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#6366F1" Offset="0"/><GradientStop Color="#06B6D4" Offset="1"/></LinearGradientBrush></Border.Background>
-                        <TextBlock Text="T" Foreground="White" FontWeight="Black" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <TextBlock x:Name="TxtBrandSide" Text="Tasadduque's" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
-                </StackPanel>
-
-                <Grid Grid.Row="1" Margin="0,0,0,12" WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <Button x:Name="BtnNewTab" Grid.Column="0" Style="{StaticResource PillBtn}" Content="+ New Tab" Height="34" Click="BtnNewTab_Click"/>
-                    <Button x:Name="BtnReopen" Grid.Column="1" Style="{StaticResource IconBtn}" Content="↩" Width="34" Height="34" Margin="6,0,0,0" Click="BtnReopen_Click" ToolTip="Reopen Closed Tab"/>
-                </Grid>
-
-                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
-                    <StackPanel x:Name="TabStripPanel" Orientation="Vertical"/>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Width="26" Height="26" CornerRadius="8" Margin="0,0,10,4" VerticalAlignment="Center">
+                    <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#6366F1" Offset="0"/><GradientStop Color="#06B6D4" Offset="1"/></LinearGradientBrush></Border.Background>
+                    <TextBlock Text="T" Foreground="White" FontWeight="Black" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <ScrollViewer Grid.Column="1" WindowChrome.IsHitTestVisibleInChrome="True" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="TabStripPanel" Orientation="Horizontal" VerticalAlignment="Bottom"/>
                 </ScrollViewer>
-
-                <!-- Bottom Sidebar Quick Tools -->
-                <UniformGrid Grid.Row="3" Columns="3" Margin="0,10,0,0">
-                    <Button x:Name="BtnNotes" Style="{StaticResource IconBtn}" Content="📝" Height="36" Margin="2" Click="BtnNotes_Click" ToolTip="Quick Notes"/>
-                    <Button x:Name="BtnReader" Style="{StaticResource IconBtn}" Content="📖" Height="36" Margin="2" Click="BtnReader_Click" ToolTip="Reader Mode"/>
-                    <Button x:Name="BtnPdf" Style="{StaticResource IconBtn}" Content="🖨️" Height="36" Margin="2" Click="BtnPdf_Click" ToolTip="Save as PDF"/>
-                    <Button x:Name="BtnDownloads" Style="{StaticResource IconBtn}" Content="⬇️" Height="36" Margin="2" Click="BtnDownloads_Click" ToolTip="Downloads"/>
-                    <Button x:Name="BtnBookmarks" Style="{StaticResource IconBtn}" Content="📑" Height="36" Margin="2" Click="BtnBookmarks_Click" ToolTip="Bookmarks"/>
-                    <Button x:Name="BtnHistory" Style="{StaticResource IconBtn}" Content="🕒" Height="36" Margin="2" Click="BtnHistory_Click" ToolTip="Permanent History"/>
-                </UniformGrid>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True" VerticalAlignment="Center" Margin="6,0,12,4">
+                    <Button x:Name="BtnNewTab" Style="{StaticResource PillBtn}" Content="+" Width="28" Height="28" FontSize="16" FontWeight="Bold" Click="BtnNewTab_Click" ToolTip="New Tab (Ctrl+T)"/>
+                    <Button x:Name="BtnReopen" Style="{StaticResource IconBtn}" Content="↩" Width="28" Height="28" Margin="4,0,0,0" Click="BtnReopen_Click" ToolTip="Reopen Closed Tab"/>
+                </StackPanel>
+                <StackPanel Grid.Column="3" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True" VerticalAlignment="Center" Margin="0,0,4,4">
+                    <Button x:Name="BtnMin" Style="{StaticResource IconBtn}" Content="—" Width="34" Height="28" FontSize="11" Click="BtnMin_Click"/>
+                    <Button x:Name="BtnMax" Style="{StaticResource IconBtn}" Content="▢" Width="34" Height="28" FontSize="12" Click="BtnMax_Click"/>
+                    <Button x:Name="BtnCloseWin" Style="{StaticResource IconBtn}" Content="✕" Width="34" Height="28" FontSize="12" Click="BtnCloseWin_Click"/>
+                </StackPanel>
             </Grid>
         </Border>
 
-        <!-- Main Browser Area -->
-        <Grid Grid.Column="1">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="50"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="3"/>
-                <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
-
-            <!-- Top Floating Bar -->
-            <Border x:Name="ToolbarBar" Grid.Row="0" Background="#FFFFFF" Padding="10,6" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
-                        <Button x:Name="BtnSideToggle" Style="{StaticResource IconBtn}" Content="◧" Width="32" Height="32" Margin="0,0,4,0" FontSize="15" Click="BtnSideToggle_Click" ToolTip="Toggle Sidebar"/>
-                        <Button x:Name="BtnBack" Style="{StaticResource IconBtn}" Content="←" Width="32" Height="32" FontSize="15" FontWeight="Bold" Click="BtnBack_Click"/>
-                        <Button x:Name="BtnForward" Style="{StaticResource IconBtn}" Content="→" Width="32" Height="32" FontSize="15" FontWeight="Bold" Click="BtnForward_Click"/>
-                        <Button x:Name="BtnRefresh" Style="{StaticResource IconBtn}" Content="↻" Width="32" Height="32" FontSize="15" Click="BtnRefresh_Click"/>
-                        <Button x:Name="BtnHome" Style="{StaticResource IconBtn}" Content="⌂" Width="32" Height="32" Margin="0,0,8,0" FontSize="17" Click="BtnHome_Click"/>
-                    </StackPanel>
-
-                    <Border x:Name="UrlPill" Grid.Column="1" WindowChrome.IsHitTestVisibleInChrome="True" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="18" Padding="14,0,8,0" Height="36">
-                        <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="TxtSecIcon" Grid.Column="0" Text="🌐" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5"/>
-                            <TextBox x:Name="TxtUrl" Grid.Column="1" VerticalContentAlignment="Center" BorderThickness="0" Background="Transparent" FontSize="13.5" KeyDown="TxtUrl_KeyDown" GotFocus="TxtUrl_GotFocus" LostFocus="TxtUrl_LostFocus" TextChanged="TxtUrl_TextChanged"/>
-                            <Button x:Name="BtnStar" Style="{StaticResource IconBtn}" Grid.Column="2" Content="☆" Width="28" Height="28" FontSize="15" Click="BtnStar_Click"/>
-                        </Grid>
-                    </Border>
-
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0" WindowChrome.IsHitTestVisibleInChrome="True">
-                        <Button x:Name="BtnAdBlock" Style="{StaticResource PillBtn}" Content="🛡️ 0" Height="30" Padding="10,0" Margin="0,0,6,0" Click="BtnAdBlock_Click"/>
-                        <Button x:Name="BtnAccount" Style="{StaticResource PillBtn}" Content="👤 Guest" Height="30" Padding="11,0" Margin="0,0,4,0" Click="BtnAccount_Click"/>
-                        <Button x:Name="BtnMore" Style="{StaticResource IconBtn}" Content="⋮" Width="32" Height="32" Margin="0,0,6,0" FontSize="17" FontWeight="Bold" Click="BtnMore_Click"/>
-                        <Button x:Name="BtnMin" Style="{StaticResource IconBtn}" Content="—" Width="30" Height="28" FontSize="11" Click="BtnMin_Click"/>
-                        <Button x:Name="BtnMax" Style="{StaticResource IconBtn}" Content="▢" Width="30" Height="28" FontSize="12" Click="BtnMax_Click"/>
-                        <Button x:Name="BtnCloseWin" Style="{StaticResource IconBtn}" Content="✕" Width="30" Height="28" FontSize="12" Click="BtnCloseWin_Click"/>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <Border x:Name="FindBar" Grid.Row="1" Visibility="Collapsed" Padding="12,6" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <TextBox x:Name="TxtFind" Width="220" Height="28" VerticalContentAlignment="Center" Padding="8,0" KeyDown="TxtFind_KeyDown"/>
-                    <Button Style="{StaticResource PillBtn}" Content="Find Next" Margin="6,0,0,0" Padding="12,4" Click="BtnFindNext_Click"/>
-                    <Button Style="{StaticResource IconBtn}" Content="✕" Margin="6,0,0,0" Width="28" Height="28" Click="BtnFindClose_Click"/>
+        <!-- Clean Spacious Toolbar -->
+        <Border x:Name="ToolbarBar" Grid.Row="1" Background="#FFFFFF" Padding="12,8" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="BtnBack" Style="{StaticResource IconBtn}" Content="←" Width="34" Height="34" Margin="0,0,2,0" FontSize="16" FontWeight="Bold" Click="BtnBack_Click"/>
+                    <Button x:Name="BtnForward" Style="{StaticResource IconBtn}" Content="→" Width="34" Height="34" Margin="0,0,2,0" FontSize="16" FontWeight="Bold" Click="BtnForward_Click"/>
+                    <Button x:Name="BtnRefresh" Style="{StaticResource IconBtn}" Content="↻" Width="34" Height="34" Margin="0,0,2,0" FontSize="16" Click="BtnRefresh_Click"/>
+                    <Button x:Name="BtnHome" Style="{StaticResource IconBtn}" Content="⌂" Width="34" Height="34" Margin="0,0,10,0" FontSize="18" Click="BtnHome_Click"/>
                 </StackPanel>
+                <Border x:Name="UrlPill" Grid.Column="1" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="19" Padding="14,0,8,0" Height="38">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="TxtSecIcon" Grid.Column="0" Text="🌐" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="13"/>
+                        <TextBox x:Name="TxtUrl" Grid.Column="1" VerticalContentAlignment="Center" BorderThickness="0" Background="Transparent" FontSize="13.5" KeyDown="TxtUrl_KeyDown" GotFocus="TxtUrl_GotFocus" LostFocus="TxtUrl_LostFocus" TextChanged="TxtUrl_TextChanged"/>
+                        <Button x:Name="BtnStar" Style="{StaticResource IconBtn}" Grid.Column="2" Content="☆" Width="30" Height="30" FontSize="15" Click="BtnStar_Click"/>
+                    </Grid>
+                </Border>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                    <Button x:Name="BtnAdBlock" Style="{StaticResource PillBtn}" Content="🛡️ 0" Height="32" Padding="11,0" Margin="0,0,6,0" Click="BtnAdBlock_Click"/>
+                    <Button x:Name="BtnNotes" Style="{StaticResource IconBtn}" Content="📝" Width="34" Height="34" Margin="0,0,4,0" FontSize="14" Click="BtnNotes_Click" ToolTip="Quick Notes"/>
+                    <Button x:Name="BtnDownloads" Style="{StaticResource IconBtn}" Content="⬇" Width="34" Height="34" Margin="0,0,4,0" FontSize="15" Click="BtnDownloads_Click" ToolTip="Downloads"/>
+                    <Button x:Name="BtnHistory" Style="{StaticResource IconBtn}" Content="🕒" Width="34" Height="34" Margin="0,0,6,0" FontSize="14" Click="BtnHistory_Click" ToolTip="Permanent History"/>
+                    <Button x:Name="BtnAccount" Style="{StaticResource PillBtn}" Content="👤 Guest" Height="32" Padding="12,0" Margin="0,0,6,0" Click="BtnAccount_Click"/>
+                    <Button x:Name="BtnMore" Style="{StaticResource IconBtn}" Content="⋮" Width="34" Height="34" FontSize="18" FontWeight="Bold" Click="BtnMore_Click" ToolTip="More Controls"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Border x:Name="FindBar" Grid.Row="2" Visibility="Collapsed" Padding="14,7" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <TextBox x:Name="TxtFind" Width="230" Height="30" VerticalContentAlignment="Center" Padding="10,0" KeyDown="TxtFind_KeyDown"/>
+                <Button Style="{StaticResource PillBtn}" Content="Find Next" Margin="6,0,0,0" Padding="12,5" Click="BtnFindNext_Click"/>
+                <Button Style="{StaticResource IconBtn}" Content="✕" Margin="6,0,0,0" Width="30" Height="30" Click="BtnFindClose_Click"/>
+            </StackPanel>
+        </Border>
+        <ProgressBar x:Name="LoadBar" Grid.Row="3" IsIndeterminate="True" Visibility="Collapsed" BorderThickness="0"/>
+
+        <Grid Grid.Row="4">
+            <Grid x:Name="WebHost"/>
+            <Border x:Name="SuggestBox" Visibility="Collapsed" VerticalAlignment="Top" HorizontalAlignment="Center" Width="560" MaxHeight="320" Margin="0,4,0,0" CornerRadius="16" BorderThickness="1" Padding="8">
+                <ListBox x:Name="LstSuggest" BorderThickness="0" Background="Transparent" MouseLeftButtonUp="LstSuggest_Click"/>
             </Border>
-
-            <ProgressBar x:Name="LoadBar" Grid.Row="2" IsIndeterminate="True" Visibility="Collapsed" BorderThickness="0"/>
-
-            <Grid Grid.Row="3">
-                <Grid x:Name="WebHost"/>
-                <Border x:Name="SuggestBox" Visibility="Collapsed" VerticalAlignment="Top" HorizontalAlignment="Center" Width="560" MaxHeight="320" Margin="0,4,0,0" CornerRadius="16" BorderThickness="1" Padding="8">
-                    <ListBox x:Name="LstSuggest" BorderThickness="0" Background="Transparent" MouseLeftButtonUp="LstSuggest_Click"/>
+            <Border x:Name="ToastBar" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,22" CornerRadius="99" Padding="18,9" Background="#0F172A">
+                <TextBlock x:Name="TxtToast" Foreground="White" FontWeight="SemiBold" FontSize="12.5"/>
+            </Border>
+            <Grid x:Name="ModalOverlay" Visibility="Collapsed" Background="#88000000">
+                <Border x:Name="ModalCard" Width="500" MaxHeight="640" VerticalAlignment="Center" HorizontalAlignment="Center" CornerRadius="22" Padding="22" BorderThickness="1">
+                    <ContentControl x:Name="ModalContent"/>
                 </Border>
-                <Border x:Name="ToastBar" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,22" CornerRadius="99" Padding="18,9" Background="#0F172A">
-                    <TextBlock x:Name="TxtToast" Foreground="White" FontWeight="SemiBold" FontSize="12.5"/>
-                </Border>
-                <Grid x:Name="ModalOverlay" Visibility="Collapsed" Background="#88000000">
-                    <Border x:Name="ModalCard" Width="500" MaxHeight="640" VerticalAlignment="Center" HorizontalAlignment="Center" CornerRadius="22" Padding="22" BorderThickness="1">
-                        <ContentControl x:Name="ModalContent"/>
-                    </Border>
-                </Grid>
             </Grid>
         </Grid>
     </Grid>
