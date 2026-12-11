@@ -115,9 +115,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootLayout: LinearLayout
     private lateinit var fullscreenContainer: FrameLayout
     private lateinit var llTopBar: LinearLayout
-    private lateinit var btnTopHome: TextView
-    private lateinit var tvTopDomain: TextView
-    private lateinit var tvTopShield: TextView
     private lateinit var llUrlPill: LinearLayout
     private lateinit var ivSecurity: ImageView
     private lateinit var etUrl: EditText
@@ -267,8 +264,7 @@ class MainActivity : AppCompatActivity() {
 
         dbHelper = HistoryDbHelper(this); auth = FirebaseAuth.getInstance(); firestore = FirebaseFirestore.getInstance()
         rootLayout = findViewById(R.id.rootLayout); fullscreenContainer = findViewById(R.id.fullscreenContainer)
-        llTopBar = findViewById(R.id.llTopBar); btnTopHome = findViewById(R.id.btnTopHome)
-        tvTopDomain = findViewById(R.id.tvTopDomain); tvTopShield = findViewById(R.id.tvTopShield)
+        llTopBar = findViewById(R.id.llTopBar)
         llUrlPill = findViewById(R.id.llUrlPill); ivSecurity = findViewById(R.id.ivSecurity)
         etUrl = findViewById(R.id.etUrl); btnClearUrl = findViewById(R.id.btnClearUrl)
         btnQr = findViewById(R.id.btnQr); btnVoice = findViewById(R.id.btnVoice)
@@ -713,10 +709,6 @@ class MainActivity : AppCompatActivity() {
         window.statusBarColor = bgColor; window.navigationBarColor = bgColor
         @Suppress("DEPRECATION") window.decorView.systemUiVisibility = if (isDarkMode) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         rootLayout.setBackgroundColor(bgColor); llTopBar.setBackgroundColor(bgColor); llBottomOuter.setBackgroundColor(bgColor)
-        tvTopDomain.setTextColor(textColor)
-        tvTopShield.background = roundedBg(if (isAdBlockEnabled) "#10B981" else cPillMuted(), 13f)
-        tvTopShield.setTextColor(if (isAdBlockEnabled) Color.WHITE else textColor)
-        tvTopShield.text = "🛡️ ${blockedAdsCount.get()}"
         llUrlPill.background = roundedBg(cSurface(), 24f, cCardStroke(), 1.2f); lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
         llFindBar.background = roundedBg(cSurface(), 0f, cCardStroke(), 1f); etFindQuery.setTextColor(textColor); etFindQuery.setHintTextColor(secColor); tvFindCount.setTextColor(secColor)
         btnFindPrev.setTextColor(textColor); btnFindNext.setTextColor(textColor); btnFindClose.setColorFilter(secColor)
@@ -751,8 +743,6 @@ class MainActivity : AppCompatActivity() {
     private fun updateNavButtons() {
         val wv = getCurrentWebView(); btnBack.alpha = if (wv?.canGoBack() == true) 1.0f else 0.3f; btnForward.alpha = if (wv?.canGoForward() == true) 1.0f else 0.3f
         val cur = wv?.url ?: ""
-        tvTopDomain.text = if (cur.startsWith(HOME_URL) || cur.isEmpty()) "Tasadduque's Browser" else (getDisplayUrl(cur).ifBlank { cur })
-        tvTopShield.text = "🛡️ ${blockedAdsCount.get()}"
         ivSecurity.setImageResource(if (cur.startsWith("https://") && !cur.startsWith(HOME_URL)) R.drawable.ic_lock else R.drawable.ic_globe)
         btnRefresh.setImageResource(if (wv != null && wv in loadingTabs) R.drawable.ic_close else R.drawable.ic_refresh)
     }
