@@ -60,7 +60,6 @@ public partial class MainWindow : Window
     private bool _dark;
     private bool _adBlock = true;
     private bool _discoverOn = true;
-    private bool _sidebarOpen = true;
     private int _accentIdx;
     private int _engineIdx;
     private int _blockedAds;
@@ -148,9 +147,7 @@ public partial class MainWindow : Window
     private void ApplyTheme()
     {
         RootGrid.Background = HexBrush(BgMain());
-        SidebarPanel.Background = HexBrush(_dark ? "#090D16" : "#E8EDF5");
-        SidebarPanel.BorderBrush = HexBrush(BorderHex());
-        TxtBrandSide.Foreground = HexBrush(TextPri());
+        TabStripBar.Background = HexBrush(_dark ? "#080B13" : "#E2E8F0");
         ToolbarBar.Background = HexBrush(Surface());
         ToolbarBar.BorderBrush = HexBrush(BorderHex());
         UrlPill.Background = HexBrush(BgMain());
