@@ -1519,17 +1519,12 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor(cTextPrimary()))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val btnClear = TextView(this).apply {
-            text = "Clear All"; textSize = 12f; setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Color.WHITE); background = gradientBg(accStart(), accEnd(), 10f)
-            setPadding(dp(10f).toInt(), dp(6f).toInt(), dp(10f).toInt(), dp(6f).toInt())
-        }
         val btnClose = TextView(this).apply {
             text = "✕"; textSize = 15f; gravity = Gravity.CENTER
             setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 15f)
             layoutParams = LinearLayout.LayoutParams(dp(30f).toInt(), dp(30f).toInt()).apply { marginStart = dp(8f).toInt() }
         }
-        header.addView(tvTitle); header.addView(btnClear); header.addView(btnClose); root.addView(header)
+        header.addView(tvTitle); header.addView(btnClose); root.addView(header)
 
         val etSearch = EditText(this).apply {
             hint = "Filter history..."; setHintTextColor(Color.parseColor(cTextSecondary()))
@@ -1605,18 +1600,6 @@ class MainActivity : AppCompatActivity() {
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-        btnClear.setOnClickListener {
-            AlertDialog.Builder(this).setTitle("Clear History").setMessage("Delete all browsing history?")
-                .setPositiveButton("Clear") { _, _ ->
-                    dbHelper.writableDatabase.apply { execSQL("DELETE FROM history"); close() }; allItems.clear(); shown.clear()
-                    tvEmpty.visibility = View.VISIBLE; adapter.notifyDataSetChanged()
-                    auth.currentUser?.uid?.let { uid ->
-                        firestore.collection("users").document(uid).collection("history").limit(200).get()
-                            .addOnSuccessListener { s -> for (d in s.documents) d.reference.delete() }
-                    }
-                    Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show()
-                }.setNegativeButton("Cancel", null).show()
-        }
         btnClose.setOnClickListener { dialog.dismiss() }
 
         dialog.setContentView(root)
