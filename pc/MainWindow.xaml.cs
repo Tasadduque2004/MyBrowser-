@@ -23,7 +23,7 @@ namespace TasadduquesBrowser;
 
 public partial class MainWindow : Window
 {
-    private const string AppVersion = "5.2";
+    private const string AppVersion = "5.3";
     private const string HomeUrl = "https://tasadduquebrowser.local/";
     private const string VersionJsonUrl = "https://tasadduque2004.github.io/MyBrowser-/version.json";
     private const string PcZipUrl = "https://tasadduque2004.github.io/MyBrowser-/Tasadduques-Browser-PC.zip";
@@ -645,8 +645,8 @@ public partial class MainWindow : Window
 
     private void ShowUpdateModal(string remoteVer)
     {
-        var root = ModalHeader($"🚀 Update Available (v{remoteVer})");
-        root.Children.Add(new TextBlock { Text = $"Naya version (v{remoteVer}) aa gaya hai! Update Now dabane par app khud download hokar restart ho jayega.", TextWrapping = TextWrapping.Wrap, Foreground = HexBrush(TextSec()), FontSize = 13, Margin = new Thickness(0, 0, 0, 16) });
+        var root = ModalHeader($"Update Available (v{remoteVer})");
+        root.Children.Add(new TextBlock { Text = $"A new version (v{remoteVer}) of Tasadduque's Browser is available. Click Update & Restart Now to download and install it automatically.", TextWrapping = TextWrapping.Wrap, Foreground = HexBrush(TextSec()), FontSize = 13, Margin = new Thickness(0, 0, 0, 16) });
         var btn = MakeBtn("⬇️ Update & Restart Now", true); btn.Height = 40;
         btn.Click += async (_, _) => { btn.IsEnabled = false; btn.Content = "Downloading update..."; await DownloadAndApplyPcUpdateAsync(btn); };
         root.Children.Add(btn); OpenModal(root, 430);

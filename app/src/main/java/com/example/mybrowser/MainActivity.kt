@@ -162,6 +162,7 @@ class MainActivity : AppCompatActivity() {
     private var lastNewsCat = ""
     private var lastPdfUrl = ""
     private var lastPdfMs = 0L
+    private var lastBackAt = 0L
 
     private val suggestExecutor = Executors.newSingleThreadExecutor()
     private val suggestionItems = mutableListOf<SuggestionItem>()
@@ -351,7 +352,17 @@ class MainActivity : AppCompatActivity() {
         btnFindNext.setOnClickListener { getCurrentWebView()?.findNext(true) }
         btnFindPrev.setOnClickListener { getCurrentWebView()?.findNext(false) }
         btnFindClose.setOnClickListener { getCurrentWebView()?.clearMatches(); etFindQuery.setText(""); llFindBar.visibility = View.GONE; hideKeyboard(etFindQuery) }
-        btnBack.setOnClickListener { animateTap(it); getCurrentWebView()?.let { wv -> if (wv.canGoBack()) wv.goBack() } }
+        btnBack.setOnClickListener {
+            animateTap(it)
+            val wv = getCurrentWebView() ?: return@setOnClickListener
+            if (wv.canGoBack()) {
+                val bf = wv.copyBackForwardList()
+                val prev = if (bf.currentIndex > 0) bf.getItemAtIndex(bf.currentIndex - 1)?.url ?: "" else ""
+                if (prev.startsWith(HOME_URL)) loadHomePage(wv) else wv.goBack()
+            } else if (wv.url?.startsWith(HOME_URL) == false) {
+                loadHomePage(wv)
+            }
+        } }
         btnForward.setOnClickListener { animateTap(it); getCurrentWebView()?.let { wv -> if (wv.canGoForward()) wv.goForward() } }
         btnRefresh.setOnClickListener {
             animateTap(it); val wv = getCurrentWebView() ?: return@setOnClickListener
@@ -369,7 +380,21 @@ class MainActivity : AppCompatActivity() {
                 if (popupWebView != null) { if (popupWebView!!.canGoBack()) popupWebView!!.goBack() else closePopupWebView(); return }
                 if (customView != null) { hideCustomVideoView(); return }
                 if (llFindBar.visibility == View.VISIBLE) { btnFindClose.performClick(); return }
-                val wv = getCurrentWebView(); if (wv != null && wv.canGoBack()) wv.goBack() else finish()
+                val wv = getCurrentWebView()
+                if (wv != null) {
+                    val cur = wv.url ?: ""
+                    if (wv.canGoBack()) {
+                        val bf = wv.copyBackForwardList()
+                        val prev = if (bf.currentIndex > 0) bf.getItemAtIndex(bf.currentIndex - 1)?.url ?: "" else ""
+                        if (prev.startsWith(HOME_URL)) { loadHomePage(wv); return }
+                        wv.goBack(); return
+                    }
+                    if (!cur.startsWith(HOME_URL)) { loadHomePage(wv); return }
+                    if (tabs.size > 1) { closeTab(currentTabIndex); return }
+                }
+                val now = System.currentTimeMillis()
+                if (now - lastBackAt < 2000) finish()
+                else { lastBackAt = now; Toast.makeText(this@MainActivity, "Press Back again to exit", Toast.LENGTH_SHORT).show() }
             }
         })
     }
@@ -970,7 +995,7 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun createNewTab(url: String) {
+    private fun createNewTab(url: String?): WebView {
         val webView = WebView(this)
         webView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         val settings = webView.settings
@@ -1079,6 +1104,7 @@ class MainActivity : AppCompatActivity() {
             }
             override fun onHideCustomView() { hideCustomVideoView() }
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
+                if (!isDialog) { val nw = createNewTab(null); (resultMsg?.obj as? WebView.WebViewTransport)?.webView = nw; resultMsg?.sendToTarget(); return true }
                 closePopupWebView()
                 val pop = WebView(this@MainActivity); pop.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 val s = pop.settings; s.javaScriptEnabled = true; s.domStorageEnabled = true; s.databaseEnabled = true; s.useWideViewPort = true; s.loadWithOverviewMode = true; s.setSupportMultipleWindows(true); s.javaScriptCanOpenWindowsAutomatically = true; s.userAgentString = if (isDesktopMode) DESKTOP_UA else defaultMobileUa
@@ -1097,7 +1123,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         webContainer.addView(webView); tabs.add(webView); switchToTab(tabs.size - 1)
-        if (url.startsWith(HOME_URL)) loadHomePage(webView) else webView.loadUrl(toDesktopOrMobileUrl(url, isDesktopMode))
+        if (url != null) { if (url.startsWith(HOME_URL)) loadHomePage(webView) else webView.loadUrl(toDesktopOrMobileUrl(url, isDesktopMode)) }`r`n        return webView
     }
 
     private fun switchToTab(index: Int) {
@@ -1466,13 +1492,13 @@ class MainActivity : AppCompatActivity() {
                 if (tag.isNotEmpty() && isNewerVersion(tag, curVer)) {
                     val dlUrl = "https://tasadduque2004.github.io/MyBrowser-/Tasadduques-Browser.apk"
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) AlertDialog.Builder(this@MainActivity).setTitle("🚀 Naya Update Available ($tag)")
-                            .setMessage("Tasadduque's Browser ka naya version ($tag) aa gaya hai (aapke paas v$curVer hai). Kya aap update download karna chahte hain?")
+                        if (!isFinishing && !isDestroyed) AlertDialog.Builder(this@MainActivity).setTitle("Update Available ($tag)")
+                            .setMessage("A new version of Tasadduque's Browser ($tag) is available. You are currently on v$curVer. Would you like to download it now?")
                             .setPositiveButton("Update Now") { _, _ -> startSystemDownload(dlUrl, null, "application/vnd.android.package-archive", "Tasadduques-Browser-$tag.apk") }
                             .setNegativeButton("Later", null).show()
                     }
-                } else if (manual) runOnUiThread { Toast.makeText(this@MainActivity, "✅ Aap latest version (v$curVer) chala rahe hain!", Toast.LENGTH_SHORT).show() }
-            } catch (_: Exception) { if (manual) runOnUiThread { Toast.makeText(this@MainActivity, "Update check nahi ho saka", Toast.LENGTH_SHORT).show() } }
+                } else if (manual) runOnUiThread { Toast.makeText(this@MainActivity, "You are already on the latest version (v$curVer).", Toast.LENGTH_SHORT).show() }
+            } catch (_: Exception) { if (manual) runOnUiThread { Toast.makeText(this@MainActivity, "Could not check for updates", Toast.LENGTH_SHORT).show() } }
         }.start()
     }
 
