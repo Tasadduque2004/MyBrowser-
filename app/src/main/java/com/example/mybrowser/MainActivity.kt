@@ -337,11 +337,13 @@ class MainActivity : AppCompatActivity() {
         btnBack.setOnClickListener {
             animateTap(it)
             val wv = getCurrentWebView() ?: return@setOnClickListener
+            val cur = wv.url ?: ""
+            if (cur.startsWith(HOME_URL)) return@setOnClickListener
             if (wv.canGoBack()) {
                 val bf = wv.copyBackForwardList()
                 val prev = if (bf.currentIndex > 0) bf.getItemAtIndex(bf.currentIndex - 1)?.url ?: "" else ""
                 if (prev.startsWith(HOME_URL)) loadHomePage(wv) else wv.goBack()
-            } else if (wv.url?.startsWith(HOME_URL) == false) {
+            } else {
                 loadHomePage(wv)
             }
         }
@@ -365,13 +367,15 @@ class MainActivity : AppCompatActivity() {
                 val wv = getCurrentWebView()
                 if (wv != null) {
                     val cur = wv.url ?: ""
-                    if (wv.canGoBack()) {
-                        val bf = wv.copyBackForwardList()
-                        val prev = if (bf.currentIndex > 0) bf.getItemAtIndex(bf.currentIndex - 1)?.url ?: "" else ""
-                        if (prev.startsWith(HOME_URL)) { loadHomePage(wv); return }
-                        wv.goBack(); return
+                    if (!cur.startsWith(HOME_URL)) {
+                        if (wv.canGoBack()) {
+                            val bf = wv.copyBackForwardList()
+                            val prev = if (bf.currentIndex > 0) bf.getItemAtIndex(bf.currentIndex - 1)?.url ?: "" else ""
+                            if (prev.startsWith(HOME_URL)) { loadHomePage(wv); return }
+                            wv.goBack(); return
+                        }
+                        loadHomePage(wv); return
                     }
-                    if (!cur.startsWith(HOME_URL)) { loadHomePage(wv); return }
                     if (tabs.size > 1) { closeTab(currentTabIndex); return }
                 }
                 val now = System.currentTimeMillis()
@@ -1037,6 +1041,7 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, loadedUrl); if (view != null) loadingTabs.remove(view)
                 if (!loadedUrl.isNullOrEmpty() && loadedUrl != "about:blank") {
                     CookieManager.getInstance().flush()
+                    if (loadedUrl.startsWith(HOME_URL)) view?.clearHistory()
                     if (isDesktopMode && !loadedUrl.startsWith(HOME_URL)) view?.evaluateJavascript("(function(){var m=document.querySelector('meta[name=\"viewport\"]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.setAttribute('content','width=1280, initial-scale=0.35');})();", null)
                     if (view == getCurrentWebView()) {
                         if (!etUrl.hasFocus()) { suppressSuggestChange = true; etUrl.setText(getDisplayUrl(loadedUrl)); suppressSuggestChange = false }
