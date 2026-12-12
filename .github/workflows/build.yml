@@ -40,8 +40,14 @@ jobs:
           fi
 
       - name: Build APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gradle $BUILD_TASK
+          CUR_TAG=$(gh release view --json tagName -q .tagName 2>/dev/null || echo "v5.3")
+          NEXT_VER=$(echo "$CUR_TAG" | sed 's/^v//' | awk -F. '{printf "%d.%d", $1, $2+1}')
+          [ -z "$NEXT_VER" ] && NEXT_VER="5.4"
+          echo "NEXT_VER=$NEXT_VER" >> $GITHUB_ENV
+          gradle $BUILD_TASK -PverName="$NEXT_VER"
           cp "$APK_PATH" Tasadduques-Browser.apk
 
       - name: Upload APK Artifact
@@ -54,7 +60,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VER=$(grep 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
-          TAG="v${VER}"
+          TAG="v${NEXT_VER}"
           gh release delete latest --yes 2>/dev/null || true
           (gh release upload "$TAG" Tasadduques-Browser.apk --clobber && gh release edit "$TAG" --notes "Automated release $TAG (Build #${{ github.run_number }})" --latest) || gh release create "$TAG" Tasadduques-Browser.apk --title "Tasadduque's Browser $TAG" --notes "Automated release $TAG (Build #${{ github.run_number }})" --latest
