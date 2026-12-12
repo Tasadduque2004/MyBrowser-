@@ -18,8 +18,8 @@
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#206366F1"/></Trigger>
-                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Background" Value="#386366F1"/></Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#1CE8502A"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Background" Value="#33E8502A"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -56,7 +56,7 @@
                     <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <Border Grid.Column="0" Width="26" Height="26" CornerRadius="8" Margin="0,0,10,4" VerticalAlignment="Center">
-                    <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#6366F1" Offset="0"/><GradientStop Color="#06B6D4" Offset="1"/></LinearGradientBrush></Border.Background>
+                    <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#E8502A" Offset="0"/><GradientStop Color="#F97316" Offset="1"/></LinearGradientBrush></Border.Background>
                     <TextBlock Text="T" Foreground="White" FontWeight="Black" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
                 <ScrollViewer Grid.Column="1" WindowChrome.IsHitTestVisibleInChrome="True" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
@@ -84,7 +84,7 @@
                     <Button x:Name="BtnRefresh" Style="{StaticResource IconBtn}" Content="↻" Width="34" Height="34" Margin="0,0,2,0" FontSize="16" Click="BtnRefresh_Click"/>
                     <Button x:Name="BtnHome" Style="{StaticResource IconBtn}" Content="⌂" Width="34" Height="34" Margin="0,0,10,0" FontSize="18" Click="BtnHome_Click"/>
                 </StackPanel>
-                <Border x:Name="UrlPill" Grid.Column="1" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="19" Padding="14,0,8,0" Height="38">
+                <Border x:Name="UrlPill" Grid.Column="1" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="12" Padding="14,0,8,0" Height="38">
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock x:Name="TxtSecIcon" Grid.Column="0" Text="🌐" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="13"/>

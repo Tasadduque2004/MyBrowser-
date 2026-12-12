@@ -23,7 +23,7 @@ namespace TasadduquesBrowser;
 
 public partial class MainWindow : Window
 {
-    private const string AppVersion = "5.1";
+    private const string AppVersion = "5.2";
     private const string HomeUrl = "https://tasadduquebrowser.local/";
     private const string VersionJsonUrl = "https://tasadduque2004.github.io/MyBrowser-/version.json";
     private const string PcZipUrl = "https://tasadduque2004.github.io/MyBrowser-/Tasadduques-Browser-PC.zip";
@@ -36,8 +36,8 @@ public partial class MainWindow : Window
         "adsterra.com", "mgid.com", "revcontent.com", "hotjar.com", "mixpanel.com", "ads.yahoo.com"
     };
     private static readonly (string Name, string A1, string A2)[] Accents = {
-        ("Indigo", "#6366F1", "#06B6D4"), ("Emerald", "#10B981", "#06B6D4"),
-        ("Sunset", "#F43F5E", "#F59E0B"), ("Violet", "#8B5CF6", "#EC4899"), ("Cobalt", "#2563EB", "#38BDF8")
+        ("Vermilion", "#E8502A", "#F97316"), ("Obsidian", "#18181B", "#52525B"),
+        ("Forest", "#15803D", "#10B981"), ("Cobalt", "#1D4ED8", "#3B82F6"), ("Amber", "#B45309", "#F59E0B")
     };
     private static readonly (string Name, string Url)[] Engines = {
         ("Google", "https://www.google.com/search?q="),
@@ -135,19 +135,19 @@ public partial class MainWindow : Window
     private static Brush HexBrush(string hex) => new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
     private static LinearGradientBrush GradBrush(string h1, string h2) => new(
         (Color)ColorConverter.ConvertFromString(h1), (Color)ColorConverter.ConvertFromString(h2), new Point(0, 0), new Point(1, 1));
-    private string BgMain() => _dark ? "#0B0F19" : "#F1F5F9";
-    private string Surface() => _dark ? "#151B2B" : "#FFFFFF";
-    private string CardBg() => _dark ? "#1C2438" : "#FFFFFF";
-    private string BorderHex() => _dark ? "#2A354F" : "#CBD5E1";
-    private string TextPri() => _dark ? "#F8FAFC" : "#0F172A";
-    private string TextSec() => _dark ? "#94A3B8" : "#64748B";
+    private string BgMain() => _dark ? "#0D0D0F" : "#F6F5F0";
+    private string Surface() => _dark ? "#17171A" : "#FFFFFF";
+    private string CardBg() => _dark ? "#1E1E22" : "#FFFFFF";
+    private string BorderHex() => _dark ? "#2C2C32" : "#E5E2DC";
+    private string TextPri() => _dark ? "#F5F4F0" : "#141413";
+    private string TextSec() => _dark ? "#9C9A93" : "#6B6963";
     private string Acc1() => Accents[_accentIdx].A1;
     private string Acc2() => Accents[_accentIdx].A2;
 
     private void ApplyTheme()
     {
         RootGrid.Background = HexBrush(BgMain());
-        TabStripBar.Background = HexBrush(_dark ? "#080B13" : "#E2E8F0");
+        TabStripBar.Background = HexBrush(_dark ? "#09090B" : "#EAE7E0");
         ToolbarBar.Background = HexBrush(Surface());
         ToolbarBar.BorderBrush = HexBrush(BorderHex());
         UrlPill.Background = HexBrush(BgMain());
@@ -386,82 +386,83 @@ public partial class MainWindow : Window
 
     private string BuildHomeHtml()
     {
-        var sky = _dark
-            ? "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 600' preserveAspectRatio='xMidYMid slice'><defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0%25' stop-color='%230B1026'/><stop offset='55%25' stop-color='%231E1B4B'/><stop offset='100%25' stop-color='%23312E81'/></linearGradient></defs><rect width='800' height='600' fill='url(%23s)'/><circle cx='640' cy='120' r='85' fill='%2338BDF8' opacity='0.18'/><circle cx='160' cy='150' r='120' fill='%23818CF8' opacity='0.15'/><path d='M0 440 L180 300 L360 410 L550 265 L800 420 L800 600 L0 600 Z' fill='%231E293B' opacity='0.72'/><path d='M0 495 L230 375 L440 470 L670 345 L800 460 L800 600 L0 600 Z' fill='%230F172A' opacity='0.94'/></svg>\")"
-            : "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 600' preserveAspectRatio='xMidYMid slice'><defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0%25' stop-color='%237DD3FC'/><stop offset='50%25' stop-color='%23C7D2FE'/><stop offset='100%25' stop-color='%23FBCFE8'/></linearGradient></defs><rect width='800' height='600' fill='url(%23s)'/><circle cx='630' cy='125' r='68' fill='%23FEF08A' opacity='0.75'/><path d='M0 435 L175 295 L355 405 L560 260 L800 415 L800 600 L0 600 Z' fill='%236366F1' opacity='0.28'/><path d='M0 495 L230 370 L445 470 L670 340 L800 455 L800 600 L0 600 Z' fill='%234338CA' opacity='0.38'/></svg>\")";
-        var glass = _dark ? "rgba(15,23,42,0.66)" : "rgba(255,255,255,0.76)";
-        var br = _dark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.68)";
-        var tx = TextPri(); var sub = _dark ? "rgba(248,250,252,0.78)" : "rgba(15,23,42,0.72)"; var a1 = Acc1(); var a2 = Acc2();
+        var bg = BgMain(); var card = Surface(); var br = BorderHex(); var tx = TextPri(); var sub = TextSec(); var a1 = Acc1();
+        var dot = _dark ? "rgba(255,255,255,0.06)" : "rgba(20,20,19,0.07)";
 
-        string MakeCircle(string name, string url)
+        string MakeTile(string name, string url)
         {
             var host = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : "google.com";
             var fav = $"https://www.google.com/s2/favicons?domain={Esc(host)}&sz=64";
             var ltr = Esc((name.Length > 0 ? name[0].ToString() : "W").ToUpper());
-            return $"<a class='ctile' href='{Esc(url)}'><div class='cico'><img src='{fav}' onerror=\"this.style.display='none';this.nextElementSibling.style.display='flex'\"/><div class='fb' style='display:none;background:linear-gradient(135deg,{a1},{a2})'>{ltr}</div></div><span>{Esc(name)}</span></a>";
+            return $"<a class='etile' href='{Esc(url)}'><div class='eico'><img src='{fav}' onerror=\"this.style.display='none';this.nextElementSibling.style.display='flex'\"/><div class='fb' style='display:none;background:{a1}'>{ltr}</div></div><span>{Esc(name)}</span></a>";
         }
-        var topHtml = string.Join("", _db.GetTopSites(8).Select(s => MakeCircle(s.Name, s.Url)));
+        var topHtml = string.Join("", _db.GetTopSites(8).Select(s => MakeTile(s.Name, s.Url)));
         var bms = _db.GetAllBookmarks();
-        var bmHtml = bms.Count == 0 ? "" : "<div class='sec-row'><span class='sec-t'>⭐ Bookmarks</span></div><div class='rail'>" + string.Join("", bms.Take(6).Select(b => MakeCircle(b.Title, b.Url))) + "</div>";
-        string Chip(string id, string lbl) => $"<button class='chip{(_newsCat == id ? " active" : "")}' onclick=\"selCat('{id}',this)\">{lbl}</button>";
+        var bmHtml = bms.Count == 0 ? "" : "<div class='sec-hd'><span>BOOKMARKS</span></div><div class='rail'>" + string.Join("", bms.Take(6).Select(b => MakeTile(b.Title, b.Url))) + "</div>";
+        string Tab(string id, string lbl) => $"<button class='ctab{(_newsCat == id ? " active" : "")}' onclick=\"selCat('{id}',this)\">{lbl}</button>";
         var discHtml = _discoverOn
-            ? $"<div class='sec-row'><span class='sec-t'>📰 Discover Feed</span><button class='tog' onclick=\"chrome.webview.postMessage('toggle_discover')\">Hide ✕</button></div><div class='chips'>{Chip("top","🔥 Top")}{Chip("tech","💻 Tech")}{Chip("sports","🏏 Sports")}{Chip("business","💼 Business")}</div><div id='news' class='nlist'><div class='nload'>Fetching latest photo stories...</div></div>"
-            : "<div class='doff'><span>📰 Discover News is off</span><button class='tog' onclick=\"chrome.webview.postMessage('toggle_discover')\">Turn On</button></div>";
+            ? $"<div class='sec-hd'><span>DISCOVER FEED</span><button class='mini-btn' onclick=\"chrome.webview.postMessage('toggle_discover')\">HIDE</button></div><div class='ctabs'>{Tab("top","Top")}{Tab("tech","Tech")}{Tab("sports","Sports")}{Tab("business","Business")}</div><div id='news' class='nlist'><div class='nload'>Loading stories...</div></div>"
+            : "<div class='doff'><span>DISCOVER FEED HIDDEN</span><button class='mini-btn' onclick=\"chrome.webview.postMessage('toggle_discover')\">SHOW</button></div>";
         var initNews = _discoverOn ? System.Text.Json.JsonSerializer.Serialize(_cachedNews) : "[]";
 
         return $@"<!DOCTYPE html><html><head><style>
-            *{{box-sizing:border-box;font-family:'Segoe UI',sans-serif}} body{{margin:0;padding:28px 24px 48px;min-height:100vh;background:{sky} center/cover fixed no-repeat;color:{tx}}}
+            *{{box-sizing:border-box;font-family:'Segoe UI',sans-serif}}
+            body{{margin:0;padding:28px 24px 48px;min-height:100vh;background-color:{bg};background-image:radial-gradient({dot} 1px,transparent 1px);background-size:22px 22px;color:{tx}}}
             .main{{width:100%;max-width:780px;margin:0 auto}}
-            .sky-head{{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px}}
-            .clk{{font-size:44px;font-weight:900;letter-spacing:-1.5px;line-height:1}}
-            .gr{{font-size:15px;font-weight:700;color:{sub};margin-top:6px}}
-            .pills{{display:flex;gap:8px;align-items:center}}
-            .gpill{{background:{glass};backdrop-filter:blur(14px);border:1px solid {br};color:{tx};padding:7px 14px;border-radius:99px;font-size:12px;font-weight:700;cursor:pointer}}
-            .sbox{{width:100%;display:flex;background:{glass};backdrop-filter:blur(18px);border:1.5px solid {br};border-radius:99px;padding:7px 8px 7px 22px;box-shadow:0 14px 32px rgba(0,0,0,0.12);margin-bottom:28px}}
-            .sbox input{{flex:1;border:none;outline:none;background:transparent;color:{tx};font-size:15.5px}}
-            .sbox button{{border:none;border-radius:99px;background:linear-gradient(135deg,{a1},{a2});color:#fff;font-weight:700;padding:10px 26px;cursor:pointer}}
-            .sec-row{{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}}
-            .sec-t{{font-size:11.5px;font-weight:800;color:{sub};text-transform:uppercase;letter-spacing:.7px}}
-            .tog{{border:1px solid {br};background:{glass};color:{tx};font-size:11px;font-weight:700;padding:4px 12px;border-radius:99px;cursor:pointer}}
-            .rail{{display:grid;grid-template-columns:repeat(8,1fr);gap:12px;margin-bottom:26px}}
-            .ctile{{text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:7px;font-size:11.5px;font-weight:700;transition:transform .15s}}
-            .ctile:hover{{transform:translateY(-4px)}}
-            .cico{{width:52px;height:52px;border-radius:26px;background:{glass};backdrop-filter:blur(14px);border:1px solid {br};display:flex;align-items:center;justify-content:center;box-shadow:0 8px 18px rgba(0,0,0,0.1);overflow:hidden}}
-            .cico img{{width:26px;height:26px;border-radius:7px;object-fit:contain}}
-            .fb{{width:52px;height:52px;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:18px}}
-            .ctile span{{max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
-            .chips{{display:flex;gap:8px;margin-bottom:14px}}
-            .chip{{border:1px solid {br};background:{glass};backdrop-filter:blur(12px);color:{tx};padding:6px 14px;border-radius:99px;font-size:12px;font-weight:700;cursor:pointer}}
-            .chip.active{{background:linear-gradient(135deg,{a1},{a2});color:#fff;border-color:transparent}}
-            .nlist{{display:grid;grid-template-columns:1fr 1fr;gap:12px}}
-            .hero-n{{grid-column:1/-1;position:relative;border-radius:20px;overflow:hidden;height:230px;display:block;text-decoration:none;border:1px solid {br}}}
+            .ed-head{{display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:18px;border-bottom:1px solid {br};margin-bottom:20px}}
+            .kicker{{font-size:10.5px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:{a1};margin-bottom:4px}}
+            .clk{{font-size:44px;font-weight:300;letter-spacing:-1.5px;line-height:1}}
+            .dt{{font-size:12px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:{sub};margin-top:6px}}
+            .acts{{display:flex;gap:8px;align-items:center}}
+            .ed-pill{{background:{card};border:1px solid {br};color:{tx};padding:7px 13px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer}}
+            .sbox{{width:100%;display:flex;background:{card};border:1.5px solid {br};border-radius:12px;padding:6px 6px 6px 18px;margin-bottom:26px}}
+            .sbox:focus-within{{border-color:{a1}}}
+            .sbox input{{flex:1;border:none;outline:none;background:transparent;color:{tx};font-size:15px}}
+            .sbox input::placeholder{{color:{sub}}}
+            .sbox button{{border:none;border-radius:9px;background:{a1};color:#fff;font-weight:800;padding:10px 22px;cursor:pointer;font-size:12.5px;letter-spacing:.4px}}
+            .sec-hd{{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}}
+            .sec-hd span{{font-size:11px;font-weight:800;color:{sub};letter-spacing:1.2px}}
+            .mini-btn{{border:1px solid {br};background:{card};color:{sub};font-size:10.5px;font-weight:800;letter-spacing:.6px;padding:4px 11px;border-radius:6px;cursor:pointer}}
+            .rail{{display:grid;grid-template-columns:repeat(8,1fr);gap:10px;margin-bottom:26px}}
+            .etile{{text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;font-weight:600;transition:transform .15s}}
+            .etile:hover{{transform:translateY(-3px)}}
+            .eico{{width:48px;height:48px;border-radius:14px;background:{card};border:1px solid {br};display:flex;align-items:center;justify-content:center;overflow:hidden}}
+            .eico img{{width:24px;height:24px;border-radius:6px;object-fit:contain}}
+            .fb{{width:48px;height:48px;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:17px}}
+            .etile span{{max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+            .ctabs{{display:flex;gap:22px;border-bottom:1px solid {br};margin-bottom:16px}}
+            .ctab{{background:transparent;border:none;border-bottom:2px solid transparent;padding:0 2px 9px;font-size:13px;font-weight:700;color:{sub};cursor:pointer}}
+            .ctab.active{{color:{tx};border-bottom-color:{a1}}}
+            .nlist{{display:grid;grid-template-columns:1fr 1fr;gap:14px}}
+            .hero-n{{grid-column:1/-1;position:relative;border-radius:14px;overflow:hidden;height:230px;display:block;text-decoration:none;border:1px solid {br}}}
             .hero-n img{{width:100%;height:100%;object-fit:cover;display:block}}
-            .hero-ov{{position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,0.88) 12%,rgba(0,0,0,0.12) 65%,transparent);display:flex;flex-direction:column;justify-content:flex-end;padding:18px}}
-            .hero-h{{color:#fff;font-size:18px;font-weight:800;line-height:1.35}}
-            .ncard{{background:{glass};backdrop-filter:blur(14px);border:1px solid {br};border-radius:18px;overflow:hidden;text-decoration:none;color:{tx};display:flex;flex-direction:column;transition:transform .15s}}
-            .ncard:hover{{transform:translateY(-3px);border-color:{a1}}}
+            .hero-ov{{position:absolute;inset:0;background:linear-gradient(to top,rgba(10,10,12,0.92) 12%,rgba(10,10,12,0.16) 65%,transparent);display:flex;flex-direction:column;justify-content:flex-end;padding:20px}}
+            .hero-src{{font-size:10.5px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:{a1};margin-bottom:5px}}
+            .hero-h{{color:#fff;font-size:19px;font-weight:700;line-height:1.32}}
+            .ncard{{background:{card};border:1px solid {br};border-radius:14px;overflow:hidden;text-decoration:none;color:{tx};display:flex;flex-direction:column;transition:border-color .15s}}
+            .ncard:hover{{border-color:{a1}}}
             .nthumb{{width:100%;height:132px;object-fit:cover}}
-            .nb{{padding:12px}} .nsrc{{display:inline-block;font-size:10px;font-weight:800;color:#fff;background:linear-gradient(135deg,{a1},{a2});padding:2px 8px;border-radius:99px;margin-bottom:6px}}
+            .nb{{padding:12px}} .nsrc{{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:{a1};margin-bottom:5px;display:block}}
             .nh{{font-size:13px;font-weight:700;line-height:1.4}}
-            .nload{{grid-column:1/-1;text-align:center;padding:20px;font-size:12.5px;color:{sub};background:{glass};border:1px solid {br};border-radius:14px}}
-            .doff{{display:flex;justify-content:space-between;align-items:center;background:{glass};border:1px solid {br};border-radius:14px;padding:11px 16px;font-size:12px;color:{sub}}}
+            .nload{{grid-column:1/-1;text-align:center;padding:22px;font-size:12.5px;color:{sub};border:1px dashed {br};border-radius:12px}}
+            .doff{{display:flex;justify-content:space-between;align-items:center;background:{card};border:1px solid {br};border-radius:12px;padding:12px 16px;font-size:11.5px;font-weight:700;color:{sub}}}
         </style></head><body>
             <div class='main'>
-                <div class='sky-head'>
-                    <div><div id='clk' class='clk'>--:--</div><div id='gr' class='gr'>Tasadduque's Browser</div></div>
-                    <div class='pills'><div class='gpill'>🛡️ {_blockedAds} Blocked</div><button class='gpill' onclick=""chrome.webview.postMessage('open_notes')"">📝 Notes</button></div>
+                <div class='ed-head'>
+                    <div><div class='kicker'>TASADDUQUE'S BROWSER &bull; PC v{AppVersion}</div><div id='clk' class='clk'>--:--</div><div id='dt' class='dt'>TODAY</div></div>
+                    <div class='acts'><div class='ed-pill'>SHIELD &bull; {_blockedAds}</div><button class='ed-pill' onclick=""chrome.webview.postMessage('open_notes')"">📝 NOTES</button></div>
                 </div>
-                <form class='sbox' onsubmit='go(event)'><input id='q' placeholder='Search {Engines[_engineIdx].Name} or type URL...' autofocus><button type='submit'>Search</button></form>
-                <div class='sec-row'><span class='sec-t'>⚡ Top Sites</span></div>
+                <form class='sbox' onsubmit='go(event)'><input id='q' placeholder='Search {Engines[_engineIdx].Name} or enter URL...' autofocus><button type='submit'>GO</button></form>
+                <div class='sec-hd'><span>TOP SITES</span></div>
                 <div class='rail'>{topHtml}</div>{bmHtml}{discHtml}
             </div>
             <script>
-                function clk(){{var d=new Date(),h=d.getHours(),g=h<12?'Good Morning':(h<17?'Good Afternoon':'Good Evening');document.getElementById('clk').innerText=d.toLocaleTimeString([],{{hour:'2-digit',minute:'2-digit'}});document.getElementById('gr').innerText=g+' • '+d.toLocaleDateString([],{{weekday:'long',day:'numeric',month:'short'}});}}
+                function clk(){{var d=new Date();document.getElementById('clk').innerText=d.toLocaleTimeString([],{{hour:'2-digit',minute:'2-digit',hour12:false}});document.getElementById('dt').innerText=d.toLocaleDateString([],{{weekday:'long',month:'short',day:'numeric'}});}}
                 clk(); setInterval(clk, 15000);
                 function go(e){{e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0))location.href=v;else if(v.indexOf(' ')===-1&&v.indexOf('.')>0)location.href='https://'+v;else location.href='{Engines[_engineIdx].Url}'+encodeURIComponent(v);}}
-                function selCat(c,el){{document.querySelectorAll('.chip').forEach(x=>x.classList.remove('active'));el.classList.add('active');var b=document.getElementById('news');if(b)b.innerHTML='<div class=""nload"">Loading '+c+' stories...</div>';chrome.webview.postMessage('cat:'+c);}}
+                function selCat(c,el){{document.querySelectorAll('.ctab').forEach(x=>x.classList.remove('active'));el.classList.add('active');var b=document.getElementById('news');if(b)b.innerHTML='<div class=""nload"">Loading stories...</div>';chrome.webview.postMessage('cat:'+c);}}
                 function esc(t){{var d=document.createElement('div');d.textContent=t;return d.innerHTML;}}
-                window.renderNews=function(arr){{var box=document.getElementById('news');if(!box)return;if(!arr||!arr.length){{box.innerHTML='<div class=""nload"">No news right now.</div>';return;}}box.innerHTML=arr.map(function(n,i){{var u=n.Url.replace(/""/g,'&quot;'),im=n.Img.replace(/""/g,'&quot;');if(i===0)return '<a class=""hero-n"" href=""'+u+'""><img src=""'+im+'""/><div class=""hero-ov""><span class=""nsrc"">🔥 '+esc(n.Source)+'</span><div class=""hero-h"">'+esc(n.Title)+'</div></div></a>';return '<a class=""ncard"" href=""'+u+'""><img class=""nthumb"" src=""'+im+'""/><div class=""nb""><span class=""nsrc"">'+esc(n.Source)+'</span><div class=""nh"">'+esc(n.Title)+'</div></div></a>';}}).join('');}};
+                window.renderNews=function(arr){{var box=document.getElementById('news');if(!box)return;if(!arr||!arr.length){{box.innerHTML='<div class=""nload"">No stories right now.</div>';return;}}box.innerHTML=arr.map(function(n,i){{var u=n.Url.replace(/""/g,'&quot;'),im=n.Img.replace(/""/g,'&quot;');if(i===0)return '<a class=""hero-n"" href=""'+u+'""><img src=""'+im+'""/><div class=""hero-ov""><div class=""hero-src"">FEATURED &bull; '+esc(n.Source)+'</div><div class=""hero-h"">'+esc(n.Title)+'</div></div></a>';return '<a class=""ncard"" href=""'+u+'""><img class=""nthumb"" src=""'+im+'""/><div class=""nb""><span class=""nsrc"">'+esc(n.Source)+'</span><div class=""nh"">'+esc(n.Title)+'</div></div></a>';}}).join('');}};
                 var initN={initNews}; if(initN&&initN.length)window.renderNews(initN);
             </script>
         </body></html>";
