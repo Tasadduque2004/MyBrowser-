@@ -1282,7 +1282,7 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 14f)
                     layoutParams = LinearLayout.LayoutParams(dp(28f).toInt(), dp(28f).toInt())
                     setOnClickListener {
-                        dbHelper.deleteDownload(item.id); list.removeAt(pos)
+                        dbHelper.removeDownload(item.id); list.removeAt(pos)
                         tvEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
                         adapter.notifyDataSetChanged()
                     }
@@ -1608,7 +1608,7 @@ class MainActivity : AppCompatActivity() {
         btnClear.setOnClickListener {
             AlertDialog.Builder(this).setTitle("Clear History").setMessage("Delete all browsing history?")
                 .setPositiveButton("Clear") { _, _ ->
-                    dbHelper.clearHistory(); allItems.clear(); shown.clear()
+                    dbHelper.writableDatabase.apply { execSQL("DELETE FROM history"); close() }; allItems.clear(); shown.clear()
                     tvEmpty.visibility = View.VISIBLE; adapter.notifyDataSetChanged()
                     auth.currentUser?.uid?.let { uid ->
                         firestore.collection("users").document(uid).collection("history").limit(200).get()
