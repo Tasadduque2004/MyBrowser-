@@ -1910,11 +1910,73 @@ class MainActivity : AppCompatActivity() {
         Thread {
             try {
                 val curVer = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "5.3" } catch (_: Exception) { "5.3" }
-                if (manual) runOnUiThread {
-                    if (!isFinishing && !isDestroyed) Toast.makeText(this, "MyBrowser v$curVer is up to date", Toast.LENGTH_SHORT).show()
+                fun isNewer(remote: String, local: String): Boolean {
+                    val r = remote.trim().removePrefix("v").removePrefix("V").split(".").map { it.toIntOrNull() ?: 0 }
+                    val l = local.trim().removePrefix("v").removePrefix("V").split(".").map { it.toIntOrNull() ?: 0 }
+                    for (i in 0 until maxOf(r.size, l.size)) {
+                        val rv = r.getOrElse(i) { 0 }; val lv = l.getOrElse(i) { 0 }
+                        if (rv != lv) return rv > lv
+                    }
+                    return false
+                }
+
+                var tag = ""
+                var sizeStr = ""
+                var apkUrl = "https://tasadduque2004.github.io/MyBrowser-/Tasadduques-Browser.apk"
+
+                try {
+                    val conn = URL("https://tasadduque2004.github.io/MyBrowser-/version.json?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
+                    conn.connectTimeout = 5000; conn.readTimeout = 5000; conn.setRequestProperty("User-Agent", "MyBrowser")
+                    if (conn.responseCode == 200) {
+                        val j = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                        tag = j.optString("tag", "")
+                        sizeStr = j.optString("apkSize", "")
+                    }
+                    conn.disconnect()
+                } catch (_: Exception) {}
+
+                if (tag.isBlank()) {
+                    val conn = URL("https://api.github.com/repos/Tasadduque2004/MyBrowser-/releases/latest").openConnection() as HttpURLConnection
+                    conn.connectTimeout = 5000; conn.readTimeout = 5000
+                    conn.setRequestProperty("Accept", "application/vnd.github+json")
+                    conn.setRequestProperty("User-Agent", "MyBrowser")
+                    if (conn.responseCode == 200) {
+                        val j = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                        tag = j.optString("tag_name", "")
+                        val assets = j.optJSONArray("assets")
+                        if (assets != null && assets.length() > 0) {
+                            val dl = assets.optJSONObject(0)?.optString("browser_download_url", "") ?: ""
+                            if (dl.startsWith("http")) apkUrl = dl
+                        }
+                    }
+                    conn.disconnect()
+                }
+
+                if (tag.isNotBlank() && isNewer(tag, curVer)) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        val info = if (sizeStr.isNotEmpty()) " ($sizeStr)" else ""
+                        AlertDialog.Builder(this)
+                            .setTitle("Update Available • $tag")
+                            .setMessage("A new version of Tasadduque's Browser $tag$info is ready. Current: v$curVer")
+                            .setPositiveButton("Download") { _, _ ->
+                                startSystemDownload(apkUrl, null, "application/vnd.android.package-archive", "Tasadduques-Browser-$tag.apk")
+                            }
+                            .setNeutralButton("Open Site") { _, _ ->
+                                createNewTab("https://tasadduque2004.github.io/MyBrowser-/")
+                            }
+                            .setNegativeButton("Later", null)
+                            .show()
+                    }
+                } else if (manual) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) Toast.makeText(this, "MyBrowser v$curVer is up to date", Toast.LENGTH_SHORT).show()
+                    }
                 }
             } catch (_: Exception) {
-                if (manual) runOnUiThread { Toast.makeText(this, "Update check failed", Toast.LENGTH_SHORT).show() }
+                if (manual) runOnUiThread {
+                    if (!isFinishing && !isDestroyed) Toast.makeText(this, "Update check failed", Toast.LENGTH_SHORT).show()
+                }
             }
         }.start()
     }
