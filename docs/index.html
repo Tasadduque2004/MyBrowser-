@@ -113,7 +113,7 @@
         <div class="dl-hub">
           <div class="dl-grid">
             <div class="dl-card">
-              <div class="dl-top"><div class="dl-plat">Android</div><span id="apkVer" class="dl-badge">v5.3</span></div>
+              <div class="dl-top"><div class="dl-plat">Android</div><span id="apkVer" class="dl-badge">v5.4</span></div>
               <div class="dl-info">Size: <strong id="apkSize">~8 MB</strong> &bull; Android 7.0+</div>
               <a class="dl-btn" href="Tasadduques-Browser.apk" onclick="showDlModal('android')">⬇ Download APK</a>
             </div>
@@ -252,7 +252,7 @@
       if(d.apkSize) document.getElementById("apkSize").innerText=d.apkSize;
       if(d.pcVersion) document.getElementById("pcVer").innerText="v"+d.pcVersion;
       if(d.pcSize) document.getElementById("pcSize").innerText=d.pcSize;
-      if(d.date) document.getElementById("dlDate").innerText=d.date;
+      if(d.date) document.getElementById("dlDate").innerText=d.date + (d.build ? " (Build #" + d.build + ")" : "");
     }).catch(function(){});
   </script>
 </body>
