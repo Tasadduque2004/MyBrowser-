@@ -1909,7 +1909,9 @@ class MainActivity : AppCompatActivity() {
     private fun checkForAppUpdate(manual: Boolean) {
         Thread {
             try {
-                val curVer = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "5.3" } catch (_: Exception) { "5.3" }
+                val pInfo = try { packageManager.getPackageInfo(packageName, 0) } catch (_: Exception) { null }
+                val curVer = pInfo?.versionName ?: "5.3"
+                val curCode = if (pInfo == null) 0L else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode else @Suppress("DEPRECATION") pInfo.versionCode.toLong()
                 fun isNewer(remote: String, local: String): Boolean {
                     val r = remote.trim().removePrefix("v").removePrefix("V").split(".").map { it.toIntOrNull() ?: 0 }
                     val l = local.trim().removePrefix("v").removePrefix("V").split(".").map { it.toIntOrNull() ?: 0 }
@@ -1921,6 +1923,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 var tag = ""
+                var remoteBuild = 0L
                 var sizeStr = ""
                 var apkUrl = "https://tasadduque2004.github.io/MyBrowser-/Tasadduques-Browser.apk"
 
@@ -1930,35 +1933,42 @@ class MainActivity : AppCompatActivity() {
                     if (conn.responseCode == 200) {
                         val j = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
                         tag = j.optString("tag", "")
+                        remoteBuild = j.optLong("build", 0L)
                         sizeStr = j.optString("apkSize", "")
                     }
                     conn.disconnect()
                 } catch (_: Exception) {}
 
-                if (tag.isBlank()) {
-                    val conn = URL("https://api.github.com/repos/Tasadduque2004/MyBrowser-/releases/latest").openConnection() as HttpURLConnection
-                    conn.connectTimeout = 5000; conn.readTimeout = 5000
-                    conn.setRequestProperty("Accept", "application/vnd.github+json")
-                    conn.setRequestProperty("User-Agent", "MyBrowser")
-                    if (conn.responseCode == 200) {
-                        val j = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                        tag = j.optString("tag_name", "")
-                        val assets = j.optJSONArray("assets")
-                        if (assets != null && assets.length() > 0) {
-                            val dl = assets.optJSONObject(0)?.optString("browser_download_url", "") ?: ""
-                            if (dl.startsWith("http")) apkUrl = dl
+                if (tag.isBlank() || remoteBuild == 0L) {
+                    try {
+                        val conn = URL("https://api.github.com/repos/Tasadduque2004/MyBrowser-/releases/latest").openConnection() as HttpURLConnection
+                        conn.connectTimeout = 5000; conn.readTimeout = 5000
+                        conn.setRequestProperty("Accept", "application/vnd.github+json")
+                        conn.setRequestProperty("User-Agent", "MyBrowser")
+                        if (conn.responseCode == 200) {
+                            val j = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                            if (tag.isBlank()) tag = j.optString("tag_name", "")
+                            val b = j.optString("body", "")
+                            Regex("Build #(\\d+)").find(b)?.groupValues?.get(1)?.toLongOrNull()?.let { if (it > remoteBuild) remoteBuild = it }
+                            val assets = j.optJSONArray("assets")
+                            if (assets != null && assets.length() > 0) {
+                                val dl = assets.optJSONObject(0)?.optString("browser_download_url", "") ?: ""
+                                if (dl.startsWith("http")) apkUrl = dl
+                            }
                         }
-                    }
-                    conn.disconnect()
+                        conn.disconnect()
+                    } catch (_: Exception) {}
                 }
 
-                if (tag.isNotBlank() && isNewer(tag, curVer)) {
+                val hasUpdate = tag.isNotBlank() && (isNewer(tag, curVer) || (remoteBuild > 0L && (remoteBuild + 10L) > curCode))
+                if (hasUpdate) {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
-                        val info = if (sizeStr.isNotEmpty()) " ($sizeStr)" else ""
+                        val bStr = if (remoteBuild > 0L) " (Build #$remoteBuild)" else ""
+                        val info = if (sizeStr.isNotEmpty()) " • $sizeStr" else ""
                         AlertDialog.Builder(this)
                             .setTitle("Update Available • $tag")
-                            .setMessage("A new version of Tasadduque's Browser $tag$info is ready. Current: v$curVer")
+                            .setMessage("A new update $tag$bStr$info is ready to download.")
                             .setPositiveButton("Download") { _, _ ->
                                 startSystemDownload(apkUrl, null, "application/vnd.android.package-archive", "Tasadduques-Browser-$tag.apk")
                             }

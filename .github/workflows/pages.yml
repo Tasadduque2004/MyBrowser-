@@ -41,6 +41,8 @@ jobs:
             (cd _pc_tmp && zip -9 ../_site/Tasadduques-Browser-PC.zip Tasadduques-Browser-PC.exe)
           fi
           TAG=$(gh release view --json tagName -q .tagName || echo "v3.7")
+          BUILD_NUM=$(gh release view --json body -q .body | sed -nE 's/.*Build #([0-9]+).*/\1/p' | head -n1 || echo "0")
+          [ -z "$BUILD_NUM" ] && BUILD_NUM=0
           PC_VER=$(grep '<Version>' pc/TasadduquesBrowser.csproj | sed -E 's/.*>([^<]+)<.*/\1/' || echo "3.7")
           APK_SIZE="8.0 MB"; PC_SIZE="25.0 MB"
           if [ -f "_site/Tasadduques-Browser.apk" ]; then
@@ -49,7 +51,7 @@ jobs:
           fi
           if [ -f "_site/Tasadduques-Browser-PC.zip" ]; then PC_B=$(stat -c%s "_site/Tasadduques-Browser-PC.zip"); PC_SIZE=$(awk "BEGIN {printf \"%.1f MB\", $PC_B/1048576}"); fi
           DATE_STR=$(date -u +"%d %b %Y")
-          printf '{"tag":"%s","apkSize":"%s","pcVersion":"%s","pcSize":"%s","date":"%s"}\n' "$TAG" "$APK_SIZE" "$PC_VER" "$PC_SIZE" "$DATE_STR" > _site/version.json
+          printf '{"tag":"%s","build":%s,"apkSize":"%s","pcVersion":"%s","pcSize":"%s","date":"%s"}\n' "$TAG" "$BUILD_NUM" "$APK_SIZE" "$PC_VER" "$PC_SIZE" "$DATE_STR" > _site/version.json
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
