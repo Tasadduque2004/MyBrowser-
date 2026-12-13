@@ -440,9 +440,9 @@ public partial class MainWindow : Window
         string MakeTile(string name, string url)
         {
             var host = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : "google.com";
-            var fav = $"https://www.google.com/s2/favicons?domain={Esc(host)}&sz=64";
+            var fav = $"https://www.google.com/s2/favicons?domain={Esc(host)}&sz=128";
             var ltr = Esc((name.Length > 0 ? name[0].ToString() : "W").ToUpper());
-            return $"<a class='etile' href='{Esc(url)}'><div class='eico'><img src='{fav}' onerror=\"this.style.display='none';this.nextElementSibling.style.display='flex'\"/><div class='fb' style='display:none;background:{a1}'>{ltr}</div></div><span>{Esc(name)}</span></a>";
+            return $"<a class='etile' href='{Esc(url)}'><div class='eico'><img src='{fav}' onload=\"if(this.dataset.s!=='1'&&this.naturalWidth<=16){{this.dataset.s='1';this.src='https://{Esc(host)}/favicon.ico';}}\" onerror=\"if(this.dataset.s!=='2'){{this.dataset.s='2';this.src='https://icons.duckduckgo.com/ip3/{Esc(host)}.ico';}}else{{this.style.display='none';this.nextElementSibling.style.display='flex';}}\"/><div class='fb' style='display:none;background:{a1}'>{ltr}</div></div><span>{Esc(name)}</span></a>";
         }
         var topHtml = string.Join("", _db.GetTopSites(8).Select(s => MakeTile(s.Name, s.Url)));
         var bms = _db.GetAllBookmarks();

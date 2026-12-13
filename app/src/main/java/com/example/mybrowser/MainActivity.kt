@@ -1010,9 +1010,9 @@ class MainActivity : AppCompatActivity() {
 
         fun makeTile(name: String, url: String): String {
             val host = try { Uri.parse(url).host ?: "google.com" } catch (_: Exception) { "google.com" }
-            val fav = "https://www.google.com/s2/favicons?domain=${escapeHtml(host)}&sz=64"
+            val fav = "https://www.google.com/s2/favicons?domain=${escapeHtml(host)}&sz=128"
             val g = getAvatarGradient(url); val ltr = escapeHtml(name.firstOrNull()?.uppercaseChar()?.toString() ?: "W")
-            return """<a class="etile" href="${escapeHtml(url)}"><div class="eico"><img class="fav" src="$fav" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><div class="fb" style="display:none;background:linear-gradient(135deg,${g.first},${g.second})">$ltr</div></div><span class="elbl">${escapeHtml(name)}</span></a>"""
+            return """<a class="etile" href="${escapeHtml(url)}"><div class="eico"><img class="fav" src="$fav" onload="fixFav(this,'${escapeHtml(host)}',true)" onerror="fixFav(this,'${escapeHtml(host)}',false)" /><div class="fb" style="display:none;background:linear-gradient(135deg,${g.first},${g.second})">$ltr</div></div><span class="elbl">${escapeHtml(name)}</span></a>"""
         }
 
         val topHtml = dbHelper.getTopSites(8).joinToString("") { makeTile(it.name, it.url) }
@@ -1086,6 +1086,7 @@ class MainActivity : AppCompatActivity() {
                 <div class="glass-box"><div class="grid4">$topHtml</div></div>$bmSection$discSection
               </div>
               <script>
+                function fixFav(el,h,ok){ var s=parseInt(el.getAttribute('data-st')||'0',10); if(ok&&(s===0?el.naturalWidth>16:el.naturalWidth>0))return; if(s===0){el.setAttribute('data-st','1');el.src='https://'+h+'/favicon.ico';} else if(s===1){el.setAttribute('data-st','2');el.src='https://icons.duckduckgo.com/ip3/'+h+'.ico';} else{el.style.display='none';if(el.nextElementSibling)el.nextElementSibling.style.display='flex';} }
                 function updClk(){ var d=new Date(), h=d.getHours(), g=h<12?'GOOD MORNING':(h<17?'GOOD AFTERNOON':'GOOD EVENING'); document.getElementById('clkBig').innerText=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false}); document.getElementById('dtSub').innerText=g+' • '+d.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'}); }
                 updClk(); setInterval(updClk, 15000);
                 function goSearch(e){ e.preventDefault(); var v=document.getElementById('q').value.trim(); if(!v)return; if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0))window.location.href=v; else if(v.indexOf(' ')===-1&&v.indexOf('.')>0)window.location.href='https://'+v; else window.location.href='${ENGINES[engineIdx].searchUrl}'+encodeURIComponent(v); }
@@ -1811,6 +1812,21 @@ class MainActivity : AppCompatActivity() {
         pm.print(jobName, wv.createPrintDocumentAdapter(jobName), PrintAttributes.Builder().build())
     }
 
+    private fun makeSliderSwitch(isOn: Boolean): FrameLayout {
+        val track = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(46f).toInt(), dp(26f).toInt())
+            background = if (isOn) gradientBg(accStart(), accEnd(), 13f) else roundedBg(cPillMuted(), 13f, cCardStroke(), 1f)
+            setPadding(dp(3f).toInt(), dp(3f).toInt(), dp(3f).toInt(), dp(3f).toInt())
+        }
+        track.addView(View(this).apply {
+            background = roundedBg("#FFFFFF", 10f)
+            layoutParams = FrameLayout.LayoutParams(dp(20f).toInt(), dp(20f).toInt()).apply {
+                gravity = if (isOn) Gravity.END or Gravity.CENTER_VERTICAL else Gravity.START or Gravity.CENTER_VERTICAL
+            }
+        })
+        return track
+    }
+
     private fun showQuickMenuDialog() {
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -1834,7 +1850,7 @@ class MainActivity : AppCompatActivity() {
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 setPadding(dp(4f).toInt(), dp(10f).toInt(), dp(4f).toInt(), dp(10f).toInt())
-                background = roundedBg(cCard(), 14f, if (active) accStart() else cCardStroke(), if (active) 1.5f else 1f)
+                background = roundedBg(cCard(), 14f, cCardStroke(), 1f)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3f).toInt(); marginEnd = dp(3f).toInt() }
             }
             tile.addView(TextView(this).apply {
@@ -1861,11 +1877,11 @@ class MainActivity : AppCompatActivity() {
         addQuickTile("⎙", "PDF") { dialog.dismiss(); printCurrentPage() }
         root.addView(topStrip)
 
-        fun addMenuRow(iconTxt: String, label: String, badgeText: String? = null, active: Boolean = false, primary: Boolean = false, onClick: () -> Unit) {
+        fun addMenuRow(iconTxt: String, label: String, badgeText: String? = null, toggleState: Boolean? = null, primary: Boolean = false, onClick: () -> Unit) {
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(14f).toInt(), dp(12f).toInt(), dp(14f).toInt(), dp(12f).toInt())
-                background = if (primary) gradientBg(accStart(), accEnd(), 14f) else roundedBg(cCard(), 14f, if (active) accStart() else cCardStroke(), if (active) 1.5f else 1f)
+                background = if (primary) gradientBg(accStart(), accEnd(), 14f) else roundedBg(cCard(), 14f, cCardStroke(), 1f)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f).toInt() }
             }
             r.addView(TextView(this).apply {
@@ -1878,11 +1894,13 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(if (primary) Color.WHITE else Color.parseColor(cTextPrimary()))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
-            if (!badgeText.isNullOrEmpty()) {
+            if (toggleState != null) {
+                r.addView(makeSliderSwitch(toggleState))
+            } else if (!badgeText.isNullOrEmpty()) {
                 r.addView(TextView(this).apply {
                     text = badgeText; textSize = 11f; setTypeface(null, android.graphics.Typeface.BOLD)
-                    setTextColor(if (active) Color.WHITE else Color.parseColor(cTextSecondary()))
-                    background = if (active) gradientBg(accStart(), accEnd(), 8f) else roundedBg(cPillMuted(), 8f)
+                    setTextColor(if (primary) Color.WHITE else Color.parseColor(cTextPrimary()))
+                    background = if (primary) ColorDrawable(Color.TRANSPARENT) else roundedBg(cPillMuted(), 8f)
                     setPadding(dp(8f).toInt(), dp(4f).toInt(), dp(8f).toInt(), dp(4f).toInt())
                 })
             }
@@ -1899,7 +1917,7 @@ class MainActivity : AppCompatActivity() {
                 (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(etFindQuery, InputMethodManager.SHOW_IMPLICIT)
             } else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
         }
-        addMenuRow("🖥", "Desktop Site", if (isDesktopMode) "ON" else "OFF", isDesktopMode) {
+        addMenuRow("🖥", "Desktop Site", null, isDesktopMode) {
             isDesktopMode = !isDesktopMode
             for (wv in tabs) applyWebViewDarkAndDesktop(wv)
             val cur = getCurrentWebView(); val u = cur?.url ?: ""
@@ -1907,13 +1925,13 @@ class MainActivity : AppCompatActivity() {
             dialog.dismiss()
         }
         val themeLbl = when (themeMode) { 2 -> "AMOLED"; 1 -> "Dark"; else -> "Light" }
-        addMenuRow(if (isDarkMode) "☀" else "🌙", "Theme Mode", themeLbl, isDarkMode) {
+        addMenuRow(if (isDarkMode) "☀" else "🌙", "Theme Mode", themeLbl) {
             themeMode = (themeMode + 1) % 3; isDarkMode = themeMode > 0
             getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("theme_mode", themeMode).putBoolean("dark_mode_v2", isDarkMode).apply()
             AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
             applyTheme(); dialog.dismiss()
         }
-        addMenuRow("⚙", "Settings", "›", false, true) { dialog.dismiss(); showSettingsDialog() }
+        addMenuRow("⚙", "Settings", "›", null, true) { dialog.dismiss(); showSettingsDialog() }
 
         val verName = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "5.7" } catch (_: Exception) { "5.7" }
         root.addView(TextView(this).apply {
@@ -2186,23 +2204,25 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(4f).toInt(), dp(8f).toInt(), 0, dp(6f).toInt())
             })
         }
-        fun addSetRow(label: String, subText: String? = null, pillText: String? = null, active: Boolean = false, onClick: () -> Unit) {
+        fun addSetRow(label: String, subText: String? = null, pillText: String? = null, toggleState: Boolean? = null, primaryPill: Boolean = false, onClick: () -> Unit) {
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(14f).toInt(), dp(12f).toInt(), dp(14f).toInt(), dp(12f).toInt())
-                background = roundedBg(cCard(), 14f, if (active) accStart() else cCardStroke(), if (active) 1.5f else 1f)
+                background = roundedBg(cCard(), 14f, cCardStroke(), 1f)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f).toInt() }
             }
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
             col.addView(TextView(this).apply { text = label; textSize = 14f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.parseColor(cTextPrimary())) })
             if (!subText.isNullOrEmpty()) col.addView(TextView(this).apply { text = subText; textSize = 11.5f; setTextColor(Color.parseColor(cTextSecondary())) })
             r.addView(col)
-            if (!pillText.isNullOrEmpty()) {
+            if (toggleState != null) {
+                r.addView(makeSliderSwitch(toggleState))
+            } else if (!pillText.isNullOrEmpty()) {
                 r.addView(TextView(this).apply {
-                    text = pillText; textSize = 11f; setTypeface(null, android.graphics.Typeface.BOLD)
-                    setTextColor(if (active) Color.WHITE else Color.parseColor(cTextSecondary()))
-                    background = if (active) gradientBg(accStart(), accEnd(), 8f) else roundedBg(cPillMuted(), 8f)
-                    setPadding(dp(9f).toInt(), dp(5f).toInt(), dp(9f).toInt(), dp(5f).toInt())
+                    text = pillText; textSize = 11.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(if (primaryPill) Color.WHITE else Color.parseColor(cTextPrimary()))
+                    background = if (primaryPill) gradientBg(accStart(), accEnd(), 9f) else roundedBg(cPillMuted(), 9f)
+                    setPadding(dp(10f).toInt(), dp(5f).toInt(), dp(10f).toInt(), dp(5f).toInt())
                 })
             }
             r.setOnClickListener { onClick() }
@@ -2211,7 +2231,7 @@ class MainActivity : AppCompatActivity() {
 
         addSection("ACCOUNT & SYNC")
         val user = auth.currentUser
-        addSetRow(if (user != null) (user.email ?: "Signed In") else "Guest Mode", if (user != null) "Cloud Sync active" else "Sign in to sync history & bookmarks", if (user != null) "Sign Out" else "Sign In", user != null) {
+        addSetRow(if (user != null) (user.email ?: "Signed In") else "Guest Mode", if (user != null) "Cloud Sync active" else "Sign in to sync history & bookmarks", if (user != null) "Sign Out" else "Sign In", null, user == null) {
             dialog.dismiss()
             if (user != null) {
                 auth.signOut(); getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("guest_mode", true).apply()
@@ -2226,18 +2246,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         addSection("PRIVACY & SHIELD")
-        addSetRow("AdBlock Shield", "Blocked ${blockedAdsCount.get()} ads & trackers", if (isAdBlockEnabled) "ON" else "OFF", isAdBlockEnabled) {
+        addSetRow("AdBlock Shield", "Blocked ${blockedAdsCount.get()} ads & trackers", null, isAdBlockEnabled) {
             isAdBlockEnabled = !isAdBlockEnabled
             getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("ad_block", isAdBlockEnabled).apply()
             dialog.dismiss(); showSettingsDialog()
         }
 
         addSection("SEARCH & HOME FEED")
-        addSetRow("Default Search Engine", "Tap to choose from list", ENGINES[engineIdx].name, true) {
+        addSetRow("Default Search Engine", "Tap to choose from list", "${ENGINES[engineIdx].name} ›") {
             dialog.dismiss()
             showSearchEngineDialog { showSettingsDialog() }
         }
-        addSetRow("Discover News Feed", "TOI, The Hindu, Indian Express & BBC", if (isDiscoverEnabled) "ON" else "OFF", isDiscoverEnabled) {
+        addSetRow("Discover News Feed", "TOI, The Hindu, Indian Express & BBC", null, isDiscoverEnabled) {
             isDiscoverEnabled = !isDiscoverEnabled
             getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("discover_enabled", isDiscoverEnabled).apply()
             for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)
@@ -2247,7 +2267,7 @@ class MainActivity : AppCompatActivity() {
         addSection("APPEARANCE & COLORS")
         val tNames = arrayOf("Paper Light", "Obsidian Dark", "AMOLED Black")
         val tPills = arrayOf("Light", "Dark", "AMOLED")
-        addSetRow("Theme Mode", tNames[themeMode], tPills[themeMode], isDarkMode) {
+        addSetRow("Theme Mode", tNames[themeMode], "${tPills[themeMode]} ›") {
             themeMode = (themeMode + 1) % 3; isDarkMode = themeMode > 0
             getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("theme_mode", themeMode).putBoolean("dark_mode_v2", isDarkMode).apply()
             AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
@@ -2255,10 +2275,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         val wNames = arrayOf("Aurora Mesh", "Sunset Glow", "Emerald Ocean", "Cyber Grid", "Editorial Dot", "Minimal Pure", "Custom Photo")
-        addSetRow("Home Wallpaper", wNames[homeWall.coerceIn(0, 6)], "Choose", true) {
+        addSetRow("Home Wallpaper", wNames[homeWall.coerceIn(0, 6)], "Choose ›") {
             dialog.dismiss()
             showWallpaperDialog { showSettingsDialog() }
         }
+
         val accCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14f).toInt(), dp(12f).toInt(), dp(14f).toInt(), dp(12f).toInt())
@@ -2275,9 +2296,9 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         accTop.addView(TextView(this).apply {
-            text = "+ Custom"; textSize = 11f; setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Color.WHITE); background = gradientBg(accStart(), accEnd(), 8f)
-            setPadding(dp(9f).toInt(), dp(4f).toInt(), dp(9f).toInt(), dp(4f).toInt())
+            text = "+ Custom"; textSize = 11.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cPillMuted(), 9f)
+            setPadding(dp(10f).toInt(), dp(5f).toInt(), dp(10f).toInt(), dp(5f).toInt())
             setOnClickListener { dialog.dismiss(); showCustomColorDialog { showSettingsDialog() } }
         })
         accCard.addView(accTop)
