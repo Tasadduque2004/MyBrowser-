@@ -157,6 +157,8 @@ class MainActivity : AppCompatActivity() {
     private var customAccHex = ""
     private var barsVisible = true
     private var lastBarToggleMs = 0L
+    private var scrollDownAcc = 0
+    private var scrollUpAcc = 0
     private var isDesktopMode = false
     private var isAdBlockEnabled = true
     private var isDiscoverEnabled = true
@@ -234,6 +236,26 @@ class MainActivity : AppCompatActivity() {
             else Toast.makeText(this, "Allow 'Install unknown apps' to install update", Toast.LENGTH_SHORT).show()
         }
     }
+    private val wallPhotoLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+            val maxDim = maxOf(opts.outWidth, opts.outHeight).coerceAtLeast(1)
+            val decOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = (maxDim / 1080).coerceAtLeast(1) }
+            val bmp = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, decOpts) }
+            if (bmp != null) {
+                FileOutputStream(File(filesDir, "home_wall.jpg")).use { bmp.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+                bmp.recycle()
+                homeWall = 6
+                getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("home_wall", 6).apply()
+                for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)
+                Toast.makeText(this, "Custom wallpaper applied!", Toast.LENGTH_SHORT).show()
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, "Could not load photo", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     inner class BlobBridge {
         @JavascriptInterface fun saveBase64File(dataUrl: String, mimeType: String, fileName: String) { saveDataUrlToDownloads(dataUrl, mimeType, fileName) }
@@ -262,7 +284,7 @@ class MainActivity : AppCompatActivity() {
         isDarkMode = prefs.getBoolean("dark_mode_v2", false)
         themeMode = prefs.getInt("theme_mode", if (isDarkMode) 1 else 0).coerceIn(0, 2)
         isDarkMode = themeMode > 0
-        homeWall = prefs.getInt("home_wall", 0).coerceIn(0, 3)
+        homeWall = prefs.getInt("home_wall", 0).coerceIn(0, 6)
         customAccHex = prefs.getString("custom_acc_hex", "") ?: ""
         isAdBlockEnabled = prefs.getBoolean("ad_block", true)
         isDiscoverEnabled = prefs.getBoolean("discover_enabled", true)
@@ -314,13 +336,14 @@ class MainActivity : AppCompatActivity() {
         if (auth.currentUser == null && !isGuest) showAuthDialog()
         else { if (auth.currentUser != null) syncFromCloud(); checkForAppUpdate(false) }
 
-        btnScrollTop.setOnClickListener { animateTap(it); setBarsVisible(true); getCurrentWebView()?.scrollTo(0, 0); btnScrollTop.visibility = View.GONE }
+        btnScrollTop.setOnClickListener { animateTap(it); setBarsVisible(true, force = true); getCurrentWebView()?.scrollTo(0, 0); btnScrollTop.visibility = View.GONE }
         etUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
                 lvSuggestions.visibility = View.GONE; loadUrlOrSearch(etUrl.text.toString().trim()); hideKeyboard(etUrl); true
             } else false
         }
         etUrl.setOnFocusChangeListener { _, hasFocus ->
+            llUrlPill.background = roundedBg(cSurface(), 24f, if (hasFocus) accStart() else cCardStroke(), if (hasFocus) 1.8f else 1.2f)
             val currentUrl = getCurrentWebView()?.url ?: ""
             suppressSuggestChange = true
             if (hasFocus) {
@@ -740,10 +763,10 @@ class MainActivity : AppCompatActivity() {
         window.statusBarColor = bgColor; window.navigationBarColor = bgColor
         @Suppress("DEPRECATION") window.decorView.systemUiVisibility = if (isDarkMode) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         rootLayout.setBackgroundColor(bgColor); llTopBar.setBackgroundColor(bgColor); llBottomOuter.setBackgroundColor(bgColor)
-        llUrlPill.elevation = dp(2f); llBottomDock.elevation = dp(10f); llUrlPill.background = roundedBg(cSurface(), 16f, cCardStroke(), 1.2f); lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
+        llUrlPill.elevation = dp(4f); llBottomDock.elevation = dp(12f); llUrlPill.background = roundedBg(cSurface(), 24f, if (etUrl.hasFocus()) accStart() else cCardStroke(), if (etUrl.hasFocus()) 1.8f else 1.2f); btnRefresh.background = roundedBg(cSurface(), 20f, cCardStroke(), 1f); lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
         llFindBar.background = roundedBg(cSurface(), 0f, cCardStroke(), 1f); etFindQuery.setTextColor(textColor); etFindQuery.setHintTextColor(secColor); tvFindCount.setTextColor(secColor)
         btnFindPrev.setTextColor(textColor); btnFindNext.setTextColor(textColor); btnFindClose.setColorFilter(secColor)
-        llBottomDock.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f); ivNewTab.background = roundedBg(accStart(), 12f)
+        llBottomDock.background = roundedBg(cSurface(), 26f, cCardStroke(), 1.2f); ivNewTab.background = gradientBg(accStart(), accEnd(), 14f)
         btnScrollTop.background = gradientBg(accStart(), accEnd(), 18f)
         tvTabCount.background = roundedBg(cSurface(), 6f, accStart(), 1.8f); tvTabCount.setTextColor(Color.parseColor(accStart()))
         etUrl.setTextColor(textColor); etUrl.setHintTextColor(secColor); btnQr.setColorFilter(Color.parseColor(accStart())); btnVoice.setColorFilter(Color.parseColor(accStart()))
@@ -779,11 +802,12 @@ class MainActivity : AppCompatActivity() {
         ivSecurity.setColorFilter(Color.parseColor(if (isHttps) "#10B981" else cTextSecondary()))
         btnRefresh.setImageResource(if (wv != null && wv in loadingTabs) R.drawable.ic_close else R.drawable.ic_refresh)
     }
-    private fun setBarsVisible(show: Boolean) {
+    private fun setBarsVisible(show: Boolean, force: Boolean = false) {
         if (barsVisible == show) return
         val now = System.currentTimeMillis()
-        if (!show && now - lastBarToggleMs < 350) return
+        if (!force && now - lastBarToggleMs < 750) return
         barsVisible = show; lastBarToggleMs = now
+        scrollDownAcc = 0; scrollUpAcc = 0
         val vis = if (show) View.VISIBLE else View.GONE
         llTopBar.visibility = vis; llBottomOuter.visibility = vis
     }
@@ -960,16 +984,28 @@ class MainActivity : AppCompatActivity() {
     }
 
         private fun buildHomeHtml(): String {
-        val bg = cBgMain(); val card = cSurface(); val border = cCardStroke()
-        val text = cTextPrimary(); val sub = cTextSecondary(); val muted = cPillMuted()
-        val gridDot = if (isDarkMode) "rgba(255,255,255,0.06)" else "rgba(20,20,19,0.07)"
+        val bg = cBgMain()
+        val customWallFile = File(filesDir, "home_wall.jpg")
+        val hasPhoto = homeWall == 6 && customWallFile.exists()
+        val text = if (hasPhoto) "#F8FAFC" else cTextPrimary()
+        val sub = if (hasPhoto) "#CBD5E1" else cTextSecondary()
+        val muted = cPillMuted()
+        val border = if (hasPhoto) "rgba(255,255,255,0.20)" else cCardStroke()
+        val glass = if (hasPhoto) "rgba(12,12,18,0.58)" else if (isDarkMode) "rgba(22,22,28,0.68)" else "rgba(255,255,255,0.74)"
+        val glassStrong = if (hasPhoto) "rgba(18,18,26,0.76)" else if (isDarkMode) "rgba(26,26,34,0.84)" else "rgba(255,255,255,0.90)"
+        val gridDot = if (isDarkMode) "rgba(255,255,255,0.08)" else "rgba(20,20,19,0.09)"
         val a1 = accStart(); val bms = dbHelper.getAllBookmarks().take(6)
 
-        val wallCss = when (homeWall) {
-            1 -> "background-image: radial-gradient(circle at 15% 10%, ${a1}2E, transparent 48%), radial-gradient(circle at 88% 24%, rgba(59,130,246,0.16), transparent 44%);"
-            2 -> "background-image: linear-gradient(155deg, ${a1}1E 0%, transparent 45%, ${a1}12 100%);"
-            3 -> "background-image: none;"
-            else -> "background-image: radial-gradient($gridDot 1px, transparent 1px); background-size: 20px 20px;"
+        val wallCss = if (hasPhoto) {
+            val b64 = Base64.encodeToString(customWallFile.readBytes(), Base64.NO_WRAP)
+            "background-image: linear-gradient(rgba(10,10,16,0.38), rgba(10,10,16,0.58)), url('data:image/jpeg;base64,$b64'); background-size: cover; background-position: center; background-attachment: fixed;"
+        } else when (homeWall) {
+            1 -> "background-image: linear-gradient(150deg, ${a1}4D 0%, rgba(236,72,153,0.28) 50%, rgba(139,92,246,0.30) 100%); background-attachment: fixed;"
+            2 -> "background-image: radial-gradient(circle at 15% 12%, rgba(16,185,129,0.38) 0%, transparent 50%), radial-gradient(circle at 85% 80%, rgba(14,165,233,0.35) 0%, transparent 52%); background-attachment: fixed;"
+            3 -> "background-image: linear-gradient(to right, $gridDot 1px, transparent 1px), linear-gradient(to bottom, $gridDot 1px, transparent 1px), radial-gradient(circle at 50% 0%, ${a1}42 0%, transparent 58%); background-size: 26px 26px, 26px 26px, 100% 100%; background-attachment: fixed;"
+            4 -> "background-image: radial-gradient($gridDot 1.2px, transparent 1.2px); background-size: 20px 20px;"
+            5 -> "background-image: none;"
+            else -> "background-image: radial-gradient(circle at 12% 8%, ${a1}55 0%, transparent 50%), radial-gradient(circle at 88% 22%, rgba(99,102,241,0.38) 0%, transparent 48%), radial-gradient(circle at 50% 95%, rgba(236,72,153,0.25) 0%, transparent 55%); background-attachment: fixed;"
         }
 
         fun makeTile(name: String, url: String): String {
@@ -980,7 +1016,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val topHtml = dbHelper.getTopSites(8).joinToString("") { makeTile(it.name, it.url) }
-        val bmSection = if (bms.isNotEmpty()) """<div class="sec-hd"><span>BOOKMARKS</span></div><div class="hrail">${bms.joinToString("") { makeTile(it.title, it.url) }}</div>""" else ""
+        val bmSection = if (bms.isNotEmpty()) """<div class="sec-hd"><span>BOOKMARKS</span></div><div class="glass-box"><div class="hrail">${bms.joinToString("") { makeTile(it.title, it.url) }}</div></div>""" else ""
         fun catTab(id: String, label: String) = """<button class="ctab${if (newsCategory == id) " active" else ""}" onclick="selCat('$id', this)">$label</button>"""
         val discSection = if (isDiscoverEnabled) {
             """<div class="sec-hd"><span>DISCOVER FEED</span><button class="mini-btn" onclick="AndroidHomeBridge.toggleDiscover()">HIDE</button></div><div class="ctabs">${catTab("top","Top")}${catTab("tech","Tech")}${catTab("sports","Sports")}${catTab("business","Business")}</div><div id="newsFeed" class="news-list"><div class="nload">Loading stories...</div></div>"""
@@ -991,57 +1027,63 @@ class MainActivity : AppCompatActivity() {
             <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
             <style>
               * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-              body { margin: 0; padding: 18px 16px 34px; min-height: 100vh; color: $text; background-color: $bg; $wallCss }
+              body { margin: 0; padding: 14px 15px 38px; min-height: 100vh; color: $text; background-color: $bg; $wallCss }
               .main { width: 100%; max-width: 480px; margin: 0 auto; }
-              .ed-head { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 16px; border-bottom: 1px solid $border; margin-bottom: 16px; }
-              .ed-kicker { font-size: 10.5px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: $a1; margin-bottom: 4px; }
-              .ed-clk { font-size: 38px; font-weight: 300; letter-spacing: -1.5px; line-height: 1; }
-              .ed-dt { font-size: 11px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; color: $sub; margin-top: 5px; }
-              .ed-acts { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
-              .ed-pill { background: $card; border: 1px solid $border; color: $text; padding: 6px 11px; border-radius: 10px; font-size: 11px; font-weight: 700; }
-              .sbox { width: 100%; display: flex; align-items: center; background: $card; border: 1.5px solid $border; border-radius: 16px; padding: 5px 5px 5px 14px; margin-bottom: 22px; box-shadow: 0 4px 16px rgba(0,0,0,0.04); }
+              .top-pills { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+              .ed-pill { background: $glassStrong; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid $border; color: $text; padding: 6px 12px; border-radius: 99px; font-size: 11px; font-weight: 700; }
+              .hero-center { text-align: center; padding: 18px 16px 20px; border-radius: 24px; background: $glass; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid $border; margin-bottom: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.08); }
+              .ed-kicker { font-size: 10.5px; font-weight: 800; letter-spacing: 1.6px; text-transform: uppercase; color: $a1; margin-bottom: 4px; }
+              .ed-clk { font-size: 46px; font-weight: 800; letter-spacing: -1.8px; line-height: 1.05; }
+              .ed-dt { font-size: 11.5px; font-weight: 600; color: $sub; margin-top: 4px; }
+              .sbox { width: 100%; display: flex; align-items: center; background: $glassStrong; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1.5px solid $border; border-radius: 99px; padding: 5px 5px 5px 18px; margin-bottom: 20px; box-shadow: 0 8px 24px rgba(0,0,0,0.08); }
               .sbox:focus-within { border-color: $a1; }
               .sbox input { flex: 1; border: none; outline: none; background: transparent; color: $text; font-size: 14.5px; min-width: 0; }
               .sbox input::placeholder { color: $sub; }
-              .sbox button { border: none; border-radius: 12px; background: $a1; color: #fff; font-weight: 800; padding: 10px 16px; font-size: 12px; letter-spacing: 0.4px; }
-              .sec-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+              .sbox button { border: none; border-radius: 99px; background: $a1; color: #fff; font-weight: 800; padding: 10px 18px; font-size: 12px; letter-spacing: 0.4px; }
+              .sec-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding: 0 4px; }
               .sec-hd span { font-size: 10.5px; font-weight: 800; letter-spacing: 1.2px; color: $sub; }
-              .mini-btn { border: 1px solid $border; background: $card; color: $sub; font-size: 10px; font-weight: 800; letter-spacing: 0.6px; padding: 4px 10px; border-radius: 8px; }
-              .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 8px; margin-bottom: 22px; }
-              .hrail { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 22px; scrollbar-width: none; }
+              .mini-btn { border: 1px solid $border; background: $glassStrong; color: $sub; font-size: 10px; font-weight: 800; letter-spacing: 0.6px; padding: 4px 10px; border-radius: 99px; }
+              .glass-box { background: $glass; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid $border; border-radius: 22px; padding: 14px 10px; margin-bottom: 20px; }
+              .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 6px; }
+              .hrail { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; }
               .hrail::-webkit-scrollbar { display: none; }
               .hrail .etile { flex: 0 0 68px; }
               .etile { text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; transition: transform .12s; }
-              .etile:active { transform: scale(0.92); }
-              .eico { width: 50px; height: 50px; border-radius: 15px; background: $card; border: 1px solid $border; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
+              .etile:active { transform: scale(0.91); }
+              .eico { width: 50px; height: 50px; border-radius: 17px; background: $glassStrong; border: 1px solid $border; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
               .fav { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; }
               .fb { width: 50px; height: 50px; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 17px; }
               .elbl { font-size: 11px; font-weight: 600; max-width: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-              .ctabs { display: flex; gap: 18px; border-bottom: 1px solid $border; margin-bottom: 14px; }
-              .ctab { background: transparent; border: none; border-bottom: 2px solid transparent; padding: 0 2px 8px; font-size: 13px; font-weight: 700; color: $sub; }
-              .ctab.active { color: $text; border-bottom-color: $a1; }
+              .ctabs { display: flex; gap: 8px; margin-bottom: 14px; overflow-x: auto; scrollbar-width: none; }
+              .ctab { background: $glass; border: 1px solid $border; border-radius: 99px; padding: 6px 14px; font-size: 12px; font-weight: 700; color: $sub; }
+              .ctab.active { color: #fff; background: $a1; border-color: $a1; }
               .news-list { display: flex; flex-direction: column; gap: 10px; }
-              .hero-news { position: relative; border-radius: 16px; overflow: hidden; height: 198px; display: block; text-decoration: none; border: 1px solid $border; margin-bottom: 2px; }
+              .hero-news { position: relative; border-radius: 20px; overflow: hidden; height: 210px; display: block; text-decoration: none; border: 1px solid $border; margin-bottom: 2px; box-shadow: 0 10px 26px rgba(0,0,0,0.14); }
               .hero-news img { width: 100%; height: 100%; object-fit: cover; display: block; }
-              .hero-ov { position: absolute; inset: 0; background: linear-gradient(to top, rgba(10,10,12,0.92) 10%, rgba(10,10,12,0.18) 65%, transparent); display: flex; flex-direction: column; justify-content: flex-end; padding: 14px; }
-              .hero-src { display: inline-block; align-self: flex-start; font-size: 9.5px; font-weight: 800; letter-spacing: 0.7px; text-transform: uppercase; color: #fff; background: $a1; padding: 3px 8px; border-radius: 6px; margin-bottom: 6px; }
-              .hero-h { color: #fff; font-size: 16px; font-weight: 700; line-height: 1.32; }
-              .erow { display: flex; gap: 12px; align-items: center; padding: 12px; background: $card; border: 1px solid $border; border-radius: 14px; text-decoration: none; color: $text; }
+              .hero-ov { position: absolute; inset: 0; background: linear-gradient(to top, rgba(10,10,14,0.92) 12%, rgba(10,10,14,0.16) 65%, transparent); display: flex; flex-direction: column; justify-content: flex-end; padding: 16px; }
+              .hero-src { display: inline-block; align-self: flex-start; font-size: 9.5px; font-weight: 800; letter-spacing: 0.7px; text-transform: uppercase; color: #fff; background: $a1; padding: 3px 9px; border-radius: 99px; margin-bottom: 6px; }
+              .hero-h { color: #fff; font-size: 16.5px; font-weight: 700; line-height: 1.32; }
+              .erow { display: flex; gap: 12px; align-items: center; padding: 12px; background: $glass; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid $border; border-radius: 18px; text-decoration: none; color: $text; }
               .erow-txt { flex: 1; min-width: 0; }
               .erow-src { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; color: $a1; margin-bottom: 4px; }
               .erow-h { font-size: 13.5px; font-weight: 700; line-height: 1.38; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-              .erow-img { width: 86px; height: 68px; border-radius: 10px; object-fit: cover; flex-shrink: 0; background: $muted; }
-              .nload { text-align: center; padding: 20px; font-size: 12px; color: $sub; border: 1px dashed $border; border-radius: 12px; }
-              .disc-off { display: flex; align-items: center; justify-content: space-between; background: $card; border: 1px solid $border; border-radius: 12px; padding: 12px 14px; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; color: $sub; }
+              .erow-img { width: 88px; height: 70px; border-radius: 12px; object-fit: cover; flex-shrink: 0; background: $muted; }
+              .nload { text-align: center; padding: 20px; font-size: 12px; color: $sub; background: $glass; border: 1px dashed $border; border-radius: 16px; }
+              .disc-off { display: flex; align-items: center; justify-content: space-between; background: $glass; border: 1px solid $border; border-radius: 16px; padding: 12px 14px; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; color: $sub; }
             </style></head><body>
               <div class="main">
-                <div class="ed-head">
-                  <div><div id="greet" class="ed-kicker">TASADDUQUE'S BROWSER</div><div id="clkBig" class="ed-clk">--:--</div><div id="dtSub" class="ed-dt">TODAY</div></div>
-                  <div class="ed-acts"><div class="ed-pill">SHIELD • ${blockedAdsCount.get()}</div><button class="ed-pill" onclick="AndroidHomeBridge.openNotes()">📝 NOTES</button></div>
+                <div class="top-pills">
+                  <div class="ed-pill">🛡 ${blockedAdsCount.get()} Blocked</div>
+                  <button class="ed-pill" onclick="AndroidHomeBridge.openNotes()">📝 Notes</button>
+                </div>
+                <div class="hero-center">
+                  <div id="greet" class="ed-kicker">TASADDUQUE'S BROWSER</div>
+                  <div id="clkBig" class="ed-clk">--:--</div>
+                  <div id="dtSub" class="ed-dt">TODAY</div>
                 </div>
                 <form class="sbox" onsubmit="goSearch(event)"><input id="q" type="text" placeholder="Search ${ENGINES[engineIdx].name} or enter URL..." autocomplete="off"><button type="submit">GO</button></form>
-                <div class="sec-hd"><span>TOP SITES</span></div>
-                <div class="grid4">$topHtml</div>$bmSection$discSection
+                <div class="sec-hd"><span>QUICK ACCESS</span></div>
+                <div class="glass-box"><div class="grid4">$topHtml</div></div>$bmSection$discSection
               </div>
               <script>
                 function updClk(){ var d=new Date(), h=d.getHours(), g=h<12?'GOOD MORNING':(h<17?'GOOD AFTERNOON':'GOOD EVENING'); document.getElementById('greet').innerText=g; document.getElementById('clkBig').innerText=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false}); document.getElementById('dtSub').innerText=d.toLocaleDateString([],{weekday:'long',month:'short',day:'numeric'}); }
@@ -1065,7 +1107,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadHomePage(webView: WebView) {
-        setBarsVisible(true)
+        setBarsVisible(true, force = true)
         webView.loadDataWithBaseURL(HOME_URL, buildHomeHtml(), "text/html", "UTF-8", HOME_URL)
         if (isDiscoverEnabled) fetchDiscoverNews(webView)
     }
@@ -1110,10 +1152,17 @@ class MainActivity : AppCompatActivity() {
             if (webView != getCurrentWebView()) return@setOnScrollChangeListener
             btnScrollTop.visibility = if (scrollY > 450) View.VISIBLE else View.GONE
             val isHome = webView.url?.startsWith(HOME_URL) == true
-            if (isHome || llFindBar.visibility == View.VISIBLE || etUrl.hasFocus()) { setBarsVisible(true); return@setOnScrollChangeListener }
+            if (isHome || llFindBar.visibility == View.VISIBLE || etUrl.hasFocus()) { setBarsVisible(true, force = true); return@setOnScrollChangeListener }
+            val now = System.currentTimeMillis()
+            if (now - lastBarToggleMs < 750) { if (scrollY <= 15) setBarsVisible(true, force = true); return@setOnScrollChangeListener }
             val dy = scrollY - oldScrollY
-            if (dy > 32 && scrollY > 180) setBarsVisible(false)
-            else if (dy < -20 || scrollY <= 40) setBarsVisible(true)
+            if (dy > 0) {
+                scrollUpAcc = 0; scrollDownAcc += dy
+                if (scrollDownAcc > 100 && scrollY > 180) setBarsVisible(false)
+            } else if (dy < 0) {
+                scrollDownAcc = 0; scrollUpAcc += (-dy)
+                if (scrollUpAcc > 100 || scrollY <= 25) setBarsVisible(true, force = true)
+            }
         }
         webView.setOnLongClickListener {
             val res = webView.hitTestResult; val type = res.type; val extra = res.extra
@@ -1248,7 +1297,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun switchToTab(index: Int) {
         closePopupWebView(); if (index !in tabs.indices) return; currentTabIndex = index
-        setBarsVisible(true)
+        setBarsVisible(true, force = true)
         for (i in tabs.indices) { if (i == index) { tabs[i].alpha = 0f; tabs[i].visibility = View.VISIBLE; tabs[i].animate().alpha(1f).setDuration(140).start() } else tabs[i].visibility = View.GONE }
         etUrl.clearFocus(); suppressSuggestChange = true; etUrl.setText(getDisplayUrl(tabs[index].url)); suppressSuggestChange = false
         tvTabCount.text = "${tabs.size}"; btnScrollTop.visibility = if (tabs[index].scrollY > 450) View.VISIBLE else View.GONE
@@ -1846,7 +1895,7 @@ class MainActivity : AppCompatActivity() {
         addMenuRow("🔍", "Find in Page") {
             dialog.dismiss()
             if (isRealPage) {
-                setBarsVisible(true); llFindBar.visibility = View.VISIBLE; etFindQuery.requestFocus()
+                setBarsVisible(true, force = true); llFindBar.visibility = View.VISIBLE; etFindQuery.requestFocus()
                 (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(etFindQuery, InputMethodManager.SHOW_IMPLICIT)
             } else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
         }
@@ -1954,6 +2003,151 @@ class MainActivity : AppCompatActivity() {
         animateDialogEntry(root); dialog.show()
     }
 
+    private fun showSearchEngineDialog(onPicked: () -> Unit) {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt())
+            background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
+        }
+        header.addView(TextView(this).apply {
+            text = "Search Engine"; textSize = 18f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        header.addView(TextView(this).apply {
+            text = "✕"; textSize = 15f; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 15f)
+            layoutParams = LinearLayout.LayoutParams(dp(30f).toInt(), dp(30f).toInt())
+            setOnClickListener { dialog.dismiss(); onPicked() }
+        })
+        root.addView(header)
+
+        ENGINES.forEachIndexed { idx, eng ->
+            val sel = idx == engineIdx
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14f).toInt(), dp(13f).toInt(), dp(14f).toInt(), dp(13f).toInt())
+                background = roundedBg(cCard(), 14f, if (sel) accStart() else cCardStroke(), if (sel) 1.8f else 1f)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f).toInt() }
+            }
+            row.addView(TextView(this).apply {
+                text = eng.name; textSize = 15f; setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            if (sel) {
+                row.addView(TextView(this).apply {
+                    text = "✓ Active"; textSize = 11.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.WHITE); background = gradientBg(accStart(), accEnd(), 8f)
+                    setPadding(dp(9f).toInt(), dp(4f).toInt(), dp(9f).toInt(), dp(4f).toInt())
+                })
+            }
+            row.setOnClickListener {
+                engineIdx = idx
+                getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("engine_idx", engineIdx).apply()
+                for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)
+                dialog.dismiss(); onPicked()
+            }
+            root.addView(row)
+        }
+
+        dialog.setContentView(root)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.88).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        animateDialogEntry(root); dialog.show()
+    }
+
+    private fun showWallpaperDialog(onPicked: () -> Unit) {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt())
+            background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
+        }
+        header.addView(TextView(this).apply {
+            text = "Home Wallpaper"; textSize = 18f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        header.addView(TextView(this).apply {
+            text = "✕"; textSize = 15f; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 15f)
+            layoutParams = LinearLayout.LayoutParams(dp(30f).toInt(), dp(30f).toInt())
+            setOnClickListener { dialog.dismiss(); onPicked() }
+        })
+        root.addView(header)
+
+        val btnPhoto = TextView(this).apply {
+            text = if (homeWall == 6) "📷 Custom Gallery Photo (Active) • Change" else "📷 Pick Photo from Gallery"
+            textSize = 13.5f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE); background = gradientBg(accStart(), accEnd(), 14f)
+            setPadding(0, dp(12f).toInt(), 0, dp(12f).toInt())
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
+            setOnClickListener { dialog.dismiss(); wallPhotoLauncher.launch("image/*") }
+        }
+        root.addView(btnPhoto)
+
+        val items = listOf(
+            Triple(0, "Aurora Mesh", accStart() to "#6366F1"),
+            Triple(1, "Sunset Glow", "#EC4899" to "#8B5CF6"),
+            Triple(2, "Emerald Ocean", "#10B981" to "#0EA5E9"),
+            Triple(3, "Cyber Grid", accStart() to "#1E293B"),
+            Triple(4, "Editorial Dot", cSurface() to cPillMuted()),
+            Triple(5, "Minimal Pure", cBgMain() to cBgMain())
+        )
+
+        for (r in 0 until 3) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f).toInt() }
+            }
+            for (c in 0 until 2) {
+                val (idx, title, cols) = items[r * 2 + c]
+                val sel = homeWall == idx
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(8f).toInt(), dp(8f).toInt(), dp(8f).toInt(), dp(10f).toInt())
+                    background = roundedBg(cCard(), 16f, if (sel) accStart() else cCardStroke(), if (sel) 2f else 1f)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (c == 0) marginEnd = dp(5f).toInt() else marginStart = dp(5f).toInt()
+                    }
+                }
+                card.addView(View(this).apply {
+                    background = gradientBg(cols.first, cols.second, 12f, cCardStroke(), 1f)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52f).toInt()).apply { bottomMargin = dp(6f).toInt() }
+                })
+                card.addView(TextView(this).apply {
+                    text = if (sel) "✓ $title" else title; textSize = 12f; gravity = Gravity.CENTER
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.parseColor(if (sel) accStart() else cTextPrimary()))
+                })
+                card.setOnClickListener {
+                    homeWall = idx
+                    getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("home_wall", homeWall).apply()
+                    for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)
+                    dialog.dismiss(); onPicked()
+                }
+                row.addView(card)
+            }
+            root.addView(row)
+        }
+
+        dialog.setContentView(root)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        animateDialogEntry(root); dialog.show()
+    }
+
     private fun showSettingsDialog() {
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -2039,11 +2233,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         addSection("SEARCH & HOME FEED")
-        addSetRow("Default Search Engine", "Tap to switch engine", ENGINES[engineIdx].name, true) {
-            engineIdx = (engineIdx + 1) % ENGINES.size
-            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("engine_idx", engineIdx).apply()
-            for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)
-            dialog.dismiss(); showSettingsDialog()
+        addSetRow("Default Search Engine", "Tap to choose from list", ENGINES[engineIdx].name, true) {
+            dialog.dismiss()
+            showSearchEngineDialog { showSettingsDialog() }
         }
         addSetRow("Discover News Feed", "TOI, The Hindu, Indian Express & BBC", if (isDiscoverEnabled) "ON" else "OFF", isDiscoverEnabled) {
             isDiscoverEnabled = !isDiscoverEnabled
@@ -2062,19 +2254,10 @@ class MainActivity : AppCompatActivity() {
             applyTheme(); dialog.dismiss(); showSettingsDialog()
         }
 
-        val wNames = arrayOf("Editorial Grid", "Aurora Glow", "Sunset Mist", "Minimal Pure")
-        addSetRow("Home Wallpaper", wNames[homeWall], "Change", homeWall > 0) {
-            homeWall = (homeWall + 1) % 4
-            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("home_wall", homeWall).apply()
-            for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)
-            dialog.dismiss(); showSettingsDialog()
-        }
-
-        val accCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14f).toInt(), dp(12f).toInt(), dp(14f).toInt(), dp(12f).toInt())
-            background = roundedBg(cCard(), 14f, cCardStroke(), 1f)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f).toInt() }
+        val wNames = arrayOf("Aurora Mesh", "Sunset Glow", "Emerald Ocean", "Cyber Grid", "Editorial Dot", "Minimal Pure", "Custom Photo")
+        addSetRow("Home Wallpaper", wNames[homeWall.coerceIn(0, 6)], "Choose", true) {
+            dialog.dismiss()
+            showWallpaperDialog { showSettingsDialog() }
         }
         val accTop = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL

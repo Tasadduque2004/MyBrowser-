@@ -424,13 +424,17 @@ public partial class MainWindow : Window
     private string BuildHomeHtml()
     {
         var bg = BgMain(); var card = Surface(); var br = BorderHex(); var tx = TextPri(); var sub = TextSec(); var a1 = Acc1();
-        var dot = _dark ? "rgba(255,255,255,0.06)" : "rgba(20,20,19,0.07)";
+        var glass = _dark ? "rgba(22,22,28,0.68)" : "rgba(255,255,255,0.74)";
+        var glassStrong = _dark ? "rgba(26,26,34,0.84)" : "rgba(255,255,255,0.90)";
+        var dot = _dark ? "rgba(255,255,255,0.08)" : "rgba(20,20,19,0.09)";
         int.TryParse(_db.GetPref("home_wall"), out var hWall);
-        var wallCss = (hWall % 4) switch {
-            1 => $"background-image:radial-gradient(circle at 18% 12%, {a1}2C, transparent 48%), radial-gradient(circle at 86% 24%, rgba(59,130,246,0.16), transparent 44%);",
-            2 => $"background-image:linear-gradient(155deg, {a1}1E 0%, transparent 45%, {a1}10 100%);",
-            3 => "background-image:none;",
-            _ => $"background-image:radial-gradient({dot} 1px,transparent 1px);background-size:22px 22px;"
+        var wallCss = (hWall % 6) switch {
+            1 => $"background-image:linear-gradient(150deg, {a1}4D 0%, rgba(236,72,153,0.28) 50%, rgba(139,92,246,0.30) 100%);background-attachment:fixed;",
+            2 => "background-image:radial-gradient(circle at 15% 12%, rgba(16,185,129,0.38) 0%, transparent 50%), radial-gradient(circle at 85% 80%, rgba(14,165,233,0.35) 0%, transparent 52%);background-attachment:fixed;",
+            3 => $"background-image:linear-gradient(to right, {dot} 1px, transparent 1px), linear-gradient(to bottom, {dot} 1px, transparent 1px), radial-gradient(circle at 50% 0%, {a1}42 0%, transparent 58%);background-size:26px 26px, 26px 26px, 100% 100%;background-attachment:fixed;",
+            4 => $"background-image:radial-gradient({dot} 1.2px,transparent 1.2px);background-size:22px 22px;",
+            5 => "background-image:none;",
+            _ => $"background-image:radial-gradient(circle at 12% 8%, {a1}55 0%, transparent 50%), radial-gradient(circle at 88% 22%, rgba(99,102,241,0.38) 0%, transparent 48%), radial-gradient(circle at 50% 95%, rgba(236,72,153,0.25) 0%, transparent 55%);background-attachment:fixed;"
         };
 
         string MakeTile(string name, string url)
@@ -453,21 +457,21 @@ public partial class MainWindow : Window
             *{{box-sizing:border-box;font-family:'Segoe UI',sans-serif}}
             body{{margin:0;padding:28px 24px 48px;min-height:100vh;background-color:{bg};{wallCss}color:{tx}}}
             .main{{width:100%;max-width:780px;margin:0 auto}}
-            .ed-head{{display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:18px;border-bottom:1px solid {br};margin-bottom:20px}}
+            .ed-head{{display:flex;justify-content:space-between;align-items:center;padding:20px 24px;border-radius:22px;background:{glass};backdrop-filter:blur(16px);border:1px solid {br};margin-bottom:18px;box-shadow:0 10px 28px rgba(0,0,0,0.06)}}
             .kicker{{font-size:10.5px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:{a1};margin-bottom:4px}}
             .clk{{font-size:44px;font-weight:300;letter-spacing:-1.5px;line-height:1}}
             .dt{{font-size:12px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:{sub};margin-top:6px}}
             .acts{{display:flex;gap:8px;align-items:center}}
             .ed-pill{{background:{card};border:1px solid {br};color:{tx};padding:7px 13px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer}}
-            .sbox{{width:100%;display:flex;background:{card};border:1.5px solid {br};border-radius:12px;padding:6px 6px 6px 18px;margin-bottom:26px}}
+            .sbox{{width:100%;display:flex;background:{glassStrong};backdrop-filter:blur(16px);border:1.5px solid {br};border-radius:99px;padding:6px 6px 6px 20px;margin-bottom:24px;box-shadow:0 8px 24px rgba(0,0,0,0.06)}}
             .sbox:focus-within{{border-color:{a1}}}
             .sbox input{{flex:1;border:none;outline:none;background:transparent;color:{tx};font-size:15px}}
             .sbox input::placeholder{{color:{sub}}}
-            .sbox button{{border:none;border-radius:9px;background:{a1};color:#fff;font-weight:800;padding:10px 22px;cursor:pointer;font-size:12.5px;letter-spacing:.4px}}
+            .sbox button{{border:none;border-radius:99px;background:{a1};color:#fff;font-weight:800;padding:10px 24px;cursor:pointer;font-size:12.5px;letter-spacing:.4px}}
             .sec-hd{{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}}
             .sec-hd span{{font-size:11px;font-weight:800;color:{sub};letter-spacing:1.2px}}
             .mini-btn{{border:1px solid {br};background:{card};color:{sub};font-size:10.5px;font-weight:800;letter-spacing:.6px;padding:4px 11px;border-radius:6px;cursor:pointer}}
-            .rail{{display:grid;grid-template-columns:repeat(8,1fr);gap:10px;margin-bottom:26px}}
+            .rail{{display:grid;grid-template-columns:repeat(8,1fr);gap:10px;padding:16px 14px;border-radius:22px;background:{glass};backdrop-filter:blur(16px);border:1px solid {br};margin-bottom:26px}}
             .etile{{text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;font-weight:600;transition:transform .15s}}
             .etile:hover{{transform:translateY(-3px)}}
             .eico{{width:48px;height:48px;border-radius:14px;background:{card};border:1px solid {br};display:flex;align-items:center;justify-content:center;overflow:hidden}}
@@ -702,18 +706,54 @@ public partial class MainWindow : Window
         Grid.SetColumn(bAd, 0); Grid.SetColumn(bClr, 1); pRow.Children.Add(bAd); pRow.Children.Add(bClr); box.Children.Add(pRow);
 
         AddSec("SEARCH & HOME FEED");
-        var sRow = new Grid { Margin = new Thickness(0, 0, 0, 8) }; sRow.ColumnDefinitions.Add(new ColumnDefinition()); sRow.ColumnDefinitions.Add(new ColumnDefinition());
-        var bEng = MakeBtn($"🌐 Engine: {Engines[_engineIdx].Name}"); bEng.Margin = new Thickness(0, 0, 4, 0);
-        var bDisc = MakeBtn(_discoverOn ? "📰 Discover: ON" : "📰 Discover: OFF", _discoverOn); bDisc.Margin = new Thickness(4, 0, 0, 0);
-        bEng.Click += (_, _) => { _engineIdx = (_engineIdx + 1) % Engines.Length; _db.SetPref("engine_idx", _engineIdx.ToString()); bEng.Content = $"🌐 Engine: {Engines[_engineIdx].Name}"; RefreshHomeIfOpen(); ShowToast($"Search Engine: {Engines[_engineIdx].Name}"); };
+        var engGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        for (int i = 0; i < Engines.Length; i++) engGrid.ColumnDefinitions.Add(new ColumnDefinition());
+        for (int i = 0; i < Engines.Length; i++)
+        {
+            int idx = i;
+            var sel = idx == _engineIdx;
+            var bE = MakeBtn(sel ? $"✓ {Engines[i].Name}" : Engines[i].Name, sel);
+            bE.Margin = new Thickness(i == 0 ? 0 : 3, 0, i == Engines.Length - 1 ? 0 : 3, 0);
+            bE.Click += (_, _) => { _engineIdx = idx; _db.SetPref("engine_idx", idx.ToString()); RefreshHomeIfOpen(); ShowSettingsModal(); };
+            Grid.SetColumn(bE, i); engGrid.Children.Add(bE);
+        }
+        box.Children.Add(engGrid);
+        var bDisc = MakeBtn(_discoverOn ? "📰 Discover News Feed: ON" : "📰 Discover News Feed: OFF", _discoverOn);
+        bDisc.Height = 36; bDisc.Margin = new Thickness(0, 0, 0, 8);
         bDisc.Click += (_, _) => { _discoverOn = !_discoverOn; _db.SetPref("discover_on", _discoverOn ? "1" : "0"); RefreshHomeIfOpen(); ShowSettingsModal(); };
-        Grid.SetColumn(bEng, 0); Grid.SetColumn(bDisc, 1); sRow.Children.Add(bEng); sRow.Children.Add(bDisc); box.Children.Add(sRow);
+        box.Children.Add(bDisc);
 
         AddSec("APPEARANCE");
         var bDark = MakeBtn(_dark ? "☀️ Switch to Paper Light" : "🌙 Switch to Obsidian Dark", _dark);
         bDark.Height = 36; bDark.Margin = new Thickness(0, 0, 0, 8);
         bDark.Click += (_, _) => { _dark = !_dark; _db.SetPref("dark_mode", _dark ? "1" : "0"); ApplyTheme(); ShowSettingsModal(); };
         box.Children.Add(bDark);
+
+        int.TryParse(_db.GetPref("home_wall"), out var curWall);
+        AddSec("HOME WALLPAPER");
+        var wOpts = new[] {
+            (0, "Aurora", Acc1(), "#6366F1"), (1, "Sunset", "#EC4899", "#8B5CF6"), (2, "Emerald", "#10B981", "#0EA5E9"),
+            (3, "Cyber", Acc1(), "#1E293B"), (4, "Editorial", Surface(), BorderHex()), (5, "Minimal", BgMain(), BgMain())
+        };
+        var wGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        for (int c = 0; c < 3; c++) wGrid.ColumnDefinitions.Add(new ColumnDefinition());
+        for (int r = 0; r < 2; r++) wGrid.RowDefinitions.Add(new RowDefinition());
+        foreach (var (wIdx, wName, c1, c2) in wOpts)
+        {
+            var sel = (curWall % 6) == wIdx;
+            var tile = new Border {
+                CornerRadius = new CornerRadius(12), Padding = new Thickness(6), Margin = new Thickness(3), Cursor = Cursors.Hand,
+                Background = HexBrush(CardBg()), BorderBrush = HexBrush(sel ? Acc1() : BorderHex()), BorderThickness = new Thickness(sel ? 2 : 1)
+            };
+            var spW = new StackPanel();
+            spW.Children.Add(new Border { Height = 28, CornerRadius = new CornerRadius(8), Background = GradBrush(c1, c2), Margin = new Thickness(0, 0, 0, 4) });
+            spW.Children.Add(new TextBlock { Text = sel ? $"✓ {wName}" : wName, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = HexBrush(sel ? Acc1() : TextPri()), HorizontalAlignment = HorizontalAlignment.Center });
+            tile.Child = spW;
+            tile.MouseLeftButtonUp += (_, _) => { _db.SetPref("home_wall", wIdx.ToString()); RefreshHomeIfOpen(); ShowSettingsModal(); };
+            Grid.SetRow(tile, wIdx / 3); Grid.SetColumn(tile, wIdx % 3);
+            wGrid.Children.Add(tile);
+        }
+        box.Children.Add(wGrid);
 
         var accPanel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 12), HorizontalAlignment = HorizontalAlignment.Center };
         accPanel.Children.Add(new TextBlock { Text = "🎨 Accent Color:  ", Foreground = HexBrush(TextSec()), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
