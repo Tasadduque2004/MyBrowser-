@@ -218,6 +218,14 @@ class MainActivity : AppCompatActivity() {
         val req = pendingWebPermissionRequest; pendingWebPermissionRequest = null
         if (req != null) { if (granted) req.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) else req.deny() }
     }
+    private var pendingInstallApk: File? = null
+    private val installPermLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val f = pendingInstallApk; pendingInstallApk = null
+        if (f != null && f.exists()) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) installApkFile(f)
+            else Toast.makeText(this, "Allow 'Install unknown apps' to install update", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     inner class BlobBridge {
         @JavascriptInterface fun saveBase64File(dataUrl: String, mimeType: String, fileName: String) { saveDataUrlToDownloads(dataUrl, mimeType, fileName) }
@@ -795,7 +803,7 @@ class MainActivity : AppCompatActivity() {
         return arr.toString()
     }
 
-    private fun parseRssFeed(feedUrl: String, defaultSource: String): List<NewsItem> {
+    private fun parseRssFeed(feedUrl: String, defaultSource: String, maxItems: Int = 6): List<NewsItem> {
         val list = mutableListOf<NewsItem>()
         try {
             val conn = URL(feedUrl).openConnection() as HttpURLConnection
@@ -804,7 +812,7 @@ class MainActivity : AppCompatActivity() {
             val parser = XmlPullParserFactory.newInstance().newPullParser(); parser.setInput(StringReader(xml))
             var ev = parser.eventType; var inItem = false; var title = ""; var link = ""; var img = ""; var src = defaultSource
             val imgRx = Regex("""src=["'](https?://[^"']+)["']""", RegexOption.IGNORE_CASE)
-            while (ev != XmlPullParser.END_DOCUMENT && list.size < 10) {
+            while (ev != XmlPullParser.END_DOCUMENT && list.size < maxItems) {
                 val tag = parser.name?.lowercase() ?: ""
                 if (ev == XmlPullParser.START_TAG) {
                     if (tag == "item") { inItem = true; title = ""; link = ""; img = ""; src = defaultSource }
@@ -813,12 +821,16 @@ class MainActivity : AppCompatActivity() {
                     else if (inItem && tag == "source") src = parser.nextText().ifBlank { defaultSource }
                     else if (inItem && (tag == "enclosure" || tag.endsWith("thumbnail") || tag.endsWith("content"))) {
                         val u = parser.getAttributeValue(null, "url") ?: ""; if (u.startsWith("http") && img.isBlank()) img = u
-                    } else if (inItem && tag == "description") {
+                    } else if (inItem && (tag == "description" || tag.endsWith("encoded"))) {
                         val desc = parser.nextText(); if (img.isBlank()) img = imgRx.find(desc)?.groupValues?.get(1) ?: ""
                     }
                 } else if (ev == XmlPullParser.END_TAG && tag == "item" && inItem) {
-                    inItem = false; val cleanImg = img.replace("http://", "https://").trim()
-                    if (title.isNotBlank() && link.startsWith("http") && cleanImg.startsWith("http")) list.add(NewsItem(title.trim(), link, src, cleanImg))
+                    inItem = false
+                    val cleanTitle = title.replace(Regex("<[^>]*>"), "").trim()
+                    val cleanImg = img.replace("http://", "https://").trim()
+                    if (cleanTitle.isNotBlank() && link.startsWith("http") && cleanImg.startsWith("http") && !cleanImg.contains("1x1") && !cleanImg.contains("pixel")) {
+                        list.add(NewsItem(cleanTitle, link.trim(), src, cleanImg))
+                    }
                 }
                 ev = parser.next()
             }
@@ -831,22 +843,101 @@ class MainActivity : AppCompatActivity() {
         if (!force && cachedNews.isNotEmpty() && lastNewsCat == newsCategory && now - lastNewsFetchMs < 15 * 60 * 1000) return
         val cat = newsCategory
         Thread {
-            val (feedUrl, defSrc) = when (cat) {
-                "tech" -> "https://timesofindia.indiatimes.com/rssfeeds/66949542.cms" to "TOI Tech"
-                "sports" -> "https://timesofindia.indiatimes.com/rssfeeds/4719148.cms" to "TOI Sports"
-                "business" -> "https://timesofindia.indiatimes.com/rssfeeds/1898055.cms" to "TOI Business"
-                else -> "https://timesofindia.indiatimes.com/rssfeedstopstories.cms" to "Times of India"
+            val feeds = when (cat) {
+                "tech" -> listOf(
+                    "https://timesofindia.indiatimes.com/rssfeeds/66949542.cms" to "TOI Tech",
+                    "https://indianexpress.com/section/technology/feed/" to "Indian Express",
+                    "https://www.thehindu.com/sci-tech/technology/feeder/default.rss" to "The Hindu",
+                    "https://feeds.bbci.co.uk/news/technology/rss.xml" to "BBC Tech"
+                )
+                "sports" -> listOf(
+                    "https://timesofindia.indiatimes.com/rssfeeds/4719148.cms" to "TOI Sports",
+                    "https://indianexpress.com/section/sports/feed/" to "Indian Express",
+                    "https://www.thehindu.com/sport/feeder/default.rss" to "The Hindu",
+                    "https://feeds.bbci.co.uk/sport/rss.xml" to "BBC Sport"
+                )
+                "business" -> listOf(
+                    "https://timesofindia.indiatimes.com/rssfeeds/1898055.cms" to "TOI Business",
+                    "https://indianexpress.com/section/business/feed/" to "Indian Express",
+                    "https://www.thehindu.com/business/feeder/default.rss" to "The Hindu",
+                    "https://feeds.bbci.co.uk/news/business/rss.xml" to "BBC Business"
+                )
+                else -> listOf(
+                    "https://timesofindia.indiatimes.com/rssfeedstopstories.cms" to "Times of India",
+                    "https://www.thehindu.com/feeder/default.rss" to "The Hindu",
+                    "https://indianexpress.com/feed/" to "Indian Express",
+                    "https://feeds.bbci.co.uk/news/world/rss.xml" to "BBC World"
+                )
             }
-            var list = parseRssFeed(feedUrl, defSrc)
-            if (list.isEmpty()) list = parseRssFeed("https://feeds.bbci.co.uk/news/world/rss.xml", "BBC News")
-            if (list.isNotEmpty()) {
-                synchronized(cachedNews) { cachedNews.clear(); cachedNews.addAll(list); lastNewsFetchMs = System.currentTimeMillis(); lastNewsCat = cat }
+            val buckets = Array<List<NewsItem>>(feeds.size) { emptyList() }
+            val latch = java.util.concurrent.CountDownLatch(feeds.size)
+            val pool = Executors.newFixedThreadPool(feeds.size)
+            feeds.forEachIndexed { idx, (u, s) ->
+                pool.execute {
+                    try { buckets[idx] = parseRssFeed(u, s, 6) } finally { latch.countDown() }
+                }
+            }
+            try { latch.await(8, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
+            pool.shutdownNow()
+
+            val merged = mutableListOf<NewsItem>()
+            val seen = HashSet<String>()
+            for (round in 0 until 6) {
+                for (b in buckets) {
+                    if (round < b.size) {
+                        val item = b[round]
+                        val key = item.title.lowercase().take(40)
+                        if (seen.add(key)) merged.add(item)
+                    }
+                    if (merged.size >= 14) break
+                }
+                if (merged.size >= 14) break
+            }
+
+            if (merged.isNotEmpty()) {
+                synchronized(cachedNews) { cachedNews.clear(); cachedNews.addAll(merged); lastNewsFetchMs = System.currentTimeMillis(); lastNewsCat = cat }
                 runOnUiThread { if (targetWv != null && targetWv.url?.startsWith(HOME_URL) == true && isDiscoverEnabled) targetWv.evaluateJavascript("if(window.renderNews) renderNews(${buildNewsJson()});", null) }
             }
         }.start()
     }
 
-    private fun buildHomeHtml(): String {
+    private fun buildOfflineHtml(failedUrl: String, errCode: Int, errDesc: String): String {
+        val bg = cBgMain(); val card = cSurface(); val border = cCardStroke()
+        val text = cTextPrimary(); val sub = cTextSecondary(); val a1 = accStart()
+        val gridDot = if (isDarkMode) "rgba(255,255,255,0.06)" else "rgba(20,20,19,0.07)"
+        val safeUrl = escapeHtml(failedUrl)
+        val safeDesc = escapeHtml(errDesc)
+        return """
+            <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <style>
+              * { box-sizing:border-box; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; }
+              body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; background:$bg; color:$text; background-image:radial-gradient($gridDot 1px,transparent 1px); background-size:20px 20px; }
+              .box { width:100%; max-width:380px; background:$card; border:1.5px solid $border; border-radius:20px; padding:26px 22px; text-align:center; }
+              .ico { width:56px; height:56px; margin:0 auto 14px; border-radius:16px; background:rgba(232,80,42,0.14); color:$a1; display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:900; }
+              .kicker { font-size:10px; font-weight:800; letter-spacing:1.2px; text-transform:uppercase; color:$a1; margin-bottom:6px; }
+              h2 { margin:0 0 8px; font-size:20px; font-weight:800; }
+              p { margin:0 0 14px; font-size:13px; color:$sub; line-height:1.45; word-break:break-word; }
+              .code { font-size:11px; color:$sub; background:$bg; border:1px solid $border; border-radius:8px; padding:6px 10px; margin-bottom:18px; }
+              .acts { display:flex; gap:10px; }
+              .btn { flex:1; text-decoration:none; padding:12px 10px; border-radius:12px; font-size:13.5px; font-weight:800; color:#fff; background:$a1; display:inline-block; }
+              .btn.sec { background:$bg; color:$text; border:1px solid $border; }
+            </style></head><body>
+              <div class="box">
+                <div class="ico">!</div>
+                <div class="kicker">NO CONNECTION</div>
+                <h2>Page Not Reachable</h2>
+                <p>Check your mobile data or Wi-Fi and try again.<br/>$safeUrl</p>
+                <div class="code">$safeDesc ($errCode)</div>
+                <div class="acts">
+                  <a class="btn" href="$safeUrl">Try Again</a>
+                  <a class="btn sec" href="$HOME_URL">Go Home</a>
+                </div>
+              </div>
+            </body></html>
+        """.trimIndent()
+    }
+
+        private fun buildHomeHtml(): String {
         val bg = cBgMain(); val card = cSurface(); val border = cCardStroke()
         val text = cTextPrimary(); val sub = cTextSecondary(); val muted = cPillMuted()
         val gridDot = if (isDarkMode) "rgba(255,255,255,0.06)" else "rgba(20,20,19,0.07)"
@@ -1053,6 +1144,17 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame != true || view == null) return
+                val failedUrl = request.url?.toString() ?: return
+                if (failedUrl.startsWith(HOME_URL) || failedUrl == "about:blank") return
+                val errDesc = error?.description?.toString() ?: "Connection failed"
+                if (errDesc.contains("ERR_ABORTED", true)) return
+                val html = buildOfflineHtml(failedUrl, error?.errorCode ?: -2, errDesc)
+                view.post { view.loadDataWithBaseURL(failedUrl, html, "text/html", "UTF-8", failedUrl) }
+            }
+
         }
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) { if (view == getCurrentWebView()) { if (newProgress < 100) { progressBar.visibility = View.VISIBLE; progressBar.progress = newProgress } else progressBar.visibility = View.GONE } }
@@ -1906,11 +2008,119 @@ class MainActivity : AppCompatActivity() {
         animateDialogEntry(root); dialog.show()
     }
 
+    private fun installApkFile(apkFile: File) {
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Install failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun downloadAndInstallUpdate(apkUrl: String, tag: String) {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setCancelable(false)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f).toInt(), dp(20f).toInt(), dp(20f).toInt(), dp(20f).toInt())
+            background = roundedBg(cBgMain(), 20f, cCardStroke(), 1.2f)
+        }
+        val tvHead = TextView(this).apply {
+            text = "Downloading Update $tag"; textSize = 16.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary()))
+        }
+        val tvPct = TextView(this).apply {
+            text = "Connecting..."; textSize = 12.5f; setTextColor(Color.parseColor(cTextSecondary()))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f).toInt(); bottomMargin = dp(10f).toInt() }
+        }
+        val pb = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; progress = 0; isIndeterminate = true
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14f).toInt() }
+        }
+        var cancelled = false
+        val btnCancel = TextView(this).apply {
+            text = "Cancel"; textSize = 13f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cPillMuted(), 10f)
+            setPadding(0, dp(10f).toInt(), 0, dp(10f).toInt())
+            setOnClickListener { cancelled = true; dialog.dismiss() }
+        }
+        root.addView(tvHead); root.addView(tvPct); root.addView(pb); root.addView(btnCancel)
+        dialog.setContentView(root)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.86).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog.show()
+
+        Thread {
+            val outFile = File(cacheDir, "update_${tag.replace(Regex("[^a-zA-Z0-9._-]"), "_")}.apk")
+            try {
+                var curUrl = apkUrl; var conn: HttpURLConnection; var hops = 0
+                while (true) {
+                    conn = URL(curUrl).openConnection() as HttpURLConnection
+                    conn.instanceFollowRedirects = false; conn.connectTimeout = 12000; conn.readTimeout = 20000
+                    conn.setRequestProperty("User-Agent", "MyBrowser")
+                    val code = conn.responseCode
+                    if (code in listOf(301, 302, 303, 307, 308) && hops < 6) {
+                        val loc = conn.getHeaderField("Location") ?: break; conn.disconnect(); curUrl = URL(URL(curUrl), loc).toString(); hops++
+                    } else break
+                }
+                if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
+                val total = conn.contentLengthLong
+                var downloaded = 0L
+                val buf = ByteArray(8192)
+                conn.inputStream.use { inp ->
+                    FileOutputStream(outFile).use { out ->
+                        while (!cancelled) {
+                            val r = inp.read(buf); if (r == -1) break
+                            out.write(buf, 0, r); downloaded += r
+                            if (total > 0) {
+                                val pct = ((downloaded * 100) / total).toInt().coerceIn(0, 100)
+                                val mbDone = String.format("%.1f", downloaded / 1048576.0)
+                                val mbTot = String.format("%.1f", total / 1048576.0)
+                                runOnUiThread {
+                                    if (dialog.isShowing) { pb.isIndeterminate = false; pb.progress = pct; tvPct.text = "$pct% • $mbDone / $mbTot MB" }
+                                }
+                            } else {
+                                val mbDone = String.format("%.1f", downloaded / 1048576.0)
+                                runOnUiThread { if (dialog.isShowing) tvPct.text = "Downloaded $mbDone MB..." }
+                            }
+                        }
+                    }
+                }
+                conn.disconnect()
+                if (cancelled) { outFile.delete(); return@Thread }
+                runOnUiThread {
+                    if (dialog.isShowing) dialog.dismiss()
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                        pendingInstallApk = outFile
+                        Toast.makeText(this, "Allow 'Install unknown apps' once to install update", Toast.LENGTH_LONG).show()
+                        installPermLauncher.launch(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                    } else {
+                        installApkFile(outFile)
+                    }
+                }
+            } catch (_: Exception) {
+                outFile.delete()
+                if (!cancelled) runOnUiThread {
+                    if (dialog.isShowing) dialog.dismiss()
+                    Toast.makeText(this, "Direct download failed, opening site...", Toast.LENGTH_SHORT).show()
+                    createNewTab("https://tasadduque2004.github.io/MyBrowser-/")
+                }
+            }
+        }.start()
+    }
+
     private fun checkForAppUpdate(manual: Boolean) {
         Thread {
             try {
                 val pInfo = try { packageManager.getPackageInfo(packageName, 0) } catch (_: Exception) { null }
-                val curVer = pInfo?.versionName ?: "5.3"
+                val curVer = pInfo?.versionName ?: "5.4"
                 val curCode = if (pInfo == null) 0L else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pInfo.longVersionCode else @Suppress("DEPRECATION") pInfo.versionCode.toLong()
                 fun isNewer(remote: String, local: String): Boolean {
                     val r = remote.trim().removePrefix("v").removePrefix("V").split(".").map { it.toIntOrNull() ?: 0 }
@@ -1968,13 +2178,9 @@ class MainActivity : AppCompatActivity() {
                         val info = if (sizeStr.isNotEmpty()) " • $sizeStr" else ""
                         AlertDialog.Builder(this)
                             .setTitle("Update Available • $tag")
-                            .setMessage("A new update $tag$bStr$info is ready to download.")
-                            .setPositiveButton("Download") { _, _ ->
-                                startSystemDownload(apkUrl, null, "application/vnd.android.package-archive", "Tasadduques-Browser-$tag.apk")
-                            }
-                            .setNeutralButton("Open Site") { _, _ ->
-                                createNewTab("https://tasadduque2004.github.io/MyBrowser-/")
-                            }
+                            .setMessage("A new update $tag$bStr$info is ready to install.")
+                            .setPositiveButton("Install Now") { _, _ -> downloadAndInstallUpdate(apkUrl, tag) }
+                            .setNeutralButton("Open Site") { _, _ -> createNewTab("https://tasadduque2004.github.io/MyBrowser-/") }
                             .setNegativeButton("Later", null)
                             .show()
                     }
