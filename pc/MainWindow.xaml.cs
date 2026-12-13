@@ -37,7 +37,9 @@ public partial class MainWindow : Window
     };
     private static readonly (string Name, string A1, string A2)[] Accents = {
         ("Vermilion", "#E8502A", "#F97316"), ("Obsidian", "#18181B", "#52525B"),
-        ("Forest", "#15803D", "#10B981"), ("Cobalt", "#1D4ED8", "#3B82F6"), ("Amber", "#B45309", "#F59E0B")
+        ("Forest", "#15803D", "#10B981"), ("Cobalt", "#1D4ED8", "#3B82F6"),
+        ("Amber", "#B45309", "#F59E0B"), ("Royal", "#6D28D9", "#A855F7"),
+        ("Crimson", "#BE123C", "#F43F5E"), ("Teal", "#0F766E", "#14B8A6")
     };
     private static readonly (string Name, string Url)[] Engines = {
         ("Google", "https://www.google.com/search?q="),
@@ -423,6 +425,13 @@ public partial class MainWindow : Window
     {
         var bg = BgMain(); var card = Surface(); var br = BorderHex(); var tx = TextPri(); var sub = TextSec(); var a1 = Acc1();
         var dot = _dark ? "rgba(255,255,255,0.06)" : "rgba(20,20,19,0.07)";
+        int.TryParse(_db.GetPref("home_wall"), out var hWall);
+        var wallCss = (hWall % 4) switch {
+            1 => $"background-image:radial-gradient(circle at 18% 12%, {a1}2C, transparent 48%), radial-gradient(circle at 86% 24%, rgba(59,130,246,0.16), transparent 44%);",
+            2 => $"background-image:linear-gradient(155deg, {a1}1E 0%, transparent 45%, {a1}10 100%);",
+            3 => "background-image:none;",
+            _ => $"{wallCss}"
+        };
 
         string MakeTile(string name, string url)
         {
@@ -442,7 +451,7 @@ public partial class MainWindow : Window
 
         return $@"<!DOCTYPE html><html><head><style>
             *{{box-sizing:border-box;font-family:'Segoe UI',sans-serif}}
-            body{{margin:0;padding:28px 24px 48px;min-height:100vh;background-color:{bg};background-image:radial-gradient({dot} 1px,transparent 1px);background-size:22px 22px;color:{tx}}}
+            body{{margin:0;padding:28px 24px 48px;min-height:100vh;background-color:{bg};{wallCss}color:{tx}}}
             .main{{width:100%;max-width:780px;margin:0 auto}}
             .ed-head{{display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:18px;border-bottom:1px solid {br};margin-bottom:20px}}
             .kicker{{font-size:10.5px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:{a1};margin-bottom:4px}}
