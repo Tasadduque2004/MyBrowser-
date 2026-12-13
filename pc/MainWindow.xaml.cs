@@ -430,7 +430,7 @@ public partial class MainWindow : Window
             1 => $"background-image:radial-gradient(circle at 18% 12%, {a1}2C, transparent 48%), radial-gradient(circle at 86% 24%, rgba(59,130,246,0.16), transparent 44%);",
             2 => $"background-image:linear-gradient(155deg, {a1}1E 0%, transparent 45%, {a1}10 100%);",
             3 => "background-image:none;",
-            _ => $"{wallCss}"
+            _ => $"background-image:radial-gradient({dot} 1px,transparent 1px);background-size:22px 22px;"
         };
 
         string MakeTile(string name, string url)

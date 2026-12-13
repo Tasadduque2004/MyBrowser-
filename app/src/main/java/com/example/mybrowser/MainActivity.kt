@@ -106,11 +106,6 @@ class MainActivity : AppCompatActivity() {
             AccentPreset("Royal", "#6D28D9", "#A855F7"),
             AccentPreset("Crimson", "#BE123C", "#F43F5E"),
             AccentPreset("Teal", "#0F766E", "#14B8A6")
-        ),
-            AccentPreset("Obsidian", "#18181B", "#52525B"),
-            AccentPreset("Forest", "#15803D", "#10B981"),
-            AccentPreset("Cobalt", "#1D4ED8", "#3B82F6"),
-            AccentPreset("Amber", "#B45309", "#F59E0B")
         )
         private val ENGINES = listOf(
             EnginePreset("Google", "https://www.google.com/search?q="),
