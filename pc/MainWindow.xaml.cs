@@ -23,7 +23,7 @@ namespace TasadduquesBrowser;
 
 public partial class MainWindow : Window
 {
-    private const string AppVersion = "5.3";
+    private static readonly string AppVersion = typeof(MainWindow).Assembly.GetName().Version is Version v ? $"{v.Major}.{v.Minor}" : "5.7";
     private const string HomeUrl = "https://tasadduquebrowser.local/";
     private const string VersionJsonUrl = "https://tasadduque2004.github.io/MyBrowser-/version.json";
     private const string PcZipUrl = "https://tasadduque2004.github.io/MyBrowser-/Tasadduques-Browser-PC.zip";
@@ -368,17 +368,52 @@ public partial class MainWindow : Window
     {
         if (!force && _cachedNews.Count > 0 && _lastNewsCat == _newsCat && (DateTime.UtcNow - _lastNewsFetch).TotalMinutes < 15) return;
         var cat = _newsCat;
-        var (fUrl, dSrc) = cat switch {
-            "tech" => ("https://timesofindia.indiatimes.com/rssfeeds/66949542.cms", "TOI Tech"),
-            "sports" => ("https://timesofindia.indiatimes.com/rssfeeds/4719148.cms", "TOI Sports"),
-            "business" => ("https://timesofindia.indiatimes.com/rssfeeds/1898055.cms", "TOI Business"),
-            _ => ("https://timesofindia.indiatimes.com/rssfeedstopstories.cms", "Times of India")
+        var feeds = cat switch {
+            "tech" => new[] {
+                ("https://timesofindia.indiatimes.com/rssfeeds/66949542.cms", "TOI Tech"),
+                ("https://indianexpress.com/section/technology/feed/", "Indian Express"),
+                ("https://www.thehindu.com/sci-tech/technology/feeder/default.rss", "The Hindu"),
+                ("https://feeds.bbci.co.uk/news/technology/rss.xml", "BBC Tech")
+            },
+            "sports" => new[] {
+                ("https://timesofindia.indiatimes.com/rssfeeds/4719148.cms", "TOI Sports"),
+                ("https://indianexpress.com/section/sports/feed/", "Indian Express"),
+                ("https://www.thehindu.com/sport/feeder/default.rss", "The Hindu"),
+                ("https://feeds.bbci.co.uk/sport/rss.xml", "BBC Sport")
+            },
+            "business" => new[] {
+                ("https://timesofindia.indiatimes.com/rssfeeds/1898055.cms", "TOI Business"),
+                ("https://indianexpress.com/section/business/feed/", "Indian Express"),
+                ("https://www.thehindu.com/business/feeder/default.rss", "The Hindu"),
+                ("https://feeds.bbci.co.uk/news/business/rss.xml", "BBC Business")
+            },
+            _ => new[] {
+                ("https://timesofindia.indiatimes.com/rssfeedstopstories.cms", "Times of India"),
+                ("https://www.thehindu.com/feeder/default.rss", "The Hindu"),
+                ("https://indianexpress.com/feed/", "Indian Express"),
+                ("https://feeds.bbci.co.uk/news/world/rss.xml", "BBC World")
+            }
         };
-        var list = await ParseRssFeedAsync(fUrl, dSrc);
-        if (list.Count == 0) list = await ParseRssFeedAsync("https://feeds.bbci.co.uk/news/world/rss.xml", "BBC News");
-        if (list.Count > 0)
+        var buckets = await Task.WhenAll(feeds.Select(f => ParseRssFeedAsync(f.Item1, f.Item2)));
+        var merged = new List<NewsRow>();
+        var seen = new HashSet<string>();
+        for (int round = 0; round < 9 && merged.Count < 14; round++)
         {
-            _cachedNews.Clear(); _cachedNews.AddRange(list); _lastNewsFetch = DateTime.UtcNow; _lastNewsCat = cat;
+            foreach (var b in buckets)
+            {
+                if (round < b.Count)
+                {
+                    var item = b[round];
+                    var key = item.Title.ToLowerInvariant();
+                    if (key.Length > 40) key = key[..40];
+                    if (seen.Add(key)) merged.Add(item);
+                }
+                if (merged.Count >= 14) break;
+            }
+        }
+        if (merged.Count > 0)
+        {
+            _cachedNews.Clear(); _cachedNews.AddRange(merged); _lastNewsFetch = DateTime.UtcNow; _lastNewsCat = cat;
             if ((targetWv.Source?.ToString() ?? "").StartsWith(HomeUrl) && _discoverOn)
                 await targetWv.CoreWebView2.ExecuteScriptAsync($"if(window.renderNews) renderNews({System.Text.Json.JsonSerializer.Serialize(_cachedNews)});");
         }
