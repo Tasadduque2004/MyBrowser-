@@ -69,7 +69,7 @@ public partial class MainWindow : Window
     private string _lastNewsCat = "";
     private DateTime _lastNewsFetch = DateTime.MinValue;
     private bool _suppressUrlChange;
-    private string _lastSuggestQ = "";
+    private string _lastSuggestQ = ""; private int _toastSeq;
 
     public MainWindow()
     {
@@ -88,6 +88,9 @@ public partial class MainWindow : Window
         Closing += (_, _) => _db.SaveSessionTabs(_tabs.Select(t => t.Source?.ToString() ?? HomeUrl));
         PreviewKeyDown += MainWindow_PreviewKeyDown;
         Loaded += MainWindow_Loaded;
+        ModalOverlay.IsVisibleChanged += (_, _) => { WebHost.Visibility = ModalOverlay.IsVisible ? Visibility.Collapsed : Visibility.Visible; if (ModalOverlay.IsVisible) SuggestPopup.IsOpen = false; };
+        Deactivated += (_, _) => { SuggestPopup.IsOpen = false; ToastPopup.IsOpen = false; };
+        LocationChanged += (_, _) => { SuggestPopup.IsOpen = false; ToastPopup.IsOpen = false; };
     }
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -126,7 +129,7 @@ public partial class MainWindow : Window
             else if (e.Key == Key.F) { ToggleFindBar(); e.Handled = true; }
         }
         else if (e.Key == Key.F5) { BtnRefresh_Click(null, null); e.Handled = true; }
-        else if (e.Key == Key.Escape) { ModalOverlay.Visibility = Visibility.Collapsed; SuggestBox.Visibility = Visibility.Collapsed; }
+        else if (e.Key == Key.Escape) { ModalOverlay.Visibility = Visibility.Collapsed; SuggestPopup.IsOpen = false; }
     }
 
     private void BtnMin_Click(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -183,8 +186,9 @@ public partial class MainWindow : Window
 
     private void ShowToast(string msg)
     {
-        TxtToast.Text = msg; ToastBar.Visibility = Visibility.Visible;
-        _ = Task.Delay(2600).ContinueWith(_ => Dispatcher.Invoke(() => ToastBar.Visibility = Visibility.Collapsed));
+        var seq = ++_toastSeq;
+        TxtToast.Text = msg; ToastPopup.IsOpen = true;
+        _ = Task.Delay(2600).ContinueWith(_ => Dispatcher.Invoke(() => { if (_toastSeq == seq) ToastPopup.IsOpen = false; }));
     }
 
     private static bool IsAdHost(string url)
@@ -446,7 +450,7 @@ public partial class MainWindow : Window
         }
         var topHtml = string.Join("", _db.GetTopSites(8).Select(s => MakeTile(s.Name, s.Url)));
         var bms = _db.GetAllBookmarks();
-        var bmHtml = bms.Count == 0 ? "" : "<div class='sec-hd'><span>BOOKMARKS</span></div><div class='rail'>" + string.Join("", bms.Take(6).Select(b => MakeTile(b.Title, b.Url))) + "</div>";
+        var bmHtml = bms.Count == 0 ? "" : "<div class='sec-hd'><span>BOOKMARKS</span></div><div class='rail'>" + string.Join("", bms.Take(8).Select(b => MakeTile(b.Title, b.Url))) + "</div>";
         string Tab(string id, string lbl) => $"<button class='ctab{(_newsCat == id ? " active" : "")}' onclick=\"selCat('{id}',this)\">{lbl}</button>";
         var discHtml = _discoverOn
             ? $"<div class='sec-hd'><span>DISCOVER FEED</span><button class='mini-btn' onclick=\"chrome.webview.postMessage('toggle_discover')\">HIDE</button></div><div class='ctabs'>{Tab("top","Top")}{Tab("tech","Tech")}{Tab("sports","Sports")}{Tab("business","Business")}</div><div id='news' class='nlist'><div class='nload'>Loading stories...</div></div>"
@@ -455,8 +459,8 @@ public partial class MainWindow : Window
 
         return $@"<!DOCTYPE html><html><head><style>
             *{{box-sizing:border-box;font-family:'Segoe UI',sans-serif}}
-            body{{margin:0;padding:28px 24px 48px;min-height:100vh;background-color:{bg};{wallCss}color:{tx}}}
-            .main{{width:100%;max-width:780px;margin:0 auto}}
+            body{{margin:0;padding:24px 36px 48px;min-height:100vh;background-color:{bg};{wallCss}color:{tx}}}
+            .main{{width:100%;max-width:1180px;margin:0 auto}}
             .ed-head{{display:flex;justify-content:space-between;align-items:center;padding:20px 24px;border-radius:22px;background:{glass};backdrop-filter:blur(16px);border:1px solid {br};margin-bottom:18px;box-shadow:0 10px 28px rgba(0,0,0,0.06)}}
             .kicker{{font-size:10.5px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:{a1};margin-bottom:4px}}
             .clk{{font-size:44px;font-weight:300;letter-spacing:-1.5px;line-height:1}}
@@ -471,25 +475,25 @@ public partial class MainWindow : Window
             .sec-hd{{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}}
             .sec-hd span{{font-size:11px;font-weight:800;color:{sub};letter-spacing:1.2px}}
             .mini-btn{{border:1px solid {br};background:{card};color:{sub};font-size:10.5px;font-weight:800;letter-spacing:.6px;padding:4px 11px;border-radius:6px;cursor:pointer}}
-            .rail{{display:grid;grid-template-columns:repeat(8,1fr);gap:10px;padding:16px 14px;border-radius:22px;background:{glass};backdrop-filter:blur(16px);border:1px solid {br};margin-bottom:26px}}
+            .rail{{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:14px;padding:18px 20px;border-radius:22px;background:{glass};backdrop-filter:blur(16px);border:1px solid {br};margin-bottom:26px}}
             .etile{{text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;font-weight:600;transition:transform .15s}}
             .etile:hover{{transform:translateY(-3px)}}
             .eico{{width:48px;height:48px;border-radius:14px;background:{card};border:1px solid {br};display:flex;align-items:center;justify-content:center;overflow:hidden}}
             .eico img{{width:24px;height:24px;border-radius:6px;object-fit:contain}}
             .fb{{width:48px;height:48px;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:17px}}
-            .etile span{{max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+            .etile span{{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
             .ctabs{{display:flex;gap:22px;border-bottom:1px solid {br};margin-bottom:16px}}
             .ctab{{background:transparent;border:none;border-bottom:2px solid transparent;padding:0 2px 9px;font-size:13px;font-weight:700;color:{sub};cursor:pointer}}
             .ctab.active{{color:{tx};border-bottom-color:{a1}}}
-            .nlist{{display:grid;grid-template-columns:1fr 1fr;gap:14px}}
-            .hero-n{{grid-column:1/-1;position:relative;border-radius:14px;overflow:hidden;height:230px;display:block;text-decoration:none;border:1px solid {br}}}
+            .nlist{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}}@media (max-width:900px){{.nlist{{grid-template-columns:1fr 1fr}}}}
+            .hero-n{{grid-column:1/-1;position:relative;border-radius:14px;overflow:hidden;height:260px;display:block;text-decoration:none;border:1px solid {br}}}
             .hero-n img{{width:100%;height:100%;object-fit:cover;display:block}}
             .hero-ov{{position:absolute;inset:0;background:linear-gradient(to top,rgba(10,10,12,0.92) 12%,rgba(10,10,12,0.16) 65%,transparent);display:flex;flex-direction:column;justify-content:flex-end;padding:20px}}
             .hero-src{{font-size:10.5px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:{a1};margin-bottom:5px}}
             .hero-h{{color:#fff;font-size:19px;font-weight:700;line-height:1.32}}
             .ncard{{background:{card};border:1px solid {br};border-radius:14px;overflow:hidden;text-decoration:none;color:{tx};display:flex;flex-direction:column;transition:border-color .15s}}
             .ncard:hover{{border-color:{a1}}}
-            .nthumb{{width:100%;height:132px;object-fit:cover}}
+            .nthumb{{width:100%;height:150px;object-fit:cover}}
             .nb{{padding:12px}} .nsrc{{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:{a1};margin-bottom:5px;display:block}}
             .nh{{font-size:13px;font-weight:700;line-height:1.4}}
             .nload{{grid-column:1/-1;text-align:center;padding:22px;font-size:12.5px;color:{sub};border:1px dashed {br};border-radius:12px}}
@@ -524,7 +528,7 @@ public partial class MainWindow : Window
         GetCurWv()?.CoreWebView2?.Navigate(url);
     }
 
-    private void TxtUrl_KeyDown(object s, KeyEventArgs e) { if (e.Key == Key.Enter) { SuggestBox.Visibility = Visibility.Collapsed; LoadUrlOrSearch(TxtUrl.Text.Trim()); GetCurWv()?.Focus(); } }
+    private void TxtUrl_KeyDown(object s, KeyEventArgs e) { if (e.Key == Key.Enter) { SuggestPopup.IsOpen = false; LoadUrlOrSearch(TxtUrl.Text.Trim()); GetCurWv()?.Focus(); } }
     private void TxtUrl_GotFocus(object s, RoutedEventArgs e)
     {
         var cur = GetCurWv()?.Source?.ToString() ?? ""; _suppressUrlChange = true;
@@ -534,7 +538,7 @@ public partial class MainWindow : Window
     private void TxtUrl_LostFocus(object s, RoutedEventArgs e)
     {
         _ = Task.Delay(180).ContinueWith(_ => Dispatcher.Invoke(() => {
-            if (!TxtUrl.IsFocused) { SuggestBox.Visibility = Visibility.Collapsed; _suppressUrlChange = true; TxtUrl.Text = GetDisplayUrl(GetCurWv()?.Source?.ToString()); _suppressUrlChange = false; }
+            if (!TxtUrl.IsFocused) { SuggestPopup.IsOpen = false; _suppressUrlChange = true; TxtUrl.Text = GetDisplayUrl(GetCurWv()?.Source?.ToString()); _suppressUrlChange = false; }
         }));
     }
     private void TxtUrl_TextChanged(object s, TextChangedEventArgs e) { if (!_suppressUrlChange && TxtUrl.IsFocused) _ = UpdateSuggestionsAsync(TxtUrl.Text.Trim()); }
@@ -560,14 +564,14 @@ public partial class MainWindow : Window
     {
         LstSuggest.Items.Clear();
         foreach (var it in items) LstSuggest.Items.Add(new TextBlock { Text = (it.IsHistory ? "🕒  " : "🔍  ") + it.Text, Foreground = HexBrush(TextPri()), FontSize = 13, Padding = new Thickness(6, 5, 6, 5), Tag = it });
-        SuggestBox.Visibility = (TxtUrl.IsFocused && items.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
+        SuggestPopup.IsOpen = TxtUrl.IsFocused && items.Count > 0;
     }
 
     private void LstSuggest_Click(object s, MouseButtonEventArgs e)
     {
         if (LstSuggest.SelectedItem is TextBlock tb && tb.Tag is SuggestItem it)
         {
-            SuggestBox.Visibility = Visibility.Collapsed;
+            SuggestPopup.IsOpen = false;
             if (it.IsHistory && !string.IsNullOrEmpty(it.Url)) GetCurWv()?.CoreWebView2?.Navigate(it.Url); else LoadUrlOrSearch(it.Text);
         }
     }

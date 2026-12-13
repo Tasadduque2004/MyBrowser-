@@ -114,12 +114,18 @@
 
         <Grid Grid.Row="4">
             <Grid x:Name="WebHost"/>
-            <Border x:Name="SuggestBox" Visibility="Collapsed" VerticalAlignment="Top" HorizontalAlignment="Center" Width="560" MaxHeight="320" Margin="0,4,0,0" CornerRadius="16" BorderThickness="1" Padding="8">
-                <ListBox x:Name="LstSuggest" BorderThickness="0" Background="Transparent" MouseLeftButtonUp="LstSuggest_Click"/>
-            </Border>
-            <Border x:Name="ToastBar" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,22" CornerRadius="99" Padding="18,9" Background="#0F172A">
-                <TextBlock x:Name="TxtToast" Foreground="White" FontWeight="SemiBold" FontSize="12.5"/>
-            </Border>
+            <Popup x:Name="SuggestPopup" PlacementTarget="{Binding ElementName=UrlPill}" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True" StaysOpen="True">
+                <Border x:Name="SuggestBox" Width="{Binding ActualWidth, ElementName=UrlPill}" MaxHeight="320" CornerRadius="16" BorderThickness="1" Padding="8">
+                    <ListBox x:Name="LstSuggest" BorderThickness="0" Background="Transparent" MouseLeftButtonUp="LstSuggest_Click"/>
+                </Border>
+            </Popup>
+            <Popup x:Name="ToastPopup" PlacementTarget="{Binding ElementName=RootGrid}" Placement="Bottom" VerticalOffset="-64" AllowsTransparency="True" StaysOpen="True">
+                <Grid Width="{Binding ActualWidth, ElementName=RootGrid}" IsHitTestVisible="False">
+                    <Border x:Name="ToastBar" HorizontalAlignment="Center" CornerRadius="99" Padding="18,9" Background="#0F172A">
+                        <TextBlock x:Name="TxtToast" Foreground="White" FontWeight="SemiBold" FontSize="12.5"/>
+                    </Border>
+                </Grid>
+            </Popup>
             <Grid x:Name="ModalOverlay" Visibility="Collapsed" Background="#88000000">
                 <Border x:Name="ModalCard" Width="500" MaxHeight="640" VerticalAlignment="Center" HorizontalAlignment="Center" CornerRadius="22" Padding="22" BorderThickness="1">
                     <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="6" Opacity="0.35"/></Border.Effect>
