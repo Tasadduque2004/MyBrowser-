@@ -1077,7 +1077,7 @@ class MainActivity : AppCompatActivity() {
                   <button class="ed-pill" onclick="AndroidHomeBridge.openNotes()">📝 Notes</button>
                 </div>
                 <div class="hero-center">
-                  <div id="greet" class="ed-kicker">TASADDUQUE'S BROWSER</div>
+                  <div class="ed-kicker">TASADDUQUE'S BROWSER</div>
                   <div id="clkBig" class="ed-clk">--:--</div>
                   <div id="dtSub" class="ed-dt">TODAY</div>
                 </div>
@@ -1086,7 +1086,7 @@ class MainActivity : AppCompatActivity() {
                 <div class="glass-box"><div class="grid4">$topHtml</div></div>$bmSection$discSection
               </div>
               <script>
-                function updClk(){ var d=new Date(), h=d.getHours(), g=h<12?'GOOD MORNING':(h<17?'GOOD AFTERNOON':'GOOD EVENING'); document.getElementById('greet').innerText=g; document.getElementById('clkBig').innerText=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false}); document.getElementById('dtSub').innerText=d.toLocaleDateString([],{weekday:'long',month:'short',day:'numeric'}); }
+                function updClk(){ var d=new Date(), h=d.getHours(), g=h<12?'GOOD MORNING':(h<17?'GOOD AFTERNOON':'GOOD EVENING'); document.getElementById('clkBig').innerText=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false}); document.getElementById('dtSub').innerText=g+' • '+d.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'}); }
                 updClk(); setInterval(updClk, 15000);
                 function goSearch(e){ e.preventDefault(); var v=document.getElementById('q').value.trim(); if(!v)return; if(v.indexOf(' ')===-1&&(v.indexOf('http://')===0||v.indexOf('https://')===0))window.location.href=v; else if(v.indexOf(' ')===-1&&v.indexOf('.')>0)window.location.href='https://'+v; else window.location.href='${ENGINES[engineIdx].searchUrl}'+encodeURIComponent(v); }
                 function selCat(c, el){ document.querySelectorAll('.ctab').forEach(function(x){x.classList.remove('active');}); el.classList.add('active'); var box=document.getElementById('newsFeed'); if(box) box.innerHTML='<div class="nload">Loading stories...</div>'; AndroidHomeBridge.loadCategory(c); }
