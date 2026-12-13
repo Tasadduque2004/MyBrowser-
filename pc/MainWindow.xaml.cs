@@ -23,7 +23,7 @@ namespace TasadduquesBrowser;
 
 public partial class MainWindow : Window
 {
-    private static readonly string AppVersion = typeof(MainWindow).Assembly.GetName().Version is Version v ? $"{v.Major}.{v.Minor}" : "5.7";
+    private static readonly string AppVersion = typeof(MainWindow).Assembly.GetName().Version is Version v ? (v.Build > 0 ? $"{v.Major}.{v.Minor}.{v.Build}" : $"{v.Major}.{v.Minor}") : "5.7";
     private const string HomeUrl = "https://tasadduquebrowser.local/";
     private const string VersionJsonUrl = "https://tasadduque2004.github.io/MyBrowser-/version.json";
     private const string PcZipUrl = "https://tasadduque2004.github.io/MyBrowser-/Tasadduques-Browser-PC.zip";
@@ -620,43 +620,109 @@ public partial class MainWindow : Window
 
     private void ShowMoreMenuModal()
     {
-        var root = ModalHeader($"Quick Controls (v{AppVersion})");
-        var r0 = new Grid { Margin = new Thickness(0, 0, 0, 10) }; for (int i=0;i<3;i++) r0.ColumnDefinitions.Add(new ColumnDefinition());
-        var bRead = MakeBtn("📖 Reader"); bRead.Margin = new Thickness(0, 0, 4, 0);
-        var bPdf = MakeBtn("🖨️ Save PDF"); bPdf.Margin = new Thickness(4, 0, 4, 0);
-        var bBm = MakeBtn($"📑 Saved ({_db.GetAllBookmarks().Count})"); bBm.Margin = new Thickness(4, 0, 0, 0);
-        bRead.Click += async (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; await OpenReaderModalAsync(); };
+        var root = ModalHeader($"Menu • v{AppVersion}");
+
+        var topStrip = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+        for (int i = 0; i < 4; i++) topStrip.ColumnDefinitions.Add(new ColumnDefinition());
+        var bStar = MakeBtn("⭐ Save"); bStar.Margin = new Thickness(0, 0, 4, 0);
+        var bDl = MakeBtn("⬇️ Downloads"); bDl.Margin = new Thickness(3, 0, 3, 0);
+        var bNote = MakeBtn("📝 Notes"); bNote.Margin = new Thickness(3, 0, 3, 0);
+        var bPdf = MakeBtn("🖨️ PDF"); bPdf.Margin = new Thickness(4, 0, 0, 0);
+        bStar.Click += (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; BtnStar_Click(null, null); };
+        bDl.Click += (_, _) => ShowDownloadsModal();
+        bNote.Click += (_, _) => ShowNotesModal();
         bPdf.Click += (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; BtnPdf_Click(null, null); };
-        bBm.Click += (_, _) => ShowBookmarksModal();
-        Grid.SetColumn(bRead, 0); Grid.SetColumn(bPdf, 1); Grid.SetColumn(bBm, 2);
-        r0.Children.Add(bRead); r0.Children.Add(bPdf); r0.Children.Add(bBm); root.Children.Add(r0);
-        var r1 = new Grid { Margin = new Thickness(0, 0, 0, 10) }; r1.ColumnDefinitions.Add(new ColumnDefinition()); r1.ColumnDefinitions.Add(new ColumnDefinition());
-        var bEng = MakeBtn($"🌐 Search: {Engines[_engineIdx].Name}"); bEng.Margin = new Thickness(0, 0, 4, 0);
-        var bClr = MakeBtn("🧹 Clear Cache"); bClr.Margin = new Thickness(4, 0, 0, 0);
-        bEng.Click += (_, _) => { _engineIdx = (_engineIdx + 1) % Engines.Length; _db.SetPref("engine_idx", _engineIdx.ToString()); bEng.Content = $"🌐 Search: {Engines[_engineIdx].Name}"; ShowToast($"Search Engine: {Engines[_engineIdx].Name}"); };
-        bClr.Click += async (_, _) => { if (GetCurWv()?.CoreWebView2 != null) await GetCurWv().CoreWebView2.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.CacheStorage | CoreWebView2BrowsingDataKinds.DiskCache); ModalOverlay.Visibility = Visibility.Collapsed; ShowToast("🧹 Cache cleared (History safe!)"); };
-        Grid.SetColumn(bEng, 0); Grid.SetColumn(bClr, 1); r1.Children.Add(bEng); r1.Children.Add(bClr); root.Children.Add(r1);
+        Grid.SetColumn(bStar, 0); Grid.SetColumn(bDl, 1); Grid.SetColumn(bNote, 2); Grid.SetColumn(bPdf, 3);
+        topStrip.Children.Add(bStar); topStrip.Children.Add(bDl); topStrip.Children.Add(bNote); topStrip.Children.Add(bPdf);
+        root.Children.Add(topStrip);
 
-        var r2 = new Grid { Margin = new Thickness(0, 0, 0, 10) }; r2.ColumnDefinitions.Add(new ColumnDefinition()); r2.ColumnDefinitions.Add(new ColumnDefinition());
-        var bFind = MakeBtn("🔍 Find in Page"); bFind.Margin = new Thickness(0, 0, 4, 0);
-        var bDark = MakeBtn(_dark ? "☀️ Light Mode" : "🌙 Dark Mode", _dark); bDark.Margin = new Thickness(4, 0, 0, 0);
+        var r1 = new Grid { Margin = new Thickness(0, 0, 0, 8) }; r1.ColumnDefinitions.Add(new ColumnDefinition()); r1.ColumnDefinitions.Add(new ColumnDefinition());
+        var bNew = MakeBtn("➕ New Tab"); bNew.Margin = new Thickness(0, 0, 4, 0);
+        var bReopen = MakeBtn("↩️ Reopen Tab"); bReopen.Margin = new Thickness(4, 0, 0, 0);
+        bNew.Click += (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; BtnNewTab_Click(null, null); };
+        bReopen.Click += (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; BtnReopen_Click(null, null); };
+        Grid.SetColumn(bNew, 0); Grid.SetColumn(bReopen, 1); r1.Children.Add(bNew); r1.Children.Add(bReopen); root.Children.Add(r1);
+
+        var r2 = new Grid { Margin = new Thickness(0, 0, 0, 8) }; r2.ColumnDefinitions.Add(new ColumnDefinition()); r2.ColumnDefinitions.Add(new ColumnDefinition());
+        var bRead = MakeBtn("📖 Reader Mode"); bRead.Margin = new Thickness(0, 0, 4, 0);
+        var bFind = MakeBtn("🔍 Find in Page"); bFind.Margin = new Thickness(4, 0, 0, 0);
+        bRead.Click += async (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; await OpenReaderModalAsync(); };
         bFind.Click += (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; ToggleFindBar(); };
-        bDark.Click += (_, _) => { _dark = !_dark; _db.SetPref("dark_mode", _dark ? "1" : "0"); ApplyTheme(); ShowMoreMenuModal(); };
-        Grid.SetColumn(bFind, 0); Grid.SetColumn(bDark, 1); r2.Children.Add(bFind); r2.Children.Add(bDark); root.Children.Add(r2);
+        Grid.SetColumn(bRead, 0); Grid.SetColumn(bFind, 1); r2.Children.Add(bRead); r2.Children.Add(bFind); root.Children.Add(r2);
 
-        var accPanel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 14), HorizontalAlignment = HorizontalAlignment.Center };
-        accPanel.Children.Add(new TextBlock { Text = "🎨 Theme Color:  ", Foreground = HexBrush(TextSec()), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        var r3 = new Grid { Margin = new Thickness(0, 0, 0, 10) }; r3.ColumnDefinitions.Add(new ColumnDefinition()); r3.ColumnDefinitions.Add(new ColumnDefinition());
+        var bBm = MakeBtn($"📑 Bookmarks ({_db.GetAllBookmarks().Count})"); bBm.Margin = new Thickness(0, 0, 4, 0);
+        var bHist = MakeBtn("🕒 History"); bHist.Margin = new Thickness(4, 0, 0, 0);
+        bBm.Click += (_, _) => ShowBookmarksModal();
+        bHist.Click += (_, _) => ShowHistoryModal();
+        Grid.SetColumn(bBm, 0); Grid.SetColumn(bHist, 1); r3.Children.Add(bBm); r3.Children.Add(bHist); root.Children.Add(r3);
+
+        var r4 = new Grid { Margin = new Thickness(0, 0, 0, 12) }; r4.ColumnDefinitions.Add(new ColumnDefinition()); r4.ColumnDefinitions.Add(new ColumnDefinition());
+        var bDark = MakeBtn(_dark ? "☀️ Light Mode" : "🌙 Dark Mode", _dark); bDark.Margin = new Thickness(0, 0, 4, 0);
+        var bSet = MakeBtn("⚙️ Settings", true); bSet.Margin = new Thickness(4, 0, 0, 0);
+        bDark.Click += (_, _) => { _dark = !_dark; _db.SetPref("dark_mode", _dark ? "1" : "0"); ApplyTheme(); ShowMoreMenuModal(); };
+        bSet.Click += (_, _) => ShowSettingsModal();
+        Grid.SetColumn(bDark, 0); Grid.SetColumn(bSet, 1); r4.Children.Add(bDark); r4.Children.Add(bSet); root.Children.Add(r4);
+
+        OpenModal(root, 410);
+    }
+
+    private void ShowSettingsModal()
+    {
+        var root = ModalHeader("⚙️ Settings");
+        var sv = new ScrollViewer { MaxHeight = 440, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var box = new StackPanel();
+        sv.Content = box;
+        root.Children.Add(sv);
+
+        void AddSec(string t) => box.Children.Add(new TextBlock { Text = t, FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = HexBrush(Acc1()), Margin = new Thickness(2, 8, 0, 6) });
+
+        AddSec("ACCOUNT & SYNC");
+        var accTxt = string.IsNullOrEmpty(_fb.Email) ? "Guest Mode (Local only)" : $"Signed in: {_fb.Email}";
+        var bAcc = MakeBtn($"{accTxt}  •  Manage", !string.IsNullOrEmpty(_fb.Email));
+        bAcc.Height = 38; bAcc.Margin = new Thickness(0, 0, 0, 8);
+        bAcc.Click += (_, _) => ShowAuthModal();
+        box.Children.Add(bAcc);
+
+        AddSec("PRIVACY & CACHE");
+        var pRow = new Grid { Margin = new Thickness(0, 0, 0, 8) }; pRow.ColumnDefinitions.Add(new ColumnDefinition()); pRow.ColumnDefinitions.Add(new ColumnDefinition());
+        var bAd = MakeBtn(_adBlock ? "🚫 AdBlock: ON" : "AdBlock: OFF", _adBlock); bAd.Margin = new Thickness(0, 0, 4, 0);
+        var bClr = MakeBtn("🧹 Clear Cache"); bClr.Margin = new Thickness(4, 0, 0, 0);
+        bAd.Click += (_, _) => { _adBlock = !_adBlock; _db.SetPref("ad_block", _adBlock ? "1" : "0"); ApplyTheme(); GetCurWv()?.Reload(); ShowSettingsModal(); };
+        bClr.Click += async (_, _) => { if (GetCurWv()?.CoreWebView2 != null) await GetCurWv().CoreWebView2.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.CacheStorage | CoreWebView2BrowsingDataKinds.DiskCache); ShowToast("🧹 Cache cleared (History safe!)"); };
+        Grid.SetColumn(bAd, 0); Grid.SetColumn(bClr, 1); pRow.Children.Add(bAd); pRow.Children.Add(bClr); box.Children.Add(pRow);
+
+        AddSec("SEARCH & HOME FEED");
+        var sRow = new Grid { Margin = new Thickness(0, 0, 0, 8) }; sRow.ColumnDefinitions.Add(new ColumnDefinition()); sRow.ColumnDefinitions.Add(new ColumnDefinition());
+        var bEng = MakeBtn($"🌐 Engine: {Engines[_engineIdx].Name}"); bEng.Margin = new Thickness(0, 0, 4, 0);
+        var bDisc = MakeBtn(_discoverOn ? "📰 Discover: ON" : "📰 Discover: OFF", _discoverOn); bDisc.Margin = new Thickness(4, 0, 0, 0);
+        bEng.Click += (_, _) => { _engineIdx = (_engineIdx + 1) % Engines.Length; _db.SetPref("engine_idx", _engineIdx.ToString()); bEng.Content = $"🌐 Engine: {Engines[_engineIdx].Name}"; RefreshHomeIfOpen(); ShowToast($"Search Engine: {Engines[_engineIdx].Name}"); };
+        bDisc.Click += (_, _) => { _discoverOn = !_discoverOn; _db.SetPref("discover_on", _discoverOn ? "1" : "0"); RefreshHomeIfOpen(); ShowSettingsModal(); };
+        Grid.SetColumn(bEng, 0); Grid.SetColumn(bDisc, 1); sRow.Children.Add(bEng); sRow.Children.Add(bDisc); box.Children.Add(sRow);
+
+        AddSec("APPEARANCE");
+        var bDark = MakeBtn(_dark ? "☀️ Switch to Paper Light" : "🌙 Switch to Obsidian Dark", _dark);
+        bDark.Height = 36; bDark.Margin = new Thickness(0, 0, 0, 8);
+        bDark.Click += (_, _) => { _dark = !_dark; _db.SetPref("dark_mode", _dark ? "1" : "0"); ApplyTheme(); ShowSettingsModal(); };
+        box.Children.Add(bDark);
+
+        var accPanel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 12), HorizontalAlignment = HorizontalAlignment.Center };
+        accPanel.Children.Add(new TextBlock { Text = "🎨 Accent Color:  ", Foreground = HexBrush(TextSec()), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         for (int i = 0; i < Accents.Length; i++)
         {
             int idx = i;
             var dot = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Margin = new Thickness(4, 0, 4, 0), Cursor = Cursors.Hand, Background = GradBrush(Accents[i].A1, Accents[i].A2), BorderBrush = i == _accentIdx ? HexBrush(TextPri()) : Brushes.Transparent, BorderThickness = new Thickness(i == _accentIdx ? 2.5 : 0) };
-            dot.MouseLeftButtonUp += (_, _) => { _accentIdx = idx; _db.SetPref("accent_idx", idx.ToString()); ApplyTheme(); ShowMoreMenuModal(); };
+            dot.MouseLeftButtonUp += (_, _) => { _accentIdx = idx; _db.SetPref("accent_idx", idx.ToString()); ApplyTheme(); ShowSettingsModal(); };
             accPanel.Children.Add(dot);
         }
-        root.Children.Add(accPanel);
-        var bUpd = MakeBtn("🔄 Check for PC Updates", true); bUpd.Height = 36;
+        box.Children.Add(accPanel);
+
+        AddSec("ABOUT & UPDATES");
+        var bUpd = MakeBtn($"🔄 Check for PC Updates (v{AppVersion})", true); bUpd.Height = 38;
         bUpd.Click += async (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; ShowToast("Checking for updates..."); await CheckForPcUpdateAsync(true); };
-        root.Children.Add(bUpd); OpenModal(root, 440);
+        box.Children.Add(bUpd);
+
+        OpenModal(root, 450);
     }
 
     private static bool IsNewerVersion(string remote, string current)

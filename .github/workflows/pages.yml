@@ -43,7 +43,7 @@ jobs:
           TAG=$(gh release view --json tagName -q .tagName || echo "v3.7")
           BUILD_NUM=$(gh release view --json body -q .body | sed -nE 's/.*Build #([0-9]+).*/\1/p' | head -n1 || echo "0")
           [ -z "$BUILD_NUM" ] && BUILD_NUM=0
-          PC_VER=$(gh release view pc-latest --json body -q .body 2>/dev/null | sed -nE 's/.*v([0-9]+\.[0-9]+).*/\1/p' | head -n1)
+          PC_VER=$(gh release view pc-latest --json body -q .body 2>/dev/null | sed -nE 's/.*v([0-9]+(\.[0-9]+)+).*/\1/p' | head -n1)
           if [ -z "$PC_VER" ]; then PC_VER=$(grep '<Version>' pc/TasadduquesBrowser.csproj | sed -E 's/.*>([^<]+)<.*/\1/' || echo "5.7"); fi
           APK_SIZE="8.0 MB"; PC_SIZE="25.0 MB"
           if [ -f "_site/Tasadduques-Browser.apk" ]; then

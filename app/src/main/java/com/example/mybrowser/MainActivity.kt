@@ -1730,61 +1730,68 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16f).toInt(), dp(16f).toInt(), dp(16f).toInt(), dp(16f).toInt())
+            setPadding(dp(16f).toInt(), dp(16f).toInt(), dp(16f).toInt(), dp(14f).toInt())
             background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f)
         }
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(box); root.addView(scroll)
-
-        val user = auth.currentUser
-        val accCard = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12f).toInt(), dp(12f).toInt(), dp(12f).toInt(), dp(12f).toInt())
-            background = roundedBg(cCard(), 16f, cCardStroke(), 1f)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
-        }
-        val tvUser = TextView(this).apply {
-            text = if (user != null) "Signed in: ${user.email ?: "User"}" else "Guest Mode (Tap to Sign In)"
-            textSize = 13f; setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Color.parseColor(cTextPrimary()))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val btnAuth = TextView(this).apply {
-            text = if (user != null) "Sign Out" else "Sign In"
-            textSize = 11.5f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.WHITE)
-            background = gradientBg(accStart(), accEnd(), 10f)
-            setPadding(dp(10f).toInt(), dp(6f).toInt(), dp(10f).toInt(), dp(6f).toInt())
-            setOnClickListener {
-                dialog.dismiss()
-                if (user != null) {
-                    auth.signOut()
-                    getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("guest_mode", true).apply()
-                    Toast.makeText(this@MainActivity, "Signed out", Toast.LENGTH_SHORT).show()
-                } else showAuthDialog()
-            }
-        }
-        accCard.addView(tvUser); accCard.addView(btnAuth); box.addView(accCard)
 
         val curUrl = getCurrentWebView()?.url ?: ""
         val isRealPage = curUrl.isNotEmpty() && !curUrl.startsWith(HOME_URL) && curUrl != "about:blank"
         val isBm = isRealPage && dbHelper.isBookmarked(curUrl)
 
-        fun addMenuRow(label: String, badgeText: String? = null, active: Boolean = false, onClick: () -> Unit) {
+        val topStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
+        }
+        fun addQuickTile(iconTxt: String, label: String, active: Boolean = false, onTap: () -> Unit) {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                setPadding(dp(4f).toInt(), dp(10f).toInt(), dp(4f).toInt(), dp(10f).toInt())
+                background = roundedBg(cCard(), 14f, if (active) accStart() else cCardStroke(), if (active) 1.5f else 1f)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3f).toInt(); marginEnd = dp(3f).toInt() }
+            }
+            val ic = TextView(this).apply {
+                text = iconTxt; textSize = 16f; gravity = Gravity.CENTER
+                setTextColor(if (active) Color.parseColor(accStart()) else Color.parseColor(cTextPrimary()))
+            }
+            val lb = TextView(this).apply {
+                text = label; textSize = 10f; gravity = Gravity.CENTER; maxLines = 1
+                setTextColor(Color.parseColor(cTextSecondary()))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3f).toInt() }
+            }
+            tile.addView(ic); tile.addView(lb)
+            tile.setOnClickListener { onTap() }
+            topStrip.addView(tile)
+        }
+
+        addQuickTile(if (isBm) "★" else "☆", if (isBm) "Saved" else "Bookmark", isBm) { toggleBookmarkForCurrentPage(); dialog.dismiss() }
+        addQuickTile("⤓", "Downloads") { dialog.dismiss(); showDownloadsDialog() }
+        addQuickTile("✎", "Notes") { dialog.dismiss(); showNotesDialog() }
+        addQuickTile("↗", "Share") {
+            dialog.dismiss()
+            if (isRealPage) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, curUrl) }, "Share URL"))
+            else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
+        }
+        addQuickTile("⎙", "PDF") { dialog.dismiss(); printCurrentPage() }
+        root.addView(topStrip)
+
+        fun addMenuRow(iconTxt: String, label: String, badgeText: String? = null, active: Boolean = false, primary: Boolean = false, onClick: () -> Unit) {
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(14f).toInt(), dp(12f).toInt(), dp(14f).toInt(), dp(12f).toInt())
-                background = roundedBg(cCard(), 14f, if (active) accStart() else cCardStroke(), if (active) 1.5f else 1f)
+                background = if (primary) gradientBg(accStart(), accEnd(), 14f) else roundedBg(cCard(), 14f, if (active) accStart() else cCardStroke(), if (active) 1.5f else 1f)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f).toInt() }
+            }
+            val ic = TextView(this).apply {
+                text = iconTxt; textSize = 15f; gravity = Gravity.CENTER
+                setTextColor(if (primary) Color.WHITE else Color.parseColor(cTextPrimary()))
+                layoutParams = LinearLayout.LayoutParams(dp(26f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8f).toInt() }
             }
             val tv = TextView(this).apply {
                 text = label; textSize = 14f; setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(Color.parseColor(cTextPrimary()))
+                setTextColor(if (primary) Color.WHITE else Color.parseColor(cTextPrimary()))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
-            r.addView(tv)
+            r.addView(ic); r.addView(tv)
             if (!badgeText.isNullOrEmpty()) {
                 val bd = TextView(this).apply {
                     text = badgeText; textSize = 11f; setTypeface(null, android.graphics.Typeface.BOLD)
@@ -1795,55 +1802,167 @@ class MainActivity : AppCompatActivity() {
                 r.addView(bd)
             }
             r.setOnClickListener { onClick() }
-            box.addView(r)
+            root.addView(r)
         }
 
-        addMenuRow(if (isBm) "★ Remove Bookmark" else "☆ Bookmark This Page", null, isBm) {
-            toggleBookmarkForCurrentPage(); dialog.dismiss()
-        }
-        addMenuRow("Bookmarks", "${dbHelper.getAllBookmarks().size}") { dialog.dismiss(); showBookmarksDialog() }
-        addMenuRow("Downloads", "${dbHelper.getAllDownloads().size}") { dialog.dismiss(); showDownloadsDialog() }
-        addMenuRow("Quick Notes") { dialog.dismiss(); showNotesDialog() }
-        addMenuRow("Dark Mode", if (isDarkMode) "ON" else "OFF", isDarkMode) {
-            isDarkMode = !isDarkMode
-            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("dark_mode_v2", isDarkMode).apply()
-            AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
-            applyTheme(); dialog.dismiss()
-        }
-        addMenuRow("Desktop Site", if (isDesktopMode) "ON" else "OFF", isDesktopMode) {
-            isDesktopMode = !isDesktopMode
-            for (wv in tabs) applyWebViewDarkAndDesktop(wv)
-            val cur = getCurrentWebView(); val u = cur?.url ?: ""
-            if (u.isNotEmpty() && !u.startsWith(HOME_URL)) cur?.loadUrl(toDesktopOrMobileUrl(u, isDesktopMode))
-            dialog.dismiss()
-        }
-        addMenuRow("AdBlock Shield", if (isAdBlockEnabled) "ON • ${blockedAdsCount.get()}" else "OFF", isAdBlockEnabled) {
-            isAdBlockEnabled = !isAdBlockEnabled
-            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("ad_block", isAdBlockEnabled).apply()
-            Toast.makeText(this, if (isAdBlockEnabled) "AdBlock ON" else "AdBlock OFF", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
-        }
-        addMenuRow("Find in Page") {
+        addMenuRow("+", "New Tab") { dialog.dismiss(); createNewTab(HOME_URL) }
+        addMenuRow("📑", "Bookmarks", "${dbHelper.getAllBookmarks().size}") { dialog.dismiss(); showBookmarksDialog() }
+        addMenuRow("🔍", "Find in Page") {
             dialog.dismiss()
             if (isRealPage) {
                 llFindBar.visibility = View.VISIBLE; etFindQuery.requestFocus()
                 (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(etFindQuery, InputMethodManager.SHOW_IMPLICIT)
             } else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
         }
-        addMenuRow("Search Engine", ENGINES[engineIdx].name) {
+        addMenuRow("🖥", "Desktop Site", if (isDesktopMode) "ON" else "OFF", isDesktopMode) {
+            isDesktopMode = !isDesktopMode
+            for (wv in tabs) applyWebViewDarkAndDesktop(wv)
+            val cur = getCurrentWebView(); val u = cur?.url ?: ""
+            if (u.isNotEmpty() && !u.startsWith(HOME_URL)) cur?.loadUrl(toDesktopOrMobileUrl(u, isDesktopMode))
+            dialog.dismiss()
+        }
+        addMenuRow(if (isDarkMode) "☀" else "🌙", "Dark Mode", if (isDarkMode) "ON" else "OFF", isDarkMode) {
+            isDarkMode = !isDarkMode
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("dark_mode_v2", isDarkMode).apply()
+            AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
+            applyTheme(); dialog.dismiss()
+        }
+        addMenuRow("⚙", "Settings", "›", false, true) { dialog.dismiss(); showSettingsDialog() }
+
+        val verName = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "5.7" } catch (_: Exception) { "5.7" }
+        root.addView(TextView(this).apply {
+            text = "Tasadduque's Browser v$verName"; textSize = 11f; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor(cTextSecondary())); setPadding(0, dp(2f).toInt(), 0, 0)
+        })
+
+        dialog.setContentView(root)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.88).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        animateDialogEntry(root); dialog.show()
+    }
+
+    private fun showSettingsDialog() {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt())
+            background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
+        }
+        val tvTitle = TextView(this).apply {
+            text = "Settings"; textSize = 19f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary()))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btnClose = TextView(this).apply {
+            text = "✕"; textSize = 15f; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 15f)
+            layoutParams = LinearLayout.LayoutParams(dp(30f).toInt(), dp(30f).toInt())
+            setOnClickListener { dialog.dismiss() }
+        }
+        header.addView(tvTitle); header.addView(btnClose); root.addView(header)
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(box); root.addView(scroll)
+
+        fun addSection(title: String) {
+            box.addView(TextView(this).apply {
+                text = title; textSize = 10.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+                letterSpacing = 0.08f; setTextColor(Color.parseColor(accStart()))
+                setPadding(dp(4f).toInt(), dp(8f).toInt(), 0, dp(6f).toInt())
+            })
+        }
+        fun addSetRow(label: String, subText: String? = null, pillText: String? = null, active: Boolean = false, onClick: () -> Unit) {
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14f).toInt(), dp(12f).toInt(), dp(14f).toInt(), dp(12f).toInt())
+                background = roundedBg(cCard(), 14f, if (active) accStart() else cCardStroke(), if (active) 1.5f else 1f)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f).toInt() }
+            }
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            col.addView(TextView(this).apply {
+                text = label; textSize = 14f; setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.parseColor(cTextPrimary()))
+            })
+            if (!subText.isNullOrEmpty()) {
+                col.addView(TextView(this).apply {
+                    text = subText; textSize = 11.5f; setTextColor(Color.parseColor(cTextSecondary()))
+                })
+            }
+            r.addView(col)
+            if (!pillText.isNullOrEmpty()) {
+                r.addView(TextView(this).apply {
+                    text = pillText; textSize = 11f; setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(if (active) Color.WHITE else Color.parseColor(cTextSecondary()))
+                    background = if (active) gradientBg(accStart(), accEnd(), 8f) else roundedBg(cPillMuted(), 8f)
+                    setPadding(dp(9f).toInt(), dp(5f).toInt(), dp(9f).toInt(), dp(5f).toInt())
+                })
+            }
+            r.setOnClickListener { onClick() }
+            box.addView(r)
+        }
+
+        addSection("ACCOUNT & SYNC")
+        val user = auth.currentUser
+        addSetRow(
+            if (user != null) (user.email ?: "Signed In") else "Guest Mode",
+            if (user != null) "Cloud Sync active" else "Sign in to sync history & bookmarks",
+            if (user != null) "Sign Out" else "Sign In",
+            user != null
+        ) {
+            dialog.dismiss()
+            if (user != null) {
+                auth.signOut()
+                getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("guest_mode", true).apply()
+                Toast.makeText(this, "Signed out", Toast.LENGTH_SHORT).show()
+            } else showAuthDialog()
+        }
+        if (user != null) {
+            addSetRow("Sync Cloud Data Now", "Pull latest history & bookmarks", "Sync") {
+                Toast.makeText(this, "Syncing...", Toast.LENGTH_SHORT).show()
+                syncFromCloud { Toast.makeText(this, "Cloud synced!", Toast.LENGTH_SHORT).show() }
+            }
+        }
+
+        addSection("PRIVACY & SHIELD")
+        addSetRow("AdBlock Shield", "Blocked ${blockedAdsCount.get()} ads & trackers", if (isAdBlockEnabled) "ON" else "OFF", isAdBlockEnabled) {
+            isAdBlockEnabled = !isAdBlockEnabled
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("ad_block", isAdBlockEnabled).apply()
+            dialog.dismiss(); showSettingsDialog()
+        }
+
+        addSection("SEARCH & HOME FEED")
+        addSetRow("Default Search Engine", "Tap to switch engine", ENGINES[engineIdx].name, true) {
             engineIdx = (engineIdx + 1) % ENGINES.size
             getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("engine_idx", engineIdx).apply()
             for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)
-            Toast.makeText(this, "Search engine: ${ENGINES[engineIdx].name}", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
+            dialog.dismiss(); showSettingsDialog()
         }
-        addMenuRow("Print / Save as PDF") { dialog.dismiss(); printCurrentPage() }
-        addMenuRow("Share Page") {
-            dialog.dismiss()
-            if (isRealPage) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, curUrl) }, "Share URL"))
-            else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
+        addSetRow("Discover News Feed", "TOI, The Hindu, Indian Express & BBC", if (isDiscoverEnabled) "ON" else "OFF", isDiscoverEnabled) {
+            isDiscoverEnabled = !isDiscoverEnabled
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("discover_enabled", isDiscoverEnabled).apply()
+            for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)
+            dialog.dismiss(); showSettingsDialog()
         }
-        addMenuRow("Check for Updates") { dialog.dismiss(); checkForAppUpdate(true) }
+
+        addSection("APPEARANCE & TEXT")
+        addSetRow("Theme Mode", if (isDarkMode) "Obsidian Dark" else "Paper Light", if (isDarkMode) "Dark" else "Light", isDarkMode) {
+            isDarkMode = !isDarkMode
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("dark_mode_v2", isDarkMode).apply()
+            AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
+            applyTheme(); dialog.dismiss(); showSettingsDialog()
+        }
 
         val zoomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -1852,7 +1971,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f).toInt() }
         }
         val tvZoomLbl = TextView(this).apply {
-            text = "Text Size: $textZoomPercent%"; textSize = 13.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+            text = "Text Size: $textZoomPercent%"; textSize = 14f; setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.parseColor(cTextPrimary()))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -1882,37 +2001,34 @@ class MainActivity : AppCompatActivity() {
             background = roundedBg(cCard(), 14f, cCardStroke(), 1f)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f).toInt() }
         }
-        val tvAccLbl = TextView(this).apply {
-            text = "Accent"; textSize = 13.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+        accRow.addView(TextView(this).apply {
+            text = "Accent Color"; textSize = 14f; setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.parseColor(cTextPrimary()))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        accRow.addView(tvAccLbl)
+        })
         ACCENTS.forEachIndexed { idx, preset ->
-            val dot = View(this).apply {
+            accRow.addView(View(this).apply {
                 background = gradientBg(preset.startHex, preset.endHex, 13f, if (idx == accentIdx) cTextPrimary() else null, if (idx == accentIdx) 2f else 0f)
                 layoutParams = LinearLayout.LayoutParams(dp(26f).toInt(), dp(26f).toInt()).apply { marginStart = dp(6f).toInt() }
                 setOnClickListener {
                     accentIdx = idx
                     getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("accent_idx", accentIdx).apply()
-                    applyTheme(); dialog.dismiss()
+                    applyTheme(); dialog.dismiss(); showSettingsDialog()
                 }
-            }
-            accRow.addView(dot)
+            })
         }
         box.addView(accRow)
 
-        val verName = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "5.3" } catch (_: Exception) { "5.3" }
-        val tvVer = TextView(this).apply {
-            text = "MyBrowser v$verName"; textSize = 11.5f; gravity = Gravity.CENTER
-            setTextColor(Color.parseColor(cTextSecondary())); setPadding(0, dp(4f).toInt(), 0, 0)
-        }
-        box.addView(tvVer)
+        addSection("ABOUT & UPDATES")
+        val verName = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "5.7" } catch (_: Exception) { "5.7" }
+        addSetRow("Check for App Updates", "Installed: v$verName", "Check") { dialog.dismiss(); checkForAppUpdate(true) }
 
         dialog.setContentView(root)
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90).toInt(), (resources.displayMetrics.heightPixels * 0.78).toInt())
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), (resources.displayMetrics.heightPixels * 0.80).toInt())
         animateDialogEntry(root); dialog.show()
     }
+
+    
 
     private fun showAuthDialog() {
         val dialog = Dialog(this)
