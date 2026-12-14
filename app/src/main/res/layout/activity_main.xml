@@ -5,7 +5,6 @@
 
     <LinearLayout
         android:id="@+id/rootLayout"
-        android:animateLayoutChanges="true"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="#F1F5F9"
@@ -49,10 +48,9 @@
             <ImageButton android:id="@+id/btnFindClose" android:layout_width="30dp" android:layout_height="30dp" android:background="?attr/selectableItemBackgroundBorderless" android:padding="6dp" android:src="@drawable/ic_close" />
         </LinearLayout>
 
-        <ProgressBar android:id="@+id/progressBar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="3dp" android:max="100" android:visibility="gone" />
-
         <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
             <FrameLayout android:id="@+id/webContainer" android:layout_width="match_parent" android:layout_height="match_parent" />
+            <ProgressBar android:id="@+id/progressBar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="3dp" android:layout_gravity="top" android:elevation="8dp" android:max="100" android:visibility="gone" />
             <ListView android:id="@+id/lvSuggestions" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top" android:layout_marginHorizontal="12dp" android:layout_marginTop="2dp" android:divider="@android:color/transparent" android:dividerHeight="1dp" android:elevation="10dp" android:visibility="gone" />
             <TextView android:id="@+id/btnScrollTop" android:layout_width="38dp" android:layout_height="38dp" android:layout_gravity="bottom|end" android:layout_margin="14dp" android:clickable="true" android:elevation="6dp" android:focusable="true" android:gravity="center" android:text="↑" android:textColor="#FFFFFF" android:textSize="17sp" android:textStyle="bold" android:visibility="gone" />
         </FrameLayout>

@@ -421,7 +421,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (tabs.size > 1) { closeTab(currentTabIndex); return }
                 }
-                val now = System.currentTimeMillis()
+                if (webView in loadingTabs) return@setOnScrollChangeListener
+            val now = System.currentTimeMillis()
                 if (now - lastBackAt < 2000) finish()
                 else { lastBackAt = now; Toast.makeText(this@MainActivity, "Press Back again to exit", Toast.LENGTH_SHORT).show() }
             }
@@ -669,7 +670,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openInlinePdf(pdfUrl: String, userAgent: String?, fileName: String) {
-        val now = System.currentTimeMillis(); if (pdfUrl == lastPdfUrl && now - lastPdfMs < 2500) return
+        if (webView in loadingTabs) return@setOnScrollChangeListener
+            val now = System.currentTimeMillis(); if (pdfUrl == lastPdfUrl && now - lastPdfMs < 2500) return
         lastPdfUrl = pdfUrl; lastPdfMs = now
         val dialog = Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE); dialog.setContentView(R.layout.dialog_pdf_viewer)
@@ -814,7 +816,8 @@ class MainActivity : AppCompatActivity() {
     }
     private fun setBarsVisible(show: Boolean, force: Boolean = false) {
         if (barsVisible == show) return
-        val now = System.currentTimeMillis()
+        if (webView in loadingTabs) return@setOnScrollChangeListener
+            val now = System.currentTimeMillis()
         if (!force && now - lastBarToggleMs < 750) return
         barsVisible = show; lastBarToggleMs = now
         scrollDownAcc = 0; scrollUpAcc = 0
@@ -911,7 +914,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun fetchDiscoverNews(targetWv: WebView?, force: Boolean = false) {
-        val now = System.currentTimeMillis()
+        if (webView in loadingTabs) return@setOnScrollChangeListener
+            val now = System.currentTimeMillis()
         if (!force && cachedNews.isNotEmpty() && lastNewsCat == newsCategory && now - lastNewsFetchMs < 5 * 60 * 1000) return
         val cat = newsCategory
         Thread {
@@ -1181,6 +1185,7 @@ class MainActivity : AppCompatActivity() {
             btnScrollTop.visibility = if (scrollY > 450) View.VISIBLE else View.GONE
             val isHome = webView.url?.startsWith(HOME_URL) == true
             if (isHome || llFindBar.visibility == View.VISIBLE || etUrl.hasFocus()) { setBarsVisible(true, force = true); return@setOnScrollChangeListener }
+            if (webView in loadingTabs) return@setOnScrollChangeListener
             val now = System.currentTimeMillis()
             if (now - lastBarToggleMs < 750) { if (scrollY <= 15) setBarsVisible(true, force = true); return@setOnScrollChangeListener }
             val dy = scrollY - oldScrollY
@@ -1242,7 +1247,7 @@ class MainActivity : AppCompatActivity() {
                 return try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))); true }
                 catch (_: Exception) { Toast.makeText(this@MainActivity, "No app found for this link", Toast.LENGTH_SHORT).show(); true }
             }
-            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { super.onPageStarted(view, url, favicon); if (view != null) loadingTabs.add(view); if (view == getCurrentWebView()) updateNavButtons() }
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { super.onPageStarted(view, url, favicon); if (view != null) loadingTabs.add(view); if (view == getCurrentWebView()) { scrollDownAcc = 0; scrollUpAcc = 0; setBarsVisible(true, force = true); updateNavButtons() } }
             override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                 super.onPageFinished(view, loadedUrl); if (view != null) loadingTabs.remove(view)
                 if (!loadedUrl.isNullOrEmpty() && loadedUrl != "about:blank") {
