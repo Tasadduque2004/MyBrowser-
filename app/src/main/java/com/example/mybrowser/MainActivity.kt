@@ -82,7 +82,7 @@ class MainActivity : AppCompatActivity() {
     data class AccentPreset(val name: String, val startHex: String, val endHex: String)
     data class EnginePreset(val name: String, val searchUrl: String)
     data class SuggestionItem(val text: String, val url: String, val isHistory: Boolean)
-    data class NewsItem(val title: String, val url: String, val source: String, val img: String)
+    data class NewsItem(val title: String, val url: String, val source: String, val img: String, val pubMs: Long = 0L)
 
     companion object {
         private const val HOME_URL = "https://mybrowser.local/"
@@ -849,22 +849,36 @@ class MainActivity : AppCompatActivity() {
         return arr.toString()
     }
 
-    private fun parseRssFeed(feedUrl: String, defaultSource: String, maxItems: Int = 6): List<NewsItem> {
+    private fun parseRssDateMs(raw: String): Long {
+        val s = raw.trim(); if (s.isEmpty()) return 0L
+        val fmts = arrayOf("EEE, dd MMM yyyy HH:mm:ss Z", "EEE, dd MMM yyyy HH:mm:ss z", "dd MMM yyyy HH:mm:ss Z", "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ssXXX")
+        for (f in fmts) {
+            try {
+                val sdf = java.text.SimpleDateFormat(f, java.util.Locale.US)
+                sdf.parse(s)?.let { return it.time }
+            } catch (_: Exception) {}
+        }
+        return 0L
+    }
+
+    private fun parseRssFeed(feedUrl: String, defaultSource: String, maxItems: Int = 8): List<NewsItem> {
         val list = mutableListOf<NewsItem>()
+        val cutoff = System.currentTimeMillis() - 48L * 3600L * 1000L
         try {
             val conn = URL(feedUrl).openConnection() as HttpURLConnection
             conn.connectTimeout = 6000; conn.readTimeout = 6000; conn.setRequestProperty("User-Agent", "Mozilla/5.0")
             val xml = conn.inputStream.bufferedReader().use { it.readText() }; conn.disconnect()
             val parser = XmlPullParserFactory.newInstance().newPullParser(); parser.setInput(StringReader(xml))
-            var ev = parser.eventType; var inItem = false; var title = ""; var link = ""; var img = ""; var src = defaultSource
+            var ev = parser.eventType; var inItem = false; var title = ""; var link = ""; var img = ""; var src = defaultSource; var pubRaw = ""
             val imgRx = Regex("""src=["'](https?://[^"']+)["']""", RegexOption.IGNORE_CASE)
-            while (ev != XmlPullParser.END_DOCUMENT && list.size < maxItems) {
+            while (ev != XmlPullParser.END_DOCUMENT && list.size < 20) {
                 val tag = parser.name?.lowercase() ?: ""
                 if (ev == XmlPullParser.START_TAG) {
-                    if (tag == "item") { inItem = true; title = ""; link = ""; img = ""; src = defaultSource }
+                    if (tag == "item") { inItem = true; title = ""; link = ""; img = ""; src = defaultSource; pubRaw = "" }
                     else if (inItem && tag == "title") title = parser.nextText()
                     else if (inItem && tag == "link") link = parser.nextText()
                     else if (inItem && tag == "source") src = parser.nextText().ifBlank { defaultSource }
+                    else if (inItem && (tag == "pubdate" || tag == "updated" || tag == "date")) pubRaw = parser.nextText()
                     else if (inItem && (tag == "enclosure" || tag.endsWith("thumbnail") || tag.endsWith("content"))) {
                         val u = parser.getAttributeValue(null, "url") ?: ""; if (u.startsWith("http") && img.isBlank()) img = u
                     } else if (inItem && (tag == "description" || tag.endsWith("encoded"))) {
@@ -872,21 +886,23 @@ class MainActivity : AppCompatActivity() {
                     }
                 } else if (ev == XmlPullParser.END_TAG && tag == "item" && inItem) {
                     inItem = false
+                    val pubMs = parseRssDateMs(pubRaw)
+                    if (pubMs > 0L && pubMs < cutoff) { ev = parser.next(); continue }
                     val cleanTitle = title.replace(Regex("<[^>]*>"), "").trim()
                     val cleanImg = img.replace("http://", "https://").trim()
                     if (cleanTitle.isNotBlank() && link.startsWith("http") && cleanImg.startsWith("http") && !cleanImg.contains("1x1") && !cleanImg.contains("pixel")) {
-                        list.add(NewsItem(cleanTitle, link.trim(), src, cleanImg))
+                        list.add(NewsItem(cleanTitle, link.trim(), src, cleanImg, pubMs))
                     }
                 }
                 ev = parser.next()
             }
         } catch (_: Exception) {}
-        return list
+        return list.sortedByDescending { it.pubMs }.take(maxItems)
     }
 
     private fun fetchDiscoverNews(targetWv: WebView?, force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (!force && cachedNews.isNotEmpty() && lastNewsCat == newsCategory && now - lastNewsFetchMs < 15 * 60 * 1000) return
+        if (!force && cachedNews.isNotEmpty() && lastNewsCat == newsCategory && now - lastNewsFetchMs < 5 * 60 * 1000) return
         val cat = newsCategory
         Thread {
             val feeds = when (cat) {
@@ -920,7 +936,7 @@ class MainActivity : AppCompatActivity() {
             val pool = Executors.newFixedThreadPool(feeds.size)
             feeds.forEachIndexed { idx, (u, s) ->
                 pool.execute {
-                    try { buckets[idx] = parseRssFeed(u, s, 6) } finally { latch.countDown() }
+                    try { buckets[idx] = parseRssFeed(u, s, 8) } finally { latch.countDown() }
                 }
             }
             try { latch.await(8, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
@@ -928,20 +944,21 @@ class MainActivity : AppCompatActivity() {
 
             val merged = mutableListOf<NewsItem>()
             val seen = HashSet<String>()
-            for (round in 0 until 6) {
+            for (round in 0 until 8) {
                 for (b in buckets) {
                     if (round < b.size) {
                         val item = b[round]
                         val key = item.title.lowercase().take(40)
                         if (seen.add(key)) merged.add(item)
                     }
-                    if (merged.size >= 14) break
+                    if (merged.size >= 16) break
                 }
-                if (merged.size >= 14) break
+                if (merged.size >= 16) break
             }
+            val sortedFinal = merged.sortedByDescending { it.pubMs }.take(14)
 
-            if (merged.isNotEmpty()) {
-                synchronized(cachedNews) { cachedNews.clear(); cachedNews.addAll(merged); lastNewsFetchMs = System.currentTimeMillis(); lastNewsCat = cat }
+            if (sortedFinal.isNotEmpty()) {
+                synchronized(cachedNews) { cachedNews.clear(); cachedNews.addAll(sortedFinal); lastNewsFetchMs = System.currentTimeMillis(); lastNewsCat = cat }
                 runOnUiThread { if (targetWv != null && targetWv.url?.startsWith(HOME_URL) == true && isDiscoverEnabled) targetWv.evaluateJavascript("if(window.renderNews) renderNews(${buildNewsJson()});", null) }
             }
         }.start()
@@ -1846,17 +1863,25 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
         }
-        fun addQuickTile(iconTxt: String, label: String, active: Boolean = false, onTap: () -> Unit) {
+        fun addQuickTile(iconTxt: String, label: String, active: Boolean = false, iconRes: Int? = null, onTap: () -> Unit) {
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 setPadding(dp(4f).toInt(), dp(10f).toInt(), dp(4f).toInt(), dp(10f).toInt())
                 background = roundedBg(cCard(), 14f, cCardStroke(), 1f)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3f).toInt(); marginEnd = dp(3f).toInt() }
             }
-            tile.addView(TextView(this).apply {
-                text = iconTxt; textSize = 16f; gravity = Gravity.CENTER
-                setTextColor(if (active) Color.parseColor(accStart()) else Color.parseColor(cTextPrimary()))
-            })
+            if (iconRes != null) {
+                tile.addView(ImageView(this).apply {
+                    setImageResource(iconRes)
+                    setColorFilter(if (active) Color.parseColor(accStart()) else Color.parseColor(cTextPrimary()))
+                    layoutParams = LinearLayout.LayoutParams(dp(20f).toInt(), dp(20f).toInt()).apply { bottomMargin = dp(2f).toInt() }
+                })
+            } else {
+                tile.addView(TextView(this).apply {
+                    text = iconTxt; textSize = 16f; gravity = Gravity.CENTER
+                    setTextColor(if (active) Color.parseColor(accStart()) else Color.parseColor(cTextPrimary()))
+                })
+            }
             tile.addView(TextView(this).apply {
                 text = label; textSize = 10f; gravity = Gravity.CENTER; maxLines = 1
                 setTextColor(Color.parseColor(cTextSecondary()))
@@ -1869,7 +1894,7 @@ class MainActivity : AppCompatActivity() {
         addQuickTile(if (isBm) "★" else "☆", if (isBm) "Saved" else "Bookmark", isBm) { toggleBookmarkForCurrentPage(); dialog.dismiss() }
         addQuickTile("⤓", "Downloads") { dialog.dismiss(); showDownloadsDialog() }
         addQuickTile("✎", "Notes") { dialog.dismiss(); showNotesDialog() }
-        addQuickTile("↗", "Share") {
+        addQuickTile("", "Share", false, R.drawable.ic_share) {
             dialog.dismiss()
             if (isRealPage) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, curUrl) }, "Share URL"))
             else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()

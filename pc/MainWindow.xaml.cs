@@ -49,7 +49,7 @@ public partial class MainWindow : Window
     };
 
     private record SuggestItem(string Text, string Url, bool IsHistory);
-    private record NewsRow(string Title, string Url, string Source, string Img);
+    private record NewsRow(string Title, string Url, string Source, string Img, long PubMs = 0);
 
     private readonly LocalDb _db = new();
     private readonly FirebaseSync _fb;
@@ -244,6 +244,7 @@ public partial class MainWindow : Window
             }
         };
 
+        wv.GotFocus += (_, _) => SuggestPopup.IsOpen = false;
         wv.CoreWebView2.NavigationStarting += (_, _) => { if (GetCurWv() == wv) { LoadBar.Visibility = Visibility.Visible; BtnRefresh.Content = "✕"; } };
 
         wv.CoreWebView2.NavigationCompleted += (s, e) =>
@@ -285,7 +286,7 @@ public partial class MainWindow : Window
                 await popWv.EnsureCoreWebView2Async(_wvEnv); popWv.CoreWebView2.WindowCloseRequested += (_, _) => popWin.Close();
                 e.NewWindow = popWv.CoreWebView2; def.Complete();
             }
-            else { e.Handled = true; await CreateNewTabAsync(e.Uri); }
+            else { e.Handled = true; _ = Dispatcher.InvokeAsync(async () => await CreateNewTabAsync(e.Uri)); }
         };
         wv.CoreWebView2.Navigate(url); RebuildTabStrip();
     }
@@ -352,27 +353,38 @@ public partial class MainWindow : Window
     private async Task<List<NewsRow>> ParseRssFeedAsync(string feedUrl, string defSource)
     {
         var list = new List<NewsRow>();
+        var cutoff = DateTimeOffset.UtcNow.AddHours(-48);
         try
         {
-            var xml = await _http.GetStringAsync(feedUrl); var doc = XDocument.Parse(xml);
-            var rx = new Regex(@"src=[""'](https?://[^""']+)[""']", RegexOptions.IgnoreCase);
+            var xml = await _http.GetStringAsync(feedUrl);
+            var doc = XDocument.Parse(xml);
+            var rx = new Regex("src=[\"'](https?://[^\"']+)[\"']", RegexOptions.IgnoreCase);
             foreach (var it in doc.Descendants("item"))
             {
-                if (list.Count >= 9) break;
-                var title = (it.Element("title")?.Value ?? "").Trim(); var link = (it.Element("link")?.Value ?? "").Trim();
+                if (list.Count >= 20) break;
+                var pubStr = (it.Element("pubDate")?.Value ?? it.Elements().FirstOrDefault(x => x.Name.LocalName == "date" || x.Name.LocalName == "updated")?.Value ?? "").Trim();
+                long pubMs = 0;
+                if (!string.IsNullOrEmpty(pubStr) && DateTimeOffset.TryParse(pubStr, out var dt))
+                {
+                    if (dt < cutoff) continue;
+                    pubMs = dt.ToUnixTimeMilliseconds();
+                }
+                var title = Regex.Replace((it.Element("title")?.Value ?? "").Trim(), "<[^>]*>", "");
+                var link = (it.Element("link")?.Value ?? "").Trim();
                 var src = (it.Element("source")?.Value ?? defSource).Trim(); if (string.IsNullOrEmpty(src)) src = defSource;
                 var img = it.Element("enclosure")?.Attribute("url")?.Value ?? it.Elements().FirstOrDefault(x => x.Name.LocalName == "thumbnail" || x.Name.LocalName == "content")?.Attribute("url")?.Value ?? "";
                 if (string.IsNullOrEmpty(img)) { var mt = rx.Match(it.Element("description")?.Value ?? ""); if (mt.Success) img = mt.Groups[1].Value; }
                 img = img.Replace("http://", "https://").Trim();
-                if (!string.IsNullOrWhiteSpace(title) && link.StartsWith("http") && img.StartsWith("http")) list.Add(new NewsRow(title, link, src, img));
+                if (!string.IsNullOrWhiteSpace(title) && link.StartsWith("http") && img.StartsWith("http") && !img.Contains("1x1") && !img.Contains("pixel"))
+                    list.Add(new NewsRow(title, link, src, img, pubMs));
             }
         } catch { }
-        return list;
+        return list.OrderByDescending(x => x.PubMs).Take(9).ToList();
     }
 
     private async Task FetchDiscoverNewsAsync(WebView2 targetWv, bool force = false)
     {
-        if (!force && _cachedNews.Count > 0 && _lastNewsCat == _newsCat && (DateTime.UtcNow - _lastNewsFetch).TotalMinutes < 15) return;
+        if (!force && _cachedNews.Count > 0 && _lastNewsCat == _newsCat && (DateTime.UtcNow - _lastNewsFetch).TotalMinutes < 5) return;
         var cat = _newsCat;
         var feeds = cat switch {
             "tech" => new[] {
@@ -417,6 +429,7 @@ public partial class MainWindow : Window
                 if (merged.Count >= 14) break;
             }
         }
+        merged = merged.OrderByDescending(x => x.PubMs).Take(14).ToList();
         if (merged.Count > 0)
         {
             _cachedNews.Clear(); _cachedNews.AddRange(merged); _lastNewsFetch = DateTime.UtcNow; _lastNewsCat = cat;
@@ -476,7 +489,7 @@ public partial class MainWindow : Window
             .sec-hd span{{font-size:11px;font-weight:800;color:{sub};letter-spacing:1.2px}}
             .mini-btn{{border:1px solid {br};background:{card};color:{sub};font-size:10.5px;font-weight:800;letter-spacing:.6px;padding:4px 11px;border-radius:6px;cursor:pointer}}
             .rail{{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:14px;padding:18px 20px;border-radius:22px;background:{glass};backdrop-filter:blur(16px);border:1px solid {br};margin-bottom:26px}}
-            .etile{{text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;font-weight:600;transition:transform .15s}}
+            .etile{{position:relative;z-index:2;cursor:pointer;text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;font-weight:600;transition:transform .15s}}
             .etile:hover{{transform:translateY(-3px)}}
             .eico{{width:48px;height:48px;border-radius:14px;background:{card};border:1px solid {br};display:flex;align-items:center;justify-content:center;overflow:hidden}}
             .eico img{{width:24px;height:24px;border-radius:6px;object-fit:contain}}
@@ -486,12 +499,12 @@ public partial class MainWindow : Window
             .ctab{{background:transparent;border:none;border-bottom:2px solid transparent;padding:0 2px 9px;font-size:13px;font-weight:700;color:{sub};cursor:pointer}}
             .ctab.active{{color:{tx};border-bottom-color:{a1}}}
             .nlist{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}}@media (max-width:900px){{.nlist{{grid-template-columns:1fr 1fr}}}}
-            .hero-n{{grid-column:1/-1;position:relative;border-radius:14px;overflow:hidden;height:260px;display:block;text-decoration:none;border:1px solid {br}}}
+            .hero-n{{grid-column:1/-1;position:relative;z-index:2;cursor:pointer;border-radius:14px;overflow:hidden;height:260px;display:block;text-decoration:none;border:1px solid {br}}}
             .hero-n img{{width:100%;height:100%;object-fit:cover;display:block}}
             .hero-ov{{position:absolute;inset:0;background:linear-gradient(to top,rgba(10,10,12,0.92) 12%,rgba(10,10,12,0.16) 65%,transparent);display:flex;flex-direction:column;justify-content:flex-end;padding:20px}}
             .hero-src{{font-size:10.5px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:{a1};margin-bottom:5px}}
             .hero-h{{color:#fff;font-size:19px;font-weight:700;line-height:1.32}}
-            .ncard{{background:{card};border:1px solid {br};border-radius:14px;overflow:hidden;text-decoration:none;color:{tx};display:flex;flex-direction:column;transition:border-color .15s}}
+            .ncard{{position:relative;z-index:2;cursor:pointer;background:{card};border:1px solid {br};border-radius:14px;overflow:hidden;text-decoration:none;color:{tx};display:flex;flex-direction:column;transition:border-color .15s}}
             .ncard:hover{{border-color:{a1}}}
             .nthumb{{width:100%;height:150px;object-fit:cover}}
             .nb{{padding:12px}} .nsrc{{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:{a1};margin-bottom:5px;display:block}}

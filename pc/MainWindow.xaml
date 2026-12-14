@@ -114,12 +114,12 @@
 
         <Grid Grid.Row="4">
             <Grid x:Name="WebHost"/>
-            <Popup x:Name="SuggestPopup" PlacementTarget="{Binding ElementName=UrlPill}" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True" StaysOpen="True">
+            <Popup x:Name="SuggestPopup" PlacementTarget="{Binding ElementName=UrlPill}" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True" StaysOpen="False">
                 <Border x:Name="SuggestBox" Width="{Binding ActualWidth, ElementName=UrlPill}" MaxHeight="320" CornerRadius="16" BorderThickness="1" Padding="8">
                     <ListBox x:Name="LstSuggest" BorderThickness="0" Background="Transparent" MouseLeftButtonUp="LstSuggest_Click"/>
                 </Border>
             </Popup>
-            <Popup x:Name="ToastPopup" PlacementTarget="{Binding ElementName=RootGrid}" Placement="Bottom" VerticalOffset="-64" AllowsTransparency="True" StaysOpen="True">
+            <Popup x:Name="ToastPopup" PlacementTarget="{Binding ElementName=RootGrid}" Placement="Bottom" VerticalOffset="-64" AllowsTransparency="True" StaysOpen="False">
                 <Grid Width="{Binding ActualWidth, ElementName=RootGrid}" IsHitTestVisible="False">
                     <Border x:Name="ToastBar" HorizontalAlignment="Center" CornerRadius="99" Padding="18,9" Background="#0F172A">
                         <TextBlock x:Name="TxtToast" Foreground="White" FontWeight="SemiBold" FontSize="12.5"/>
