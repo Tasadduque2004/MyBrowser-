@@ -343,7 +343,7 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
         etUrl.setOnFocusChangeListener { _, hasFocus ->
-            llUrlPill.background = roundedBg(cSurface(), 24f, if (hasFocus) accStart() else cCardStroke(), if (hasFocus) 1.8f else 1.2f)
+            llUrlPill.background = roundedBg(cSurface(), 24f, if (hasFocus) accVisible() else cCardStroke(), if (hasFocus) 1.8f else 1.2f)
             val currentUrl = getCurrentWebView()?.url ?: ""
             suppressSuggestChange = true
             if (hasFocus) {
@@ -435,6 +435,16 @@ class MainActivity : AppCompatActivity() {
     }
     private fun launchQrScanner() {
         qrLauncher.launch(ScanOptions().apply { setDesiredBarcodeFormats(ScanOptions.QR_CODE); setPrompt("Place QR code inside the box"); setBeepEnabled(true); setOrientationLocked(false) })
+    }
+    private fun isColorTooDark(hex: String): Boolean {
+        return try {
+            val c = Color.parseColor(hex)
+            (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) < 95.0
+        } catch (_: Exception) { false }
+    }
+    private fun accVisible(): String {
+        val a = accStart()
+        return if (isDarkMode && isColorTooDark(a)) "#E4E4E7" else a
     }
     private fun accStart() = if (customAccHex.matches(Regex("^#[0-9A-Fa-f]{6}$"))) customAccHex else ACCENTS[accentIdx].startHex
     private fun accEnd() = if (customAccHex.matches(Regex("^#[0-9A-Fa-f]{6}$"))) customAccHex else ACCENTS[accentIdx].endHex
@@ -750,12 +760,12 @@ class MainActivity : AppCompatActivity() {
     ).apply { cornerRadius = dp(radiusDp); if (strokeHex != null && strokeDp > 0f) setStroke(dp(strokeDp).toInt().coerceAtLeast(1), Color.parseColor(strokeHex)) }
 
     private fun cBgMain() = when (themeMode) { 2 -> "#000000"; 1 -> "#0D0D0F"; else -> "#F6F5F0" }
-    private fun cSurface() = when (themeMode) { 2 -> "#0A0A0C"; 1 -> "#17171A"; else -> "#FFFFFF" }
-    private fun cCard() = when (themeMode) { 2 -> "#111114"; 1 -> "#1E1E22"; else -> "#FFFFFF" }
-    private fun cCardStroke() = when (themeMode) { 2 -> "#222228"; 1 -> "#2C2C32"; else -> "#E5E2DC" }
-    private fun cTextPrimary() = if (isDarkMode) "#F5F4F0" else "#141413"
-    private fun cTextSecondary() = if (isDarkMode) "#9C9A93" else "#6B6963"
-    private fun cPillMuted() = when (themeMode) { 2 -> "#1A1A20"; 1 -> "#27272C"; else -> "#EAE7E0" }
+    private fun cSurface() = when (themeMode) { 2 -> "#0D0D10"; 1 -> "#17171A"; else -> "#FFFFFF" }
+    private fun cCard() = when (themeMode) { 2 -> "#141418"; 1 -> "#1E1E22"; else -> "#FFFFFF" }
+    private fun cCardStroke() = when (themeMode) { 2 -> "#2E2E36"; 1 -> "#34343D"; else -> "#E5E2DC" }
+    private fun cTextPrimary() = if (isDarkMode) "#F8FAFC" else "#141413"
+    private fun cTextSecondary() = if (isDarkMode) "#B4B2AA" else "#6B6963"
+    private fun cPillMuted() = when (themeMode) { 2 -> "#24242C"; 1 -> "#2D2D35"; else -> "#EAE7E0" }
 
     private fun applyTheme() {
         val bgColor = Color.parseColor(cBgMain()); val textColor = Color.parseColor(cTextPrimary())
@@ -763,19 +773,19 @@ class MainActivity : AppCompatActivity() {
         window.statusBarColor = bgColor; window.navigationBarColor = bgColor
         @Suppress("DEPRECATION") window.decorView.systemUiVisibility = if (isDarkMode) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         rootLayout.setBackgroundColor(bgColor); llTopBar.setBackgroundColor(bgColor); llBottomOuter.setBackgroundColor(bgColor)
-        llUrlPill.elevation = dp(4f); llBottomDock.elevation = dp(12f); llUrlPill.background = roundedBg(cSurface(), 24f, if (etUrl.hasFocus()) accStart() else cCardStroke(), if (etUrl.hasFocus()) 1.8f else 1.2f); btnRefresh.background = roundedBg(cSurface(), 20f, cCardStroke(), 1f); lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
+        llUrlPill.elevation = dp(4f); llBottomDock.elevation = dp(12f); llUrlPill.background = roundedBg(cSurface(), 24f, if (etUrl.hasFocus()) accVisible() else cCardStroke(), if (etUrl.hasFocus()) 1.8f else 1.2f); btnRefresh.background = roundedBg(cSurface(), 20f, cCardStroke(), 1f); lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
         llFindBar.background = roundedBg(cSurface(), 0f, cCardStroke(), 1f); etFindQuery.setTextColor(textColor); etFindQuery.setHintTextColor(secColor); tvFindCount.setTextColor(secColor)
-        btnFindPrev.setTextColor(textColor); btnFindNext.setTextColor(textColor); btnFindClose.setColorFilter(secColor)
+        btnFindPrev.setTextColor(textColor); btnFindNext.setTextColor(textColor); btnFindClose.setColorFilter(textColor)
         llBottomDock.background = roundedBg(cSurface(), 26f, cCardStroke(), 1.2f); ivNewTab.background = gradientBg(accStart(), accEnd(), 14f)
         btnScrollTop.background = gradientBg(accStart(), accEnd(), 18f)
-        tvTabCount.background = roundedBg(cSurface(), 6f, accStart(), 1.8f); tvTabCount.setTextColor(Color.parseColor(accStart()))
-        etUrl.setTextColor(textColor); etUrl.setHintTextColor(secColor); btnQr.setColorFilter(Color.parseColor(accStart())); btnVoice.setColorFilter(Color.parseColor(accStart()))
+        tvTabCount.background = roundedBg(cSurface(), 6f, accVisible(), 1.8f); tvTabCount.setTextColor(Color.parseColor(accVisible()))
+        etUrl.setTextColor(textColor); etUrl.setHintTextColor(secColor); btnQr.setColorFilter(Color.parseColor(accVisible())); btnVoice.setColorFilter(Color.parseColor(accVisible()))
         btnBack.setColorFilter(mutedIconColor); btnForward.setColorFilter(mutedIconColor); btnRefresh.setColorFilter(mutedIconColor)
-        btnClearUrl.setColorFilter(secColor); btnHistory.setColorFilter(mutedIconColor); btnMenu.setColorFilter(mutedIconColor); ivNewTab.setColorFilter(Color.WHITE)
+        btnClearUrl.setColorFilter(textColor); btnHistory.setColorFilter(mutedIconColor); btnMenu.setColorFilter(mutedIconColor); ivNewTab.setColorFilter(Color.WHITE)
         val clip = ClipDrawable(gradientBg(accStart(), accEnd(), 2f), Gravity.START, ClipDrawable.HORIZONTAL)
         val ld = LayerDrawable(arrayOf(ColorDrawable(Color.TRANSPARENT), clip)); ld.setId(0, android.R.id.background); ld.setId(1, android.R.id.progress)
         progressBar.progressDrawable = ld
-        for (wv in tabs) { applyWebViewDarkAndDesktop(wv); if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv) }
+        updateNavButtons(); for (wv in tabs) { applyWebViewDarkAndDesktop(wv); if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv) }
     }
 
     private fun applyWebViewDarkAndDesktop(wv: WebView) {
@@ -1011,7 +1021,7 @@ class MainActivity : AppCompatActivity() {
         val glass = if (hasPhoto) "rgba(12,12,18,0.58)" else if (isDarkMode) "rgba(22,22,28,0.68)" else "rgba(255,255,255,0.74)"
         val glassStrong = if (hasPhoto) "rgba(18,18,26,0.76)" else if (isDarkMode) "rgba(26,26,34,0.84)" else "rgba(255,255,255,0.90)"
         val gridDot = if (isDarkMode) "rgba(255,255,255,0.08)" else "rgba(20,20,19,0.09)"
-        val a1 = accStart(); val bms = dbHelper.getAllBookmarks().take(6)
+        val a1 = accStart(); val a1Txt = accVisible(); val bms = dbHelper.getAllBookmarks().take(6)
 
         val wallCss = if (hasPhoto) {
             val b64 = Base64.encodeToString(customWallFile.readBytes(), Base64.NO_WRAP)
@@ -1049,7 +1059,7 @@ class MainActivity : AppCompatActivity() {
               .top-pills { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
               .ed-pill { background: $glassStrong; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid $border; color: $text; padding: 6px 12px; border-radius: 99px; font-size: 11px; font-weight: 700; }
               .hero-center { text-align: center; padding: 18px 16px 20px; border-radius: 24px; background: $glass; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid $border; margin-bottom: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.08); }
-              .ed-kicker { font-size: 10.5px; font-weight: 800; letter-spacing: 1.6px; text-transform: uppercase; color: $a1; margin-bottom: 4px; }
+              .ed-kicker { font-size: 10.5px; font-weight: 800; letter-spacing: 1.6px; text-transform: uppercase; color: $a1Txt; margin-bottom: 4px; }
               .ed-clk { font-size: 46px; font-weight: 800; letter-spacing: -1.8px; line-height: 1.05; }
               .ed-dt { font-size: 11.5px; font-weight: 600; color: $sub; margin-top: 4px; }
               .sbox { width: 100%; display: flex; align-items: center; background: $glassStrong; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1.5px solid $border; border-radius: 99px; padding: 5px 5px 5px 18px; margin-bottom: 20px; box-shadow: 0 8px 24px rgba(0,0,0,0.08); }
@@ -1068,7 +1078,7 @@ class MainActivity : AppCompatActivity() {
               .etile { text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; transition: transform .12s; }
               .etile:active { transform: scale(0.91); }
               .eico { width: 50px; height: 50px; border-radius: 17px; background: $glassStrong; border: 1px solid $border; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
-              .fav { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; }
+              ${if (isDarkMode) ".fav { width: 32px; height: 32px; padding: 4px; border-radius: 10px; background: rgba(255,255,255,0.92); object-fit: contain; }" else ".fav { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; }"}
               .fb { width: 50px; height: 50px; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 17px; }
               .elbl { font-size: 11px; font-weight: 600; max-width: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
               .ctabs { display: flex; gap: 8px; margin-bottom: 14px; overflow-x: auto; scrollbar-width: none; }
@@ -1082,7 +1092,7 @@ class MainActivity : AppCompatActivity() {
               .hero-h { color: #fff; font-size: 16.5px; font-weight: 700; line-height: 1.32; }
               .erow { display: flex; gap: 12px; align-items: center; padding: 12px; background: $glass; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid $border; border-radius: 18px; text-decoration: none; color: $text; }
               .erow-txt { flex: 1; min-width: 0; }
-              .erow-src { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; color: $a1; margin-bottom: 4px; }
+              .erow-src { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; color: $a1Txt; margin-bottom: 4px; }
               .erow-h { font-size: 13.5px; font-weight: 700; line-height: 1.38; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
               .erow-img { width: 88px; height: 70px; border-radius: 12px; object-fit: cover; flex-shrink: 0; background: $muted; }
               .nload { text-align: center; padding: 20px; font-size: 12px; color: $sub; background: $glass; border: 1px dashed $border; border-radius: 16px; }
@@ -2225,7 +2235,7 @@ class MainActivity : AppCompatActivity() {
         fun addSection(title: String) {
             box.addView(TextView(this).apply {
                 text = title; textSize = 10.5f; setTypeface(null, android.graphics.Typeface.BOLD)
-                letterSpacing = 0.08f; setTextColor(Color.parseColor(accStart()))
+                letterSpacing = 0.08f; setTextColor(Color.parseColor(accVisible()))
                 setPadding(dp(4f).toInt(), dp(8f).toInt(), 0, dp(6f).toInt())
             })
         }

@@ -492,7 +492,7 @@ public partial class MainWindow : Window
             .etile{{position:relative;z-index:2;cursor:pointer;text-decoration:none;color:{tx};display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;font-weight:600;transition:transform .15s}}
             .etile:hover{{transform:translateY(-3px)}}
             .eico{{width:48px;height:48px;border-radius:14px;background:{card};border:1px solid {br};display:flex;align-items:center;justify-content:center;overflow:hidden}}
-            .eico img{{width:24px;height:24px;border-radius:6px;object-fit:contain}}
+            .eico img{{width:30px;height:30px;padding:3px;border-radius:9px;background:rgba(255,255,255,0.92);object-fit:contain}}
             .fb{{width:48px;height:48px;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:17px}}
             .etile span{{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
             .ctabs{{display:flex;gap:22px;border-bottom:1px solid {br};margin-bottom:16px}}
