@@ -2649,7 +2649,7 @@ class MainActivity : AppCompatActivity() {
                     } catch (_: Exception) {}
                 }
 
-                val hasUpdate = tag.isNotBlank() && isNewer(tag, curVer)
+                val hasUpdate = tag.isNotBlank() && (isNewer(tag, curVer) || (remoteBuild > 0L && (remoteBuild + 10L) > curCode))
                 if (hasUpdate) {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread

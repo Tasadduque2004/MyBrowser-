@@ -23,7 +23,8 @@ namespace TasadduquesBrowser;
 
 public partial class MainWindow : Window
 {
-    private static readonly string AppVersion = typeof(MainWindow).Assembly.GetName().Version is Version v ? (v.Build > 0 ? $"{v.Major}.{v.Minor}.{v.Build}" : $"{v.Major}.{v.Minor}") : "5.7";
+    private static readonly string AppVersion = typeof(MainWindow).Assembly.GetName().Version is Version v ? (v.Build > 0 ? $"{v.Major}.{v.Minor}.{v.Build}" : $"{v.Major}.{v.Minor}") : "5.8";
+    private static readonly int AppBuild = typeof(MainWindow).Assembly.GetName().Version?.Revision ?? 0;
     private const string HomeUrl = "https://tasadduquebrowser.local/";
     private const string VersionJsonUrl = "https://tasadduque2004.github.io/MyBrowser-/version.json";
     private const string PcZipUrl = "https://tasadduque2004.github.io/MyBrowser-/Tasadduques-Browser-PC.zip";
@@ -804,8 +805,14 @@ public partial class MainWindow : Window
         try
         {
             var json = await _http.GetStringAsync($"{VersionJsonUrl}?t={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
-            var node = JsonNode.Parse(json); var remote = node?["pcVersion"]?.ToString() ?? node?["tag"]?.ToString() ?? "";
-            if (!string.IsNullOrEmpty(remote) && IsNewerVersion(remote, AppVersion)) ShowUpdateModal(remote);
+            var node = JsonNode.Parse(json);
+            var remote = node?["pcVersion"]?.ToString() ?? node?["tag"]?.ToString() ?? "";
+            int.TryParse(node?["pcBuild"]?.ToString(), out var remoteBuild);
+            if (!string.IsNullOrEmpty(remote) && (IsNewerVersion(remote, AppVersion) || (remoteBuild > 0 && AppBuild > 0 && remoteBuild > AppBuild)))
+            {
+                var lbl = (!IsNewerVersion(remote, AppVersion) && remoteBuild > 0) ? $"{remote} • Build #{remoteBuild}" : remote;
+                ShowUpdateModal(lbl);
+            }
             else if (manual) ShowToast($"✅ Latest version (v{AppVersion})!");
         } catch { if (manual) ShowToast("Update check failed"); }
     }
