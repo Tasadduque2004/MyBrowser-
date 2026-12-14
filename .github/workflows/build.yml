@@ -42,25 +42,8 @@ jobs:
           fi
 
       - name: Build APK
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          BASE_VER=$(grep 'versionName' app/build.gradle.kts | sed -E 's/.*"([0-9]+\.[0-9]+(\.[0-9]+)?)".*/\1/' | head -n1)
-          [ -z "$BASE_VER" ] && BASE_VER="5.7"
-          CUR_TAG=$(gh release view --json tagName -q .tagName 2>/dev/null || echo "v5.7")
-          CUR_VER=$(echo "$CUR_TAG" | sed -E 's/^[vV]//')
-          BASE_MM=$(echo "$BASE_VER" | awk -F. '{printf "%d.%d", $1, $2}')
-          CUR_MM=$(echo "$CUR_VER" | awk -F. '{printf "%d.%d", $1, $2}')
-          B_VAL=$(echo "$BASE_MM" | awk -F. '{printf "%d", $1*1000+$2}')
-          C_VAL=$(echo "$CUR_MM" | awk -F. '{printf "%d", $1*1000+$2}')
-          if [ "$B_VAL" -gt "$C_VAL" ]; then
-            NEXT_VER="$BASE_VER"
-          else
-            PATCH=$(echo "$CUR_VER" | awk -F. '{print ($3=="" ? 0 : $3)+1}')
-            NEXT_VER="${CUR_MM}.${PATCH}"
-          fi
-          echo "NEXT_VER=$NEXT_VER" >> $GITHUB_ENV
-          gradle $BUILD_TASK -PverName="$NEXT_VER"
+          gradle $BUILD_TASK
           cp "$APK_PATH" Tasadduques-Browser.apk
 
       - name: Upload APK Artifact
@@ -73,6 +56,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v${NEXT_VER}"
+          VER=$(grep 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' | head -n1)
+          [ -z "$VER" ] && VER="5.8"
+          TAG="v${VER}"
           gh release delete latest --yes 2>/dev/null || true
           (gh release upload "$TAG" Tasadduques-Browser.apk --clobber && gh release edit "$TAG" --notes "Automated release $TAG (Build #${{ github.run_number }})" --latest) || gh release create "$TAG" Tasadduques-Browser.apk --title "Tasadduque's Browser $TAG" --notes "Automated release $TAG (Build #${{ github.run_number }})" --latest
