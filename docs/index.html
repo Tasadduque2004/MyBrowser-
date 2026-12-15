@@ -3,17 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tasadduque's Browser — Fast, Private &amp; Beautiful Browser for Android &amp; PC</title>
-  <meta name="description" content="Download Tasadduque's Browser for Android (.apk) and Windows PC (.zip). Ad Shield, Fullscreen PDF Viewer, 4-Source Discover News, Custom Wallpapers &amp; Cloud Sync." />
+  <title>Tasadduque's Browser — Fast, Private &amp; Feature-Packed Browser for Android &amp; PC</title>
+  <meta name="description" content="Download Tasadduque's Browser for Android (.apk) and Windows PC (.zip). Ad Shield, Fingerprint App Lock, PiP Video, 1-Tap Translate, Page QR, 4-Source Discover News &amp; Cloud Sync." />
   <style>
     :root {
-      --bg: #F8FAFC; --surf: rgba(255,255,255,0.82); --card: #FFFFFF; --muted: #F1F5F9;
+      --bg: #F8FAFC; --surf: rgba(255,255,255,0.84); --card: #FFFFFF; --muted: #F1F5F9;
       --br: #E2E8F0; --tx: #0F172A; --sub: #475569; --acc: #E8502A; --acc2: #F97316;
       --pc: #059669; --pc2: #10B981; --ind: #6366F1; --sh: 0 18px 45px rgba(15,23,42,0.08);
       --glow: radial-gradient(circle at 12% 8%, rgba(232,80,42,0.16), transparent 40%), radial-gradient(circle at 86% 12%, rgba(99,102,241,0.18), transparent 42%), radial-gradient(circle at 50% 90%, rgba(16,185,129,0.12), transparent 46%);
     }
     body.dark {
-      --bg: #080A0F; --surf: rgba(20,23,32,0.84); --card: #131620; --muted: #1B202E;
+      --bg: #080A0F; --surf: rgba(20,23,32,0.86); --card: #131620; --muted: #1B202E;
       --br: #262C3D; --tx: #F8FAFC; --sub: #94A3B8; --sh: 0 22px 50px rgba(0,0,0,0.52);
       --glow: radial-gradient(circle at 12% 8%, rgba(232,80,42,0.22), transparent 42%), radial-gradient(circle at 86% 12%, rgba(99,102,241,0.24), transparent 42%), radial-gradient(circle at 50% 90%, rgba(16,185,129,0.14), transparent 46%);
     }
@@ -28,20 +28,18 @@
     .nav-links a:hover { color: var(--tx); }
     .theme-btn { background: var(--muted); border: 1px solid var(--br); color: var(--tx); padding: 6px 12px; border-radius: 99px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .nav-cta { background: linear-gradient(135deg, var(--acc), var(--acc2)); color: #fff !important; padding: 8px 17px; border-radius: 99px; font-weight: 700 !important; box-shadow: 0 6px 16px rgba(232,80,42,0.30); }
-    .wrap { max-width: 1160px; margin: 0 auto; padding: 44px 20px; }
+    .wrap { max-width: 1160px; margin: 0 auto; padding: 42px 20px; }
 
-    /* Hero */
     .hero { display: grid; grid-template-columns: 1.08fr 0.92fr; gap: 46px; align-items: center; }
-    .kicker { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--acc); background: rgba(232,80,42,0.10); border: 1px solid rgba(232,80,42,0.24); padding: 6px 14px; border-radius: 99px; margin-bottom: 18px; }
+    .kicker { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--acc); background: rgba(232,80,42,0.10); border: 1px solid rgba(232,80,42,0.24); padding: 6px 14px; border-radius: 99px; margin-bottom: 16px; }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 0 4px rgba(232,80,42,0.22); animation: pulse 2s infinite; }
     @keyframes pulse { 0%,100%{transform:scale(1);opacity:1} 50%{transform:scale(1.25);opacity:0.75} }
-    h1 { font-size: 52px; line-height: 1.06; font-weight: 900; letter-spacing: -1.8px; margin-bottom: 16px; }
+    h1 { font-size: 52px; line-height: 1.06; font-weight: 900; letter-spacing: -1.8px; margin-bottom: 14px; }
     h1 span { background: linear-gradient(125deg, var(--acc), #EC4899, var(--ind)); background-size: 200% auto; -webkit-background-clip: text; -webkit-text-fill-color: transparent; animation: gradMove 5s ease infinite; }
     @keyframes gradMove { 0%,100%{background-position:0% 50%} 50%{background-position:100% 50%} }
-    .sub { font-size: 16.5px; color: var(--sub); margin-bottom: 26px; max-width: 530px; }
+    .sub { font-size: 16px; color: var(--sub); margin-bottom: 22px; max-width: 540px; }
 
-    /* Download Hub */
-    .dl-hub { background: var(--surf); backdrop-filter: blur(22px); border: 1px solid var(--br); border-radius: 24px; padding: 18px; margin-bottom: 18px; box-shadow: var(--sh); }
+    .dl-hub { background: var(--surf); backdrop-filter: blur(22px); border: 1px solid var(--br); border-radius: 24px; padding: 18px; margin-bottom: 16px; box-shadow: var(--sh); }
     .dl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .dl-card { background: var(--card); border: 1px solid var(--br); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 10px; transition: transform .2s, border-color .2s, box-shadow .2s; }
     .dl-card:hover { transform: translateY(-3px); border-color: var(--acc); box-shadow: 0 12px 28px rgba(232,80,42,0.10); }
@@ -56,15 +54,17 @@
     .dl-btn.pc { background: linear-gradient(135deg, var(--pc), var(--pc2)); box-shadow: 0 8px 20px rgba(16,185,129,0.26); }
     .qr-box { margin-top: 12px; padding: 12px 14px; border-radius: 16px; background: var(--card); border: 1px solid var(--br); display: flex; align-items: center; gap: 14px; }
     .qr-box img { width: 72px; height: 72px; border-radius: 10px; background: #fff; padding: 4px; border: 1px solid var(--br); flex-shrink: 0; }
-    .dl-foot { display: flex; justify-content: space-between; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--br); font-size: 12px; color: var(--sub); flex-wrap: wrap; gap: 8px; }
+    .latest-note { margin-top: 10px; padding: 9px 13px; border-radius: 12px; background: var(--muted); border: 1px solid var(--br); font-size: 12px; color: var(--sub); display: flex; align-items: center; gap: 8px; }
+    .latest-note b { color: var(--acc); font-weight: 800; white-space: nowrap; }
+    .dl-foot { display: flex; justify-content: space-between; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--br); font-size: 12px; color: var(--sub); flex-wrap: wrap; gap: 8px; }
     .trust { display: flex; flex-wrap: wrap; gap: 18px; font-size: 12.5px; color: var(--sub); font-weight: 600; }
     .trust span { color: var(--pc); margin-right: 4px; font-weight: 900; }
 
-    /* Interactive Live Preview Stage */
+    /* Interactive Preview */
     .stage { display: flex; flex-direction: column; align-items: center; width: 100%; }
     .phone-wrap { position: relative; padding: 12px; }
-    .phone-glow { position: absolute; inset: 20px; border-radius: 44px; background: linear-gradient(135deg, rgba(232,80,42,0.32), rgba(99,102,241,0.32)); filter: blur(32px); z-index: 0; transition: background .4s; }
-    .phone { position: relative; z-index: 1; width: 282px; height: 536px; border-radius: 38px; border: 6px solid #1E293B; background: #F8FAFC; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 30px 70px rgba(15,23,42,0.26); transition: all .3s; }
+    .phone-glow { position: absolute; inset: 20px; border-radius: 44px; background: linear-gradient(135deg, rgba(232,80,42,0.32), rgba(99,102,241,0.32)); filter: blur(32px); z-index: 0; }
+    .phone { position: relative; z-index: 1; width: 282px; height: 536px; border-radius: 38px; border: 6px solid #1E293B; background: #F8FAFC; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 30px 70px rgba(15,23,42,0.26); }
     .phone.dark { background: #090B10; border-color: #27272A; }
     .p-notch { width: 86px; height: 18px; background: #1E293B; border-radius: 0 0 12px 12px; margin: 0 auto; }
     .p-top { padding: 8px 10px; display: flex; gap: 6px; align-items: center; }
@@ -100,17 +100,17 @@
     .stat-num { font-size: 26px; font-weight: 900; letter-spacing: -0.8px; background: linear-gradient(135deg, var(--acc), var(--ind)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
     .stat-lbl { font-size: 12.5px; color: var(--sub); font-weight: 600; margin-top: 2px; }
 
-    /* Bento Features */
+    /* Complete Bento Features */
     .sec-head { margin: 56px 0 24px; display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
     .sec-head h2 { font-size: 32px; font-weight: 900; letter-spacing: -0.8px; }
     .sec-head p { color: var(--sub); font-size: 14.5px; }
     .bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
     .b-card { cursor: pointer; background: var(--card); border: 1px solid var(--br); border-radius: 22px; padding: 22px; box-shadow: 0 8px 24px rgba(15,23,42,0.04); transition: transform .2s, border-color .2s; display: flex; flex-direction: column; justify-content: space-between; }
     .b-card:hover { transform: translateY(-4px); border-color: var(--acc); }
-    .b-card.wide { grid-column: span 2; display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; align-items: center; }
+    .b-card.wide { grid-column: span 2; display: grid; grid-template-columns: 1.12fr 0.88fr; gap: 18px; align-items: center; }
     .b-ico { width: 42px; height: 42px; border-radius: 12px; background: rgba(232,80,42,0.12); color: var(--acc); display: flex; align-items: center; justify-content: center; font-size: 20px; margin-bottom: 12px; }
     .b-tag { font-size: 10.5px; font-weight: 800; letter-spacing: 0.9px; color: var(--acc); text-transform: uppercase; margin-bottom: 4px; }
-    .b-card h3 { font-size: 18px; font-weight: 800; margin-bottom: 6px; letter-spacing: -0.3px; }
+    .b-card h3 { font-size: 17.5px; font-weight: 800; margin-bottom: 6px; letter-spacing: -0.3px; }
     .b-card p { font-size: 13.5px; color: var(--sub); }
     .b-widget { background: var(--muted); border: 1px solid var(--br); border-radius: 16px; padding: 14px; }
     .swatches { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 10px; }
@@ -140,7 +140,7 @@
 
     .modal-bg { display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.65); backdrop-filter: blur(8px); z-index: 100; align-items: center; justify-content: center; padding: 18px; }
     .modal-bg.open { display: flex; }
-    .modal { background: var(--card); border: 1px solid var(--br); border-radius: 22px; max-width: 420px; width: 100%; padding: 24px; box-shadow: 0 24px 55px rgba(0,0,0,0.3); }
+    .modal { background: var(--card); border: 1px solid var(--br); border-radius: 22px; max-width: 440px; width: 100%; padding: 24px; box-shadow: 0 24px 55px rgba(0,0,0,0.3); }
     .modal h3 { font-size: 18px; margin-bottom: 8px; }
     .modal ol { padding-left: 18px; margin: 12px 0 18px; color: var(--sub); font-size: 13.5px; }
     .modal li { margin-bottom: 8px; }
@@ -166,7 +166,10 @@
     <div class="nav-in">
       <a class="brand" href="#"><div class="b-mark">T</div>Tasadduque's Browser</a>
       <div class="nav-links">
-        <a href="#features">Features</a><a href="#sync">Sync</a><a href="#install" onclick="openInfo('install');return false;">Install</a><a href="#faq" onclick="openInfo('faq');return false;">FAQ</a><a href="privacy.html" onclick="openInfo('privacy');return false;">Privacy</a>
+        <a href="#features">Features</a><a href="#sync">Sync</a>
+        <a href="#install" onclick="openInfo('install');return false;">Install</a>
+        <a href="#faq" onclick="openInfo('faq');return false;">FAQ</a>
+        <a href="privacy.html" onclick="openInfo('privacy');return false;">Privacy</a>
         <button id="themeBtn" class="theme-btn" onclick="toggleSiteTheme()">🌙 Dark</button>
         <a class="nav-cta" href="#download">Download</a>
       </div>
@@ -178,7 +181,7 @@
       <div>
         <div class="kicker"><span class="dot"></span><span id="verTag">OFFICIAL RELEASE v5.8 • ANDROID &amp; WINDOWS PC</span></div>
         <h1>Fast. Private.<br/><span>Designed to Love.</span></h1>
-        <p class="sub">A lightweight, ad-free browser crafted for Android &amp; Windows PC. Built-in Ad Shield, Fingerprint App Lock, PiP Video, 1-Tap Translate, Page QR, 4-Source News &amp; Custom Quick Access.</p>
+        <p class="sub">A clean, powerful browser for Android &amp; Windows PC. Built-in Ad Shield, Fingerprint App Lock, PiP Floating Video, 1-Tap Translate, Offline Page QR, 4-Source Discover News &amp; Cloud Sync.</p>
 
         <div class="dl-hub">
           <div class="dl-grid">
@@ -202,9 +205,14 @@
             </div>
           </div>
 
+          <div class="latest-note">
+            <b>✨ LATEST</b>
+            <span id="latestNote">App Lock, PiP Video, 1-Tap Translate, Page QR, Lite Mode &amp; Custom Quick Access</span>
+          </div>
+
           <div class="dl-foot">
             <span>Updated: <strong id="dlDate">Latest Build</strong></span>
-            <span>⚡ 1-Tap Auto-Update built in</span>
+            <span>⚡ Auto-synced &amp; 1-Tap Built-In Updates</span>
           </div>
         </div>
 
@@ -245,7 +253,7 @@
               </div>
               <div style="height:105px;border-radius:14px;background:linear-gradient(to top,#0F172A 15%,#334155);padding:10px;display:flex;flex-direction:column;justify-content:flex-end">
                 <span id="pBadge" style="font-size:7.5px;font-weight:800;background:#E8502A;color:#fff;align-self:flex-start;padding:2px 7px;border-radius:99px;margin-bottom:4px">THE HINDU • BBC • TOI</span>
-                <span style="color:#fff;font-size:10px;font-weight:700;line-height:1.3">4-Source Discover News, Custom Wallpapers &amp; AMOLED</span>
+                <span style="color:#fff;font-size:10px;font-weight:700;line-height:1.3">App Lock, PiP Video, 1-Tap Translate &amp; Custom Quick Access</span>
               </div>
             </div>
             <div class="p-dock"><span>◀</span><span>▶</span><span id="pPlus" class="p-plus">+</span><span id="pTab" style="border:1.5px solid #E8502A;color:#E8502A;padding:0 5px;border-radius:5px;font-size:10px;font-weight:800">2</span><span>🕒</span><span>⋮</span></div>
@@ -283,43 +291,54 @@
 
     <section class="stats reveal">
       <div class="stat-card"><div class="stat-num">40+</div><div class="stat-lbl">Ad Networks Blocked</div></div>
-      <div class="stat-card"><div class="stat-num">4 Sources</div><div class="stat-lbl">Live Discover News</div></div>
-      <div class="stat-card"><div class="stat-num">~8 MB</div><div class="stat-lbl">Ultra-Light Android APK</div></div>
+      <div class="stat-card"><div class="stat-num">4 Sources</div><div class="stat-lbl">Fresh Discover News</div></div>
+      <div class="stat-card"><div class="stat-num">Biometric</div><div class="stat-lbl">Fingerprint / PIN Lock</div></div>
       <div class="stat-card"><div class="stat-num">Phone + PC</div><div class="stat-lbl">Synced &amp; Auto-Updated</div></div>
     </section>
 
     <section id="features" class="reveal">
-      <div class="sec-head"><h2>Everything You Need. Zero Bloat.</h2><p>Clean Chrome/Edge-inspired controls built for speed and comfort.</p></div>
+      <div class="sec-head"><h2>Everything Built Right In.</h2><p>Tap any feature card to inspect details — zero bloat, all speed.</p></div>
       <div class="bento">
         <div class="b-card wide" onclick="openInfo('shield')">
           <div>
-            <div class="b-ico">🛡️</div><div class="b-tag">PRIVACY SHIELD</div>
+            <div class="b-ico">🛡️</div><div class="b-tag">PRIVACY &amp; SECURITY</div>
             <h3>Ad Shield, App Lock &amp; Lite Mode</h3>
-            <p>Blocks 40+ ad networks &amp; trackers, secures your browser with Fingerprint/PIN App Lock, and skips heavy images in Lite Data Saver mode.</p>
+            <p>Block 40+ ad networks, lock your browser with your Fingerprint or Device PIN, and skip heavy images in Lite Data Saver mode.</p>
           </div>
           <div class="b-widget">
-            <div style="font-size:11px;font-weight:800;color:var(--sub);margin-bottom:8px">LIVE SHIELD STATUS</div>
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:10px;background:var(--card);border-radius:12px;border:1px solid var(--br);margin-bottom:8px">
-              <span style="font-weight:700;font-size:13px">AdBlock Shield</span>
-              <span style="background:var(--pc);color:#fff;font-size:10.5px;font-weight:800;padding:3px 10px;border-radius:99px">ACTIVE</span>
+            <div style="font-size:11px;font-weight:800;color:var(--sub);margin-bottom:8px">PRIVACY CONTROLS</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--card);border-radius:10px;border:1px solid var(--br);margin-bottom:6px">
+              <span style="font-weight:700;font-size:12.5px">AdBlock Shield</span>
+              <span style="background:var(--pc);color:#fff;font-size:10px;font-weight:800;padding:2px 9px;border-radius:99px">ON</span>
             </div>
-            <div style="font-size:12px;color:var(--sub)">AdBlock + Biometric App Lock + Lite Mode.</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--card);border-radius:10px;border:1px solid var(--br)">
+              <span style="font-weight:700;font-size:12.5px">Fingerprint / PIN Lock</span>
+              <span style="background:var(--acc);color:#fff;font-size:10px;font-weight:800;padding:2px 9px;border-radius:99px">READY</span>
+            </div>
           </div>
+        </div>
+
+        <div class="b-card" onclick="openInfo('pip')">
+          <div><div class="b-ico">📺</div><div class="b-tag">MULTITASKING</div><h3>Picture-in-Picture Video</h3><p>Pop out YouTube &amp; web videos into a floating mini-player when leaving or tapping PiP in the menu.</p></div>
         </div>
 
         <div class="b-card" onclick="openInfo('pdf')">
-          <div><div class="b-ico" data-feat="pdf">📄</div><div class="b-tag">DOCUMENTS</div><h3>Fullscreen PDF Viewer</h3><p>Open web &amp; portal PDFs smoothly right inside the browser, or export any webpage as PDF.</p></div>
+          <div><div class="b-ico">📄</div><div class="b-tag">DOCUMENTS</div><h3>Fullscreen PDF Viewer</h3><p>Open web &amp; portal PDFs smoothly inside the browser, or export any webpage directly as PDF.</p></div>
+        </div>
+
+        <div class="b-card" onclick="openInfo('translate')">
+          <div><div class="b-ico">🌐</div><div class="b-tag">LANGUAGE</div><h3>1-Tap Page Translate</h3><p>Instantly translate any webpage into Hindi, English, Urdu, Arabic, or Spanish right from the menu.</p></div>
         </div>
 
         <div class="b-card" onclick="openInfo('news')">
-          <div><div class="b-ico">📰</div><div class="b-tag">DISCOVER FEED</div><h3>Fresh 4-Source News</h3><p>Latest 48h stories from Times of India, The Hindu, Indian Express &amp; BBC across Top, Tech, Sports &amp; Business.</p></div>
+          <div><div class="b-ico">📰</div><div class="b-tag">DISCOVER FEED</div><h3>Fresh 4-Source News</h3><p>Latest 48h stories from Times of India, The Hindu, Indian Express &amp; BBC across 4 categories.</p></div>
         </div>
 
         <div class="b-card wide" onclick="openInfo('themes')">
           <div>
             <div class="b-ico">🎨</div><div class="b-tag">PERSONALIZATION</div>
             <h3>Custom Colours, Gallery Wallpapers &amp; AMOLED</h3>
-            <p>Choose from 8 Accent colours or enter any custom Hex color. Pick from 6 preset wallpapers or upload your own photo from Gallery.</p>
+            <p>8 Accent colours + Custom Hex picker, 6 wallpapers or your own Phone Gallery Photo, Pure AMOLED Black &amp; Custom Quick Access pinning.</p>
           </div>
           <div class="b-widget">
             <div style="font-size:11px;font-weight:800;color:var(--sub)">TRY ACCENT COLOUR</div>
@@ -331,8 +350,12 @@
               <div class="sw" style="background:#F43F5E" onclick="event.stopPropagation();setAccent('#BE123C','#F43F5E')"></div>
               <div class="sw" style="background:#14B8A6" onclick="event.stopPropagation();setAccent('#0F766E','#14B8A6')"></div>
             </div>
-            <div style="font-size:11.5px;color:var(--sub);margin-top:8px">Tap a colour to preview it on the page!</div>
+            <div style="font-size:11.5px;color:var(--sub);margin-top:8px">Tap a dot to preview accent colour live!</div>
           </div>
+        </div>
+
+        <div class="b-card" onclick="openInfo('qrtools')">
+          <div><div class="b-ico">📲</div><div class="b-tag">SMART TOOLS</div><h3>QR Scanner, Page QR &amp; Clipboard Pill</h3><p>Scan QR codes, generate offline QR for any link, use Voice Search, or open copied links in 1 tap.</p></div>
         </div>
       </div>
     </section>
@@ -340,17 +363,19 @@
     <section id="sync" class="sync-banner reveal">
       <div>
         <h2>One Browser. Phone &amp; PC Together.</h2>
-        <p>Use Guest Mode for pure local browsing, or sign in once to sync your History and Bookmarks seamlessly between your Android phone and Windows PC.</p>
+        <p>Browse locally in Guest Mode, or sign in once to sync History &amp; Bookmarks between Android and Windows PC—plus Quick Notes, Swipe Tabs, Custom Quick Access &amp; Offline Retry Page.</p>
         <div class="sync-pills">
-          <span class="sync-pill">✓ QR &amp; Voice Search</span>
-          <span class="sync-pill">✓ Swipe Tabs</span>
-          <span class="sync-pill">✓ Quick Notes</span>
-          <span class="sync-pill">✓ Custom Offline Retry</span>
+          <span class="sync-pill">✓ Custom Quick Access</span>
+          <span class="sync-pill">✓ Clipboard Link Pill</span>
+          <span class="sync-pill">✓ 1-Tap Translate</span>
+          <span class="sync-pill">✓ PiP Floating Video</span>
+          <span class="sync-pill">✓ Offline Retry Page</span>
+          <span class="sync-pill">✓ Quick Notes &amp; Swipe Tabs</span>
         </div>
       </div>
       <div class="sync-card">
         <div style="font-weight:800;font-size:14px;margin-bottom:8px">⚡ 1-Tap Built-In Updates</div>
-        <div style="color:#CBD5E1;line-height:1.5">Both Phone and PC automatically check for new builds and update with one tap—no need to manually revisit the download page every time.</div>
+        <div style="color:#CBD5E1;line-height:1.5">Both Phone and PC automatically detect new builds and update cleanly inside the app—and this site updates itself automatically on every release!</div>
       </div>
     </section>
 
@@ -359,7 +384,7 @@
       <div class="steps">
         <div class="step-card"><div class="step-num">STEP 01</div><h3>Download</h3><p>Tap <strong>Download APK</strong> (or scan the QR) on Android, or <strong>Download for PC</strong> on Windows 10/11.</p></div>
         <div class="step-card"><div class="step-num">STEP 02</div><h3>Install / Unzip</h3><p><strong>Android:</strong> Allow "Install unknown apps".<br/><strong>PC:</strong> Extract zip &rarr; <em>More info &rarr; Run anyway</em> once.</p></div>
-        <div class="step-card"><div class="step-num">STEP 03</div><h3>Start Browsing</h3><p>Pick <strong>Guest Mode</strong> or <strong>Sign In</strong>. Enjoy custom themes, ad blocking &amp; auto-updates!</p></div>
+        <div class="step-card"><div class="step-num">STEP 03</div><h3>Start Browsing</h3><p>Pick <strong>Guest Mode</strong> or <strong>Sign In</strong>. Enjoy App Lock, PiP Video, Themes &amp; auto-updates!</p></div>
       </div>
     </section>
 
@@ -377,6 +402,19 @@
 
   <div id="dlModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
     <div class="modal"><h3 id="mTitle">⬇️ Download Started</h3><ol id="mSteps"></ol><button class="m-close" onclick="document.getElementById('dlModal').classList.remove('open')">Got it</button></div>
+  </div>
+
+  <div id="infoModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="modal" style="max-width:480px;max-height:82vh;overflow-y:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 id="infoTitle" style="margin:0;font-size:19px;font-weight:800;">Details</h3>
+        <button onclick="document.getElementById('infoModal').classList.remove('open')" style="background:var(--muted);border:1px solid var(--br);color:var(--tx);width:32px;height:32px;border-radius:99px;font-weight:800;cursor:pointer;">✕</button>
+      </div>
+      <div id="infoBody" style="font-size:13.5px;color:var(--sub);line-height:1.6;"></div>
+      <div id="infoActions" style="margin-top:16px;display:flex;gap:8px;">
+        <button class="m-close" onclick="document.getElementById('infoModal').classList.remove('open')">Close</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -417,35 +455,10 @@
       setTimeout(function(){ document.getElementById("dlModal").classList.add("open"); }, 350);
     }
 
-    var obs = new IntersectionObserver(function(entries){ entries.forEach(function(en){ if(en.isIntersecting) en.target.classList.add("show"); }); }, { threshold: 0.12 });
-    document.querySelectorAll(".reveal").forEach(function(el){ obs.observe(el); });
-
-    fetch("version.json?t=" + Date.now()).then(function(r){ return r.json(); }).then(function(d){
-      if(!d) return;
-      if(d.tag){ document.getElementById("apkVer").innerText=d.tag; document.getElementById("verTag").innerText="OFFICIAL RELEASE "+d.tag+" • ANDROID & WINDOWS PC"; }
-      if(d.apkSize) document.getElementById("apkSize").innerText=d.apkSize;
-      if(d.pcVersion) document.getElementById("pcVer").innerText="v"+d.pcVersion;
-      if(d.pcSize) document.getElementById("pcSize").innerText=d.pcSize;
-      if(d.date) document.getElementById("dlDate").innerText=d.date;
-    }).catch(function(){});
-  </script>
-  <div id="infoModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
-    <div class="modal" style="max-width:480px;max-height:82vh;overflow-y:auto;">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <h3 id="infoTitle" style="margin:0;font-size:19px;font-weight:800;">Details</h3>
-        <button onclick="document.getElementById('infoModal').classList.remove('open')" style="background:var(--muted);border:1px solid var(--br);color:var(--tx);width:32px;height:32px;border-radius:99px;font-weight:800;cursor:pointer;">✕</button>
-      </div>
-      <div id="infoBody" style="font-size:13.5px;color:var(--sub);line-height:1.6;"></div>
-      <div id="infoActions" style="margin-top:16px;display:flex;gap:8px;">
-        <button class="m-close" onclick="document.getElementById('infoModal').classList.remove('open')">Close</button>
-      </div>
-    </div>
-  </div>
-  <script>
     var INFO_DATA = {
       privacy: {
         t: "🔒 Privacy Policy",
-        b: "<p style='margin-bottom:10px'><strong>Zero Tracking &amp; Local First:</strong> Tasadduque's Browser runs cleanly in Guest Mode by default—your history, bookmarks, notes, and downloads stay strictly on your device.</p><p style='margin-bottom:10px'><strong>Built-in Ad Shield:</strong> Major ad networks and tracker scripts are blocked locally before pages load.</p><p><strong>Optional Cloud Sync:</strong> Only if you choose to sign in with Email, your history &amp; bookmarks sync securely with your Firebase account.</p>",
+        b: "<p style='margin-bottom:10px'><strong>Zero Tracking &amp; Local First:</strong> Tasadduque's Browser runs cleanly in Guest Mode by default—your history, bookmarks, notes, and downloads stay strictly on your device.</p><p style='margin-bottom:10px'><strong>App Lock &amp; Ad Shield:</strong> Secure the browser with your Fingerprint/PIN, and block 40+ ad &amp; tracker networks automatically.</p><p><strong>Optional Cloud Sync:</strong> Only if you sign in with Email, history &amp; bookmarks sync securely with your Firebase account.</p>",
         link: "privacy.html", linkTxt: "Full Page"
       },
       faq: {
@@ -458,19 +471,31 @@
       },
       shield: {
         t: "🛡️ Ad Shield, App Lock & Lite Mode",
-        b: "<p style='margin-bottom:10px'>Blocks 40+ ad networks, protects your browser with Fingerprint/Device PIN App Lock, and saves mobile data in Lite Mode.</p><p>Control all three anytime from Settings with clean slider switches.</p>"</p>"
+        b: "<p style='margin-bottom:10px'>Blocks 40+ ad networks, protects your browser with Fingerprint or Device PIN App Lock, and skips heavy images in Lite Data Saver mode.</p><p>Control all three anytime inside Settings with clean slider switches.</p>"
+      },
+      pip: {
+        t: "📺 Picture-in-Picture (PiP) Video",
+        b: "<p style='margin-bottom:10px'>Keep watching videos in a compact floating window while switching to other apps.</p><p>Fullscreen videos enter PiP automatically when you go Home, or tap <em>Floating Video (PiP)</em> anytime in the menu!</p>"
       },
       pdf: {
         t: "📄 Fullscreen PDF Viewer",
-        b: "<p style='margin-bottom:10px'>Open college notices, forms, and online PDFs directly inside a smooth fullscreen PDF viewer—no external app required.</p><p>You can also save any PDF to Downloads or export any webpage as a PDF in one tap.</p>"
+        b: "<p style='margin-bottom:10px'>Open college notices, forms, and online PDFs directly inside a smooth fullscreen PDF viewer—no external app required.</p><p>Save any PDF to Downloads or export any webpage as PDF in one tap.</p>"
+      },
+      translate: {
+        t: "🌐 1-Tap Page Translate",
+        b: "<p style='margin-bottom:10px'>Read any webpage in your preferred language! Open Menu &rarr; <strong>Translate Page</strong> and pick Hindi, English, Urdu, Arabic, or Spanish.</p>"
       },
       news: {
         t: "📰 4-Source Discover Feed",
-        b: "<p style='margin-bottom:10px'>Stay updated with fresh stories from <strong>Times of India, The Hindu, Indian Express &amp; BBC</strong> across Top, Tech, Sports, and Business.</p><p>Stale stories older than 48 hours are filtered out automatically, or you can hide Discover anytime.</p>"
+        b: "<p style='margin-bottom:10px'>Fresh stories from <strong>Times of India, The Hindu, Indian Express &amp; BBC</strong> across Top, Tech, Sports, and Business.</p><p>Articles older than 48 hours are filtered out automatically, or hide Discover anytime.</p>"
       },
       themes: {
-        t: "🎨 Personalization & AMOLED",
-        b: "<p style='margin-bottom:10px'>Make the browser truly yours: pick from <strong>8 Accent Colours</strong> or type any custom Hex color, switch between <strong>Paper Light, Obsidian Dark &amp; AMOLED Pure Black</strong>.</p><p>Choose from 6 built-in Home Wallpapers or upload your own photo from your Phone Gallery!</p>"
+        t: "🎨 Wallpapers, Colours & Quick Access",
+        b: "<p style='margin-bottom:10px'>Pick from <strong>8 Accent Colours</strong> or enter any custom Hex code, switch between <strong>Paper Light, Obsidian Dark &amp; AMOLED Pure Black</strong>, and set any of 6 Wallpapers or your own <strong>Gallery Photo</strong>.</p><p>Tap <strong>✎ EDIT</strong> on Quick Access to pin your favorite 8 shortcuts!</p>"
+      },
+      qrtools: {
+        t: "📲 QR Scanner, Page QR & Clipboard Pill",
+        b: "<p style='margin-bottom:10px'>Scan QR codes, speak to search with Voice, or tap <strong>Show Page QR</strong> in the menu to generate an instant offline QR code for any webpage.</p><p>Plus, copied links automatically appear in a 1-tap <em>Open</em> pill when you open the browser!</p>"
       }
     };
     function openInfo(key){
@@ -482,6 +507,19 @@
       document.getElementById("infoModal").classList.add("open");
     }
     document.addEventListener("keydown", function(e){ if(e.key==="Escape"){ document.getElementById("infoModal").classList.remove("open"); document.getElementById("dlModal").classList.remove("open"); } });
+
+    var obs = new IntersectionObserver(function(entries){ entries.forEach(function(en){ if(en.isIntersecting) en.target.classList.add("show"); }); }, { threshold: 0.12 });
+    document.querySelectorAll(".reveal").forEach(function(el){ obs.observe(el); });
+
+    fetch("version.json?t=" + Date.now()).then(function(r){ return r.json(); }).then(function(d){
+      if(!d) return;
+      if(d.tag){ document.getElementById("apkVer").innerText=d.tag; document.getElementById("verTag").innerText="OFFICIAL RELEASE "+d.tag+" • ANDROID & WINDOWS PC"; }
+      if(d.apkSize) document.getElementById("apkSize").innerText=d.apkSize;
+      if(d.pcVersion) document.getElementById("pcVer").innerText="v"+d.pcVersion;
+      if(d.pcSize) document.getElementById("pcSize").innerText=d.pcSize;
+      if(d.date) document.getElementById("dlDate").innerText=d.date;
+      if(d.notes) document.getElementById("latestNote").innerText=d.notes;
+    }).catch(function(){});
   </script>
 </body>
 </html>

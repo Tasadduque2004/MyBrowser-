@@ -26,6 +26,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 10
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -40,11 +42,11 @@ jobs:
           if gh release download pc-latest --pattern "Tasadduques-Browser-PC.exe" -D _pc_tmp; then
             (cd _pc_tmp && zip -9 ../_site/Tasadduques-Browser-PC.zip Tasadduques-Browser-PC.exe)
           fi
-          TAG=$(gh release view --json tagName -q .tagName || echo "v3.7")
+          TAG=$(gh release view --json tagName -q .tagName || echo "v5.8")
           BUILD_NUM=$(gh release view --json body -q .body | sed -nE 's/.*Build #([0-9]+).*/\1/p' | head -n1 || echo "0")
           [ -z "$BUILD_NUM" ] && BUILD_NUM=0
           PC_VER=$(gh release view pc-latest --json body -q .body 2>/dev/null | sed -nE 's/.*v([0-9]+(\.[0-9]+)+).*/\1/p' | head -n1)
-          if [ -z "$PC_VER" ]; then PC_VER=$(grep '<Version>' pc/TasadduquesBrowser.csproj | sed -E 's/.*>([^<]+)<.*/\1/' || echo "5.7"); fi
+          if [ -z "$PC_VER" ]; then PC_VER=$(grep '<Version>' pc/TasadduquesBrowser.csproj | sed -E 's/.*>([^<]+)<.*/\1/' || echo "5.8"); fi
           PC_BUILD=$(gh release view pc-latest --json body -q .body 2>/dev/null | sed -nE 's/.*Build #([0-9]+).*/\1/p' | head -n1 || echo "0")
           [ -z "$PC_BUILD" ] && PC_BUILD=0
           APK_SIZE="8.0 MB"; PC_SIZE="25.0 MB"
@@ -54,7 +56,9 @@ jobs:
           fi
           if [ -f "_site/Tasadduques-Browser-PC.zip" ]; then PC_B=$(stat -c%s "_site/Tasadduques-Browser-PC.zip"); PC_SIZE=$(awk "BEGIN {printf \"%.1f MB\", $PC_B/1048576}"); fi
           DATE_STR=$(TZ="Asia/Kolkata" date +"%d %b %Y")
-          printf '{"tag":"%s","build":%s,"apkSize":"%s","pcVersion":"%s","pcBuild":%s,"pcSize":"%s","date":"%s"}\n' "$TAG" "$BUILD_NUM" "$APK_SIZE" "$PC_VER" "$PC_BUILD" "$PC_SIZE" "$DATE_STR" > _site/version.json
+          LAST_NOTE=$(git log -1 --pretty=format:%s -- app/ pc/ | tr -d '\r\n' | sed 's/\\/\\\\/g; s/"/\\"/g' | cut -c1-120)
+          [ -z "$LAST_NOTE" ] && LAST_NOTE="Latest stability & feature update"
+          printf '{"tag":"%s","build":%s,"apkSize":"%s","pcVersion":"%s","pcBuild":%s,"pcSize":"%s","date":"%s","notes":"%s"}\n' "$TAG" "$BUILD_NUM" "$APK_SIZE" "$PC_VER" "$PC_BUILD" "$PC_SIZE" "$DATE_STR" "$LAST_NOTE" > _site/version.json
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
