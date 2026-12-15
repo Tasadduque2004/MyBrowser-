@@ -2415,12 +2415,12 @@ class MainActivity : AppCompatActivity() {
         btnZMinus.setOnClickListener {
             textZoomPercent = (textZoomPercent - 10).coerceAtLeast(70)
             getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("text_zoom", textZoomPercent).apply()
-            for (wv in tabs) wv.settings.textZoom = textZoomPercent; settings.loadsImagesAutomatically = !isLiteMode; settings.blockNetworkImage = isLiteMode; tvZoomLbl.text = "Text Size: $textZoomPercent%"
+            for (wv in tabs) wv.settings.textZoom = textZoomPercent; tvZoomLbl.text = "Text Size: $textZoomPercent%"
         }
         btnZPlus.setOnClickListener {
             textZoomPercent = (textZoomPercent + 10).coerceAtMost(160)
             getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("text_zoom", textZoomPercent).apply()
-            for (wv in tabs) wv.settings.textZoom = textZoomPercent; settings.loadsImagesAutomatically = !isLiteMode; settings.blockNetworkImage = isLiteMode; tvZoomLbl.text = "Text Size: $textZoomPercent%"
+            for (wv in tabs) wv.settings.textZoom = textZoomPercent; tvZoomLbl.text = "Text Size: $textZoomPercent%"
         }
         zoomRow.addView(tvZoomLbl); zoomRow.addView(btnZMinus); zoomRow.addView(btnZPlus); box.addView(zoomRow)
 

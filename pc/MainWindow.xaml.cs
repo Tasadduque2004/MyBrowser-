@@ -521,7 +521,7 @@ public partial class MainWindow : Window
                     <div class='acts'><div class='ed-pill'>SHIELD &bull; {_blockedAds}</div><button class='ed-pill' onclick=""chrome.webview.postMessage('open_notes')"">📝 NOTES</button></div>
                 </div>
                 <form class='sbox' onsubmit='go(event)'><input id='q' placeholder='Search {Engines[_engineIdx].Name} or enter URL...' autofocus><button type='submit'>GO</button></form>
-                <div class='sec-hd'><span>TOP SITES</span><button class='mini-btn' onclick=\"chrome.webview.postMessage('edit_quick')\">✎ EDIT</button></div>
+                <div class='sec-hd'><span>TOP SITES</span><button class='mini-btn' onclick=""chrome.webview.postMessage('edit_quick')"">✎ EDIT</button></div>
                 <div class='rail'>{topHtml}</div>{bmHtml}{discHtml}
             </div>
             <script>
