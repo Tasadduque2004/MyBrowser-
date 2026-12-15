@@ -882,17 +882,17 @@ class MainActivity : AppCompatActivity() {
         return 0L
     }
 
-    private fun parseRssFeed(feedUrl: String, defaultSource: String, maxItems: Int = 8): List<NewsItem> {
+    private fun parseRssFeed(feedUrl: String, defaultSource: String, maxItems: Int = 6): List<NewsItem> {
         val list = mutableListOf<NewsItem>()
         val cutoff = System.currentTimeMillis() - 48L * 3600L * 1000L
         try {
             val conn = URL(feedUrl).openConnection() as HttpURLConnection
-            conn.connectTimeout = 6000; conn.readTimeout = 6000; conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+            conn.connectTimeout = 5000; conn.readTimeout = 5000; conn.setRequestProperty("User-Agent", "Mozilla/5.0")
             val xml = conn.inputStream.bufferedReader().use { it.readText() }; conn.disconnect()
             val parser = XmlPullParserFactory.newInstance().newPullParser(); parser.setInput(StringReader(xml))
             var ev = parser.eventType; var inItem = false; var title = ""; var link = ""; var img = ""; var src = defaultSource; var pubRaw = ""
             val imgRx = Regex("""src=["'](https?://[^"']+)["']""", RegexOption.IGNORE_CASE)
-            while (ev != XmlPullParser.END_DOCUMENT && list.size < 20) {
+            while (ev != XmlPullParser.END_DOCUMENT && list.size < 18) {
                 val tag = parser.name?.lowercase() ?: ""
                 if (ev == XmlPullParser.START_TAG) {
                     if (tag == "item") { inItem = true; title = ""; link = ""; img = ""; src = defaultSource; pubRaw = "" }
@@ -900,7 +900,9 @@ class MainActivity : AppCompatActivity() {
                     else if (inItem && tag == "link") link = parser.nextText()
                     else if (inItem && tag == "source") src = parser.nextText().ifBlank { defaultSource }
                     else if (inItem && (tag == "pubdate" || tag == "updated" || tag == "date")) pubRaw = parser.nextText()
-                    else if (inItem && (tag == "enclosure" || tag.endsWith("thumbnail") || tag.endsWith("content"))) {
+                    else if (inItem && (tag == "fullimage" || tag == "storyimage")) {
+                        val u = parser.nextText().trim(); if (u.startsWith("http") && img.isBlank()) img = u
+                    } else if (inItem && (tag == "enclosure" || tag.endsWith("thumbnail") || tag.endsWith("content"))) {
                         val u = parser.getAttributeValue(null, "url") ?: ""; if (u.startsWith("http") && img.isBlank()) img = u
                     } else if (inItem && (tag == "description" || tag.endsWith("encoded"))) {
                         val desc = parser.nextText(); if (img.isBlank()) img = imgRx.find(desc)?.groupValues?.get(1) ?: ""
@@ -922,31 +924,39 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun fetchDiscoverNews(targetWv: WebView?, force: Boolean = false) {
-            val now = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
         if (!force && cachedNews.isNotEmpty() && lastNewsCat == newsCategory && now - lastNewsFetchMs < 5 * 60 * 1000) return
         val cat = newsCategory
         Thread {
             val feeds = when (cat) {
                 "tech" -> listOf(
                     "https://timesofindia.indiatimes.com/rssfeeds/66949542.cms" to "TOI Tech",
+                    "https://feeds.feedburner.com/gadgets360-latest" to "Gadgets 360",
                     "https://indianexpress.com/section/technology/feed/" to "Indian Express",
                     "https://www.thehindu.com/sci-tech/technology/feeder/default.rss" to "The Hindu",
+                    "https://www.hindustantimes.com/feeds/rss/technology/rssfeed.xml" to "HT Tech",
                     "https://feeds.bbci.co.uk/news/technology/rss.xml" to "BBC Tech"
                 )
                 "sports" -> listOf(
                     "https://timesofindia.indiatimes.com/rssfeeds/4719148.cms" to "TOI Sports",
+                    "https://feeds.feedburner.com/ndtvsports-latest" to "NDTV Sports",
+                    "https://www.hindustantimes.com/feeds/rss/cricket/rssfeed.xml" to "HT Cricket",
                     "https://indianexpress.com/section/sports/feed/" to "Indian Express",
                     "https://www.thehindu.com/sport/feeder/default.rss" to "The Hindu",
                     "https://feeds.bbci.co.uk/sport/rss.xml" to "BBC Sport"
                 )
                 "business" -> listOf(
                     "https://timesofindia.indiatimes.com/rssfeeds/1898055.cms" to "TOI Business",
+                    "https://www.livemint.com/rss/markets" to "LiveMint",
+                    "https://feeds.feedburner.com/ndtvprofit-latest" to "NDTV Profit",
                     "https://indianexpress.com/section/business/feed/" to "Indian Express",
                     "https://www.thehindu.com/business/feeder/default.rss" to "The Hindu",
                     "https://feeds.bbci.co.uk/news/business/rss.xml" to "BBC Business"
                 )
                 else -> listOf(
                     "https://timesofindia.indiatimes.com/rssfeedstopstories.cms" to "Times of India",
+                    "https://feeds.feedburner.com/ndtvnews-top-stories" to "NDTV",
+                    "https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml" to "Hindustan Times",
                     "https://www.thehindu.com/feeder/default.rss" to "The Hindu",
                     "https://indianexpress.com/feed/" to "Indian Express",
                     "https://feeds.bbci.co.uk/news/world/rss.xml" to "BBC World"
@@ -957,29 +967,28 @@ class MainActivity : AppCompatActivity() {
             val pool = Executors.newFixedThreadPool(feeds.size)
             feeds.forEachIndexed { idx, (u, s) ->
                 pool.execute {
-                    try { buckets[idx] = parseRssFeed(u, s, 8) } finally { latch.countDown() }
+                    try { buckets[idx] = parseRssFeed(u, s, 6) } finally { latch.countDown() }
                 }
             }
-            try { latch.await(8, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
+            try { latch.await(6, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
             pool.shutdownNow()
 
             val merged = mutableListOf<NewsItem>()
             val seen = HashSet<String>()
-            for (round in 0 until 8) {
+            for (round in 0 until 6) {
                 for (b in buckets) {
                     if (round < b.size) {
                         val item = b[round]
                         val key = item.title.lowercase().take(40)
                         if (seen.add(key)) merged.add(item)
                     }
-                    if (merged.size >= 16) break
+                    if (merged.size >= 18) break
                 }
-                if (merged.size >= 16) break
+                if (merged.size >= 18) break
             }
-            val sortedFinal = merged.sortedByDescending { it.pubMs }.take(14)
 
-            if (sortedFinal.isNotEmpty()) {
-                synchronized(cachedNews) { cachedNews.clear(); cachedNews.addAll(sortedFinal); lastNewsFetchMs = System.currentTimeMillis(); lastNewsCat = cat }
+            if (merged.isNotEmpty()) {
+                synchronized(cachedNews) { cachedNews.clear(); cachedNews.addAll(merged); lastNewsFetchMs = System.currentTimeMillis(); lastNewsCat = cat }
                 runOnUiThread { if (targetWv != null && targetWv.url?.startsWith(HOME_URL) == true && isDiscoverEnabled) targetWv.evaluateJavascript("if(window.renderNews) renderNews(${buildNewsJson()});", null) }
             }
         }.start()
@@ -2336,7 +2345,7 @@ class MainActivity : AppCompatActivity() {
             dialog.dismiss()
             showSearchEngineDialog { showSettingsDialog() }
         }
-        addSetRow("Discover News Feed", "TOI, The Hindu, Indian Express & BBC", null, isDiscoverEnabled) {
+        addSetRow("Discover News Feed", "TOI, NDTV, HT, The Hindu, Express & BBC", null, isDiscoverEnabled) {
             isDiscoverEnabled = !isDiscoverEnabled
             getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("discover_enabled", isDiscoverEnabled).apply()
             for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)

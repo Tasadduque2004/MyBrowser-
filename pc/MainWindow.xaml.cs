@@ -375,7 +375,7 @@ public partial class MainWindow : Window
                 var title = Regex.Replace((it.Element("title")?.Value ?? "").Trim(), "<[^>]*>", "");
                 var link = (it.Element("link")?.Value ?? "").Trim();
                 var src = (it.Element("source")?.Value ?? defSource).Trim(); if (string.IsNullOrEmpty(src)) src = defSource;
-                var img = it.Element("enclosure")?.Attribute("url")?.Value ?? it.Elements().FirstOrDefault(x => x.Name.LocalName == "thumbnail" || x.Name.LocalName == "content")?.Attribute("url")?.Value ?? "";
+                var img = it.Element("enclosure")?.Attribute("url")?.Value ?? it.Elements().FirstOrDefault(x => x.Name.LocalName == "thumbnail" || x.Name.LocalName == "content")?.Attribute("url")?.Value ?? it.Elements().FirstOrDefault(x => x.Name.LocalName == "fullimage" || x.Name.LocalName == "StoryImage")?.Value ?? "";
                 if (string.IsNullOrEmpty(img)) { var mt = rx.Match(it.Element("description")?.Value ?? ""); if (mt.Success) img = mt.Groups[1].Value; }
                 img = img.Replace("http://", "https://").Trim();
                 if (!string.IsNullOrWhiteSpace(title) && link.StartsWith("http") && img.StartsWith("http") && !img.Contains("1x1") && !img.Contains("pixel"))
@@ -392,24 +392,32 @@ public partial class MainWindow : Window
         var feeds = cat switch {
             "tech" => new[] {
                 ("https://timesofindia.indiatimes.com/rssfeeds/66949542.cms", "TOI Tech"),
+                ("https://feeds.feedburner.com/gadgets360-latest", "Gadgets 360"),
                 ("https://indianexpress.com/section/technology/feed/", "Indian Express"),
                 ("https://www.thehindu.com/sci-tech/technology/feeder/default.rss", "The Hindu"),
+                ("https://www.hindustantimes.com/feeds/rss/technology/rssfeed.xml", "HT Tech"),
                 ("https://feeds.bbci.co.uk/news/technology/rss.xml", "BBC Tech")
             },
             "sports" => new[] {
                 ("https://timesofindia.indiatimes.com/rssfeeds/4719148.cms", "TOI Sports"),
+                ("https://feeds.feedburner.com/ndtvsports-latest", "NDTV Sports"),
+                ("https://www.hindustantimes.com/feeds/rss/cricket/rssfeed.xml", "HT Cricket"),
                 ("https://indianexpress.com/section/sports/feed/", "Indian Express"),
                 ("https://www.thehindu.com/sport/feeder/default.rss", "The Hindu"),
                 ("https://feeds.bbci.co.uk/sport/rss.xml", "BBC Sport")
             },
             "business" => new[] {
                 ("https://timesofindia.indiatimes.com/rssfeeds/1898055.cms", "TOI Business"),
+                ("https://www.livemint.com/rss/markets", "LiveMint"),
+                ("https://feeds.feedburner.com/ndtvprofit-latest", "NDTV Profit"),
                 ("https://indianexpress.com/section/business/feed/", "Indian Express"),
                 ("https://www.thehindu.com/business/feeder/default.rss", "The Hindu"),
                 ("https://feeds.bbci.co.uk/news/business/rss.xml", "BBC Business")
             },
             _ => new[] {
                 ("https://timesofindia.indiatimes.com/rssfeedstopstories.cms", "Times of India"),
+                ("https://feeds.feedburner.com/ndtvnews-top-stories", "NDTV"),
+                ("https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml", "Hindustan Times"),
                 ("https://www.thehindu.com/feeder/default.rss", "The Hindu"),
                 ("https://indianexpress.com/feed/", "Indian Express"),
                 ("https://feeds.bbci.co.uk/news/world/rss.xml", "BBC World")
@@ -432,7 +440,7 @@ public partial class MainWindow : Window
                 if (merged.Count >= 14) break;
             }
         }
-        merged = merged.OrderByDescending(x => x.PubMs).Take(14).ToList();
+        merged = merged.OrderByDescending(x => x.PubMs).Take(18).ToList();
         if (merged.Count > 0)
         {
             _cachedNews.Clear(); _cachedNews.AddRange(merged); _lastNewsFetch = DateTime.UtcNow; _lastNewsCat = cat;
