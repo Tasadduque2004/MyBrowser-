@@ -159,6 +159,13 @@ class MainActivity : AppCompatActivity() {
     private var lastBarToggleMs = 0L
     private var scrollDownAcc = 0
     private var scrollUpAcc = 0
+    private var isLiteMode = false
+    private var isAppLockEnabled = false
+    private var isAppUnlocked = false
+    private var isBiometricPromptShowing = false
+    private var lastClipPrompted = ""
+    private var clipBannerView: LinearLayout? = null
+    private var lockOverlayView: FrameLayout? = null
     private var isDesktopMode = false
     private var isAdBlockEnabled = true
     private var isDiscoverEnabled = true
@@ -277,6 +284,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { val cur = getCurrentWebView() ?: return@runOnUiThread; if (cur.url?.startsWith(HOME_URL) != true) return@runOnUiThread; newsCategory = cat; fetchDiscoverNews(cur, force = true) }
         }
         @JavascriptInterface fun openNotes() { runOnUiThread { if (getCurrentWebView()?.url?.startsWith(HOME_URL) == true) showNotesDialog() } }
+        @JavascriptInterface fun editQuickAccess() { runOnUiThread { if (getCurrentWebView()?.url?.startsWith(HOME_URL) == true) showManageQuickAccessDialog() } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -286,6 +294,8 @@ class MainActivity : AppCompatActivity() {
         isDarkMode = themeMode > 0
         homeWall = prefs.getInt("home_wall", 0).coerceIn(0, 6)
         customAccHex = prefs.getString("custom_acc_hex", "") ?: ""
+        isLiteMode = prefs.getBoolean("lite_mode", false)
+        isAppLockEnabled = prefs.getBoolean("app_lock", false)
         isAdBlockEnabled = prefs.getBoolean("ad_block", true)
         isDiscoverEnabled = prefs.getBoolean("discover_enabled", true)
         textZoomPercent = prefs.getInt("text_zoom", 100)
@@ -335,6 +345,7 @@ class MainActivity : AppCompatActivity() {
         val isGuest = prefs.getBoolean("guest_mode", false)
         if (auth.currentUser == null && !isGuest) showAuthDialog()
         else { if (auth.currentUser != null) syncFromCloud(); checkForAppUpdate(false) }
+        if (isAppLockEnabled && !isAppUnlocked) promptAppUnlock()
 
         btnScrollTop.setOnClickListener { animateTap(it); setBarsVisible(true, force = true); getCurrentWebView()?.scrollTo(0, 0); btnScrollTop.visibility = View.GONE }
         etUrl.setOnEditorActionListener { _, actionId, _ ->
@@ -791,7 +802,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyWebViewDarkAndDesktop(wv: WebView) {
         val settings = wv.settings; wv.setBackgroundColor(Color.parseColor(cBgMain()))
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)
-        settings.userAgentString = if (isDesktopMode) DESKTOP_UA else defaultMobileUa; settings.useWideViewPort = true; settings.loadWithOverviewMode = true; settings.textZoom = textZoomPercent
+        settings.userAgentString = if (isDesktopMode) DESKTOP_UA else defaultMobileUa; settings.useWideViewPort = true; settings.loadWithOverviewMode = true; settings.textZoom = textZoomPercent; settings.loadsImagesAutomatically = !isLiteMode; settings.blockNetworkImage = isLiteMode
         wv.setInitialScale(if (isDesktopMode) 50 else 0)
     }
 
@@ -1042,7 +1053,7 @@ class MainActivity : AppCompatActivity() {
             return """<a class="etile" href="${escapeHtml(url)}"><div class="eico"><img class="fav" src="$fav" onload="fixFav(this,'${escapeHtml(host)}',true)" onerror="fixFav(this,'${escapeHtml(host)}',false)" /><div class="fb" style="display:none;background:linear-gradient(135deg,${g.first},${g.second})">$ltr</div></div><span class="elbl">${escapeHtml(name)}</span></a>"""
         }
 
-        val topHtml = dbHelper.getTopSites(8).joinToString("") { makeTile(it.name, it.url) }
+        val topHtml = getPinnedSites().joinToString("") { makeTile(it.first, it.second) }
         val bmSection = if (bms.isNotEmpty()) """<div class="sec-hd"><span>BOOKMARKS</span></div><div class="glass-box"><div class="hrail">${bms.joinToString("") { makeTile(it.title, it.url) }}</div></div>""" else ""
         fun catTab(id: String, label: String) = """<button class="ctab${if (newsCategory == id) " active" else ""}" onclick="selCat('$id', this)">$label</button>"""
         val discSection = if (isDiscoverEnabled) {
@@ -1109,7 +1120,7 @@ class MainActivity : AppCompatActivity() {
                   <div id="dtSub" class="ed-dt">TODAY</div>
                 </div>
                 <form class="sbox" onsubmit="goSearch(event)"><input id="q" type="text" placeholder="Search ${ENGINES[engineIdx].name} or enter URL..." autocomplete="off"><button type="submit">GO</button></form>
-                <div class="sec-hd"><span>QUICK ACCESS</span></div>
+                <div class="sec-hd"><span>QUICK ACCESS</span><button class="mini-btn" onclick="AndroidHomeBridge.editQuickAccess()">✎ EDIT</button></div>
                 <div class="glass-box"><div class="grid4">$topHtml</div></div>$bmSection$discSection
               </div>
               <script>
@@ -1953,6 +1964,18 @@ class MainActivity : AppCompatActivity() {
                 (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(etFindQuery, InputMethodManager.SHOW_IMPLICIT)
             } else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
         }
+        addMenuRow("🌐", "Translate Page") {
+            dialog.dismiss()
+            if (isRealPage) showTranslateDialog(curUrl) else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
+        }
+        addMenuRow("📲", "Show Page QR") {
+            dialog.dismiss()
+            if (isRealPage) showPageQrDialog(curUrl) else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
+        }
+        addMenuRow("📺", "Floating Video (PiP)") {
+            dialog.dismiss()
+            if (isRealPage) enterPipMode() else Toast.makeText(this, "Open a video page first", Toast.LENGTH_SHORT).show()
+        }
         addMenuRow("🖥", "Desktop Site", null, isDesktopMode) {
             isDesktopMode = !isDesktopMode
             for (wv in tabs) applyWebViewDarkAndDesktop(wv)
@@ -2287,6 +2310,26 @@ class MainActivity : AppCompatActivity() {
             getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("ad_block", isAdBlockEnabled).apply()
             dialog.dismiss(); showSettingsDialog()
         }
+        addSetRow("Lite / Data Saver", "Skip heavy images to save data & speed up", null, isLiteMode) {
+            isLiteMode = !isLiteMode
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("lite_mode", isLiteMode).apply()
+            for (wv in tabs) applyWebViewDarkAndDesktop(wv)
+            getCurrentWebView()?.let { if (it.url?.startsWith(HOME_URL) == false) it.reload() }
+            dialog.dismiss(); showSettingsDialog()
+        }
+        addSetRow("App Lock (Fingerprint / PIN)", "Require device lock when opening browser", null, isAppLockEnabled) {
+            if (!isAppLockEnabled) {
+                val bm = androidx.biometric.BiometricManager.from(this)
+                val ok = bm.canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                if (ok != androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS) {
+                    Toast.makeText(this, "Set a phone PIN or Fingerprint in Device Settings first", Toast.LENGTH_LONG).show()
+                    return@addSetRow
+                }
+                isAppLockEnabled = true; isAppUnlocked = true
+            } else isAppLockEnabled = false
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("app_lock", isAppLockEnabled).apply()
+            dialog.dismiss(); showSettingsDialog()
+        }
 
         addSection("SEARCH & HOME FEED")
         addSetRow("Default Search Engine", "Tap to choose from list", "${ENGINES[engineIdx].name} ›") {
@@ -2372,12 +2415,12 @@ class MainActivity : AppCompatActivity() {
         btnZMinus.setOnClickListener {
             textZoomPercent = (textZoomPercent - 10).coerceAtLeast(70)
             getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("text_zoom", textZoomPercent).apply()
-            for (wv in tabs) wv.settings.textZoom = textZoomPercent; tvZoomLbl.text = "Text Size: $textZoomPercent%"
+            for (wv in tabs) wv.settings.textZoom = textZoomPercent; settings.loadsImagesAutomatically = !isLiteMode; settings.blockNetworkImage = isLiteMode; tvZoomLbl.text = "Text Size: $textZoomPercent%"
         }
         btnZPlus.setOnClickListener {
             textZoomPercent = (textZoomPercent + 10).coerceAtMost(160)
             getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("text_zoom", textZoomPercent).apply()
-            for (wv in tabs) wv.settings.textZoom = textZoomPercent; tvZoomLbl.text = "Text Size: $textZoomPercent%"
+            for (wv in tabs) wv.settings.textZoom = textZoomPercent; settings.loadsImagesAutomatically = !isLiteMode; settings.blockNetworkImage = isLiteMode; tvZoomLbl.text = "Text Size: $textZoomPercent%"
         }
         zoomRow.addView(tvZoomLbl); zoomRow.addView(btnZMinus); zoomRow.addView(btnZPlus); box.addView(zoomRow)
 
@@ -2675,6 +2718,325 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }.start()
+    }
+
+    private fun getPinnedSites(): List<Pair<String, String>> {
+        val raw = getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).getString("custom_quick_sites", null)
+        if (!raw.isNullOrBlank()) {
+            try {
+                val arr = JSONArray(raw)
+                val res = mutableListOf<Pair<String, String>>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val n = o.optString("name", "").trim(); val u = o.optString("url", "").trim()
+                    if (n.isNotEmpty() && u.startsWith("http")) res.add(n to u)
+                }
+                if (res.isNotEmpty()) return res
+            } catch (_: Exception) {}
+        }
+        return dbHelper.getTopSites(8).map { it.name to it.url }
+    }
+
+    private fun savePinnedSites(list: List<Pair<String, String>>) {
+        val arr = JSONArray()
+        for ((n, u) in list.take(8)) arr.put(JSONObject().apply { put("name", n); put("url", u) })
+        getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putString("custom_quick_sites", arr.toString()).apply()
+        for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)
+    }
+
+    private fun showManageQuickAccessDialog() {
+        val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt())
+            background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f).toInt() }
+        }
+        header.addView(TextView(this).apply {
+            text = "Edit Quick Access"; textSize = 18f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val btnReset = TextView(this).apply {
+            text = "Reset Auto"; textSize = 11.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cPillMuted(), 9f)
+            setPadding(dp(9f).toInt(), dp(5f).toInt(), dp(9f).toInt(), dp(5f).toInt())
+        }
+        val btnClose = TextView(this).apply {
+            text = "✕"; textSize = 15f; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 15f)
+            layoutParams = LinearLayout.LayoutParams(dp(30f).toInt(), dp(30f).toInt()).apply { marginStart = dp(8f).toInt() }
+            setOnClickListener { dialog.dismiss() }
+        }
+        header.addView(btnReset); header.addView(btnClose); root.addView(header)
+
+        val list = getPinnedSites().toMutableList()
+        val addRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12f).toInt(), dp(10f).toInt(), dp(12f).toInt(), dp(10f).toInt())
+            background = roundedBg(cCard(), 14f, cCardStroke(), 1f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f).toInt() }
+        }
+        val etName = EditText(this).apply {
+            hint = "Name (e.g. YouTube)"; isSingleLine = true; textSize = 13.5f
+            setHintTextColor(Color.parseColor(cTextSecondary())); setTextColor(Color.parseColor(cTextPrimary()))
+            background = roundedBg(cSurface(), 10f, cCardStroke(), 1f); setPadding(dp(10f).toInt(), dp(8f).toInt(), dp(10f).toInt(), dp(8f).toInt())
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6f).toInt() }
+        }
+        val etSiteUrl = EditText(this).apply {
+            hint = "URL (e.g. youtube.com)"; isSingleLine = true; textSize = 13.5f
+            setHintTextColor(Color.parseColor(cTextSecondary())); setTextColor(Color.parseColor(cTextPrimary()))
+            background = roundedBg(cSurface(), 10f, cCardStroke(), 1f); setPadding(dp(10f).toInt(), dp(8f).toInt(), dp(10f).toInt(), dp(8f).toInt())
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f).toInt() }
+        }
+        val btnAdd = TextView(this).apply {
+            text = "+ Pin Shortcut (Max 8)"; textSize = 13f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE); background = gradientBg(accStart(), accEnd(), 10f)
+            setPadding(0, dp(9f).toInt(), 0, dp(9f).toInt())
+        }
+        addRow.addView(etName); addRow.addView(etSiteUrl); addRow.addView(btnAdd); root.addView(addRow)
+
+        val lv = ListView(this).apply {
+            divider = null; dividerHeight = dp(6f).toInt()
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.34).toInt())
+        }
+        root.addView(lv)
+
+        lateinit var adapter: BaseAdapter
+        adapter = object : BaseAdapter() {
+            override fun getCount() = list.size
+            override fun getItem(p: Int) = list[p]
+            override fun getItemId(p: Int) = p.toLong()
+            override fun getView(pos: Int, cv: View?, parent: ViewGroup): View {
+                val (n, u) = list[pos]
+                val row = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12f).toInt(), dp(9f).toInt(), dp(12f).toInt(), dp(9f).toInt())
+                    background = roundedBg(cCard(), 12f, cCardStroke(), 1f)
+                }
+                val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+                col.addView(TextView(this@MainActivity).apply { text = n; textSize = 13.5f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.parseColor(cTextPrimary())) })
+                col.addView(TextView(this@MainActivity).apply { text = u; textSize = 11f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setTextColor(Color.parseColor(cTextSecondary())) })
+                val btnDel = TextView(this@MainActivity).apply {
+                    text = "✕"; textSize = 13f; gravity = Gravity.CENTER
+                    setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 13f)
+                    layoutParams = LinearLayout.LayoutParams(dp(26f).toInt(), dp(26f).toInt())
+                    setOnClickListener { list.removeAt(pos); savePinnedSites(list); adapter.notifyDataSetChanged() }
+                }
+                row.addView(col); row.addView(btnDel); return row
+            }
+        }
+        lv.adapter = adapter
+        btnAdd.setOnClickListener {
+            val n = etName.text.toString().trim(); var u = etSiteUrl.text.toString().trim()
+            if (n.isEmpty() || u.isEmpty()) { Toast.makeText(this, "Enter name & URL", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) u = "https://$u"
+            if (list.size >= 8) list.removeAt(list.lastIndex)
+            list.add(0, n to u); savePinnedSites(list); etName.setText(""); etSiteUrl.setText(""); adapter.notifyDataSetChanged()
+        }
+        btnReset.setOnClickListener {
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().remove("custom_quick_sites").apply()
+            list.clear(); list.addAll(getPinnedSites()); adapter.notifyDataSetChanged()
+            for (wv in tabs) if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv)
+            Toast.makeText(this, "Reset to Top Sites", Toast.LENGTH_SHORT).show()
+        }
+
+        dialog.setContentView(root)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        animateDialogEntry(root); dialog.show()
+    }
+
+    private fun showTranslateDialog(pageUrl: String) {
+        val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt())
+            background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f)
+        }
+        root.addView(TextView(this).apply {
+            text = "Translate Page To"; textSize = 18f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary()))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
+        })
+        val langs = listOf("Hindi (हिन्दी)" to "hi", "English" to "en", "Urdu (اردو)" to "ur", "Arabic (العربية)" to "ar", "Spanish (Español)" to "es")
+        for ((lbl, code) in langs) {
+            val row = TextView(this).apply {
+                text = lbl; textSize = 14.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cCard(), 13f, cCardStroke(), 1f)
+                setPadding(dp(14f).toInt(), dp(12f).toInt(), dp(14f).toInt(), dp(12f).toInt())
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f).toInt() }
+                setOnClickListener {
+                    val trUrl = "https://translate.google.com/translate?sl=auto&tl=$code&u=${URLEncoder.encode(pageUrl, "UTF-8")}"
+                    getCurrentWebView()?.loadUrl(trUrl); dialog.dismiss()
+                }
+            }
+            root.addView(row)
+        }
+        dialog.setContentView(root)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.86).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        animateDialogEntry(root); dialog.show()
+    }
+
+    private fun showPageQrDialog(pageUrl: String) {
+        try {
+            val bmp = com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(pageUrl, com.google.zxing.BarcodeFormat.QR_CODE, 600, 600)
+            val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+            dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(20f).toInt(), dp(20f).toInt(), dp(20f).toInt(), dp(20f).toInt())
+                background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f)
+            }
+            root.addView(TextView(this).apply {
+                text = "Page QR Code"; textSize = 18f; setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.parseColor(cTextPrimary()))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
+            })
+            val qrCard = LinearLayout(this).apply {
+                setPadding(dp(12f).toInt(), dp(12f).toInt(), dp(12f).toInt(), dp(12f).toInt())
+                background = roundedBg("#FFFFFF", 16f, cCardStroke(), 1f)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f).toInt() }
+            }
+            qrCard.addView(ImageView(this).apply { setImageBitmap(bmp); layoutParams = LinearLayout.LayoutParams(dp(210f).toInt(), dp(210f).toInt()) })
+            root.addView(qrCard)
+            root.addView(TextView(this).apply {
+                text = pageUrl; textSize = 11.5f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.CENTER
+                setTextColor(Color.parseColor(cTextSecondary()))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14f).toInt() }
+            })
+            val btnClose = TextView(this).apply {
+                text = "Close"; textSize = 14f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.WHITE); background = gradientBg(accStart(), accEnd(), 12f)
+                setPadding(0, dp(11f).toInt(), 0, dp(11f).toInt())
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                setOnClickListener { dialog.dismiss() }
+            }
+            root.addView(btnClose)
+            dialog.setContentView(root)
+            dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.86).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+            animateDialogEntry(root); dialog.show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Could not generate QR", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun enterPipMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            try {
+                val params = android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).build()
+                enterPictureInPictureMode(params)
+            } catch (_: Exception) {
+                Toast.makeText(this, "PiP unavailable on this device", Toast.LENGTH_SHORT).show()
+            }
+        } else Toast.makeText(this, "PiP requires Android 8.0+", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (customView != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) enterPipMode()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) {
+            llTopBar.visibility = View.GONE; llBottomOuter.visibility = View.GONE; llFindBar.visibility = View.GONE
+            btnScrollTop.visibility = View.GONE; lvSuggestions.visibility = View.GONE; clipBannerView?.visibility = View.GONE
+        } else setBarsVisible(true, force = true)
+    }
+
+    private fun showLockOverlay() {
+        if (lockOverlayView != null) { lockOverlayView?.visibility = View.VISIBLE; return }
+        val parent = rootLayout.parent as? FrameLayout ?: return
+        val ov = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor(cBgMain()))
+            isClickable = true; isFocusable = true; elevation = dp(24f)
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        }
+        box.addView(TextView(this).apply { text = "🔒"; textSize = 44f; gravity = Gravity.CENTER })
+        box.addView(TextView(this).apply {
+            text = "Browser Locked"; textSize = 20f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary()))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10f).toInt(); bottomMargin = dp(16f).toInt() }
+        })
+        box.addView(TextView(this).apply {
+            text = "Tap to Unlock"; textSize = 14f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE); background = gradientBg(accStart(), accEnd(), 14f)
+            setPadding(dp(24f).toInt(), dp(12f).toInt(), dp(24f).toInt(), dp(12f).toInt())
+            setOnClickListener { promptAppUnlock() }
+        })
+        ov.addView(box); parent.addView(ov); lockOverlayView = ov
+    }
+
+    private fun promptAppUnlock() {
+        showLockOverlay()
+        if (isBiometricPromptShowing) return
+        isBiometricPromptShowing = true
+        val executor = androidx.core.content.ContextCompat.getMainExecutor(this)
+        val prompt = androidx.biometric.BiometricPrompt(this, executor, object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) {
+                isAppUnlocked = true; isBiometricPromptShowing = false; lockOverlayView?.visibility = View.GONE
+            }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { isBiometricPromptShowing = false }
+            override fun onAuthenticationFailed() { isBiometricPromptShowing = false }
+        })
+        val info = androidx.biometric.BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Tasadduque's Browser")
+            .setSubtitle("Verify Fingerprint or Device PIN")
+            .setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            .build()
+        try { prompt.authenticate(info) } catch (_: Exception) { isAppUnlocked = true; isBiometricPromptShowing = false; lockOverlayView?.visibility = View.GONE }
+    }
+
+    private fun showClipboardPill(clipUrl: String) {
+        val parent = webContainer.parent as? FrameLayout ?: return
+        clipBannerView?.let { parent.removeView(it) }
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; elevation = dp(10f)
+            setPadding(dp(12f).toInt(), dp(8f).toInt(), dp(10f).toInt(), dp(8f).toInt())
+            background = roundedBg(cSurface(), 18f, accVisible(), 1.4f)
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+                leftMargin = dp(14f).toInt(); rightMargin = dp(14f).toInt(); bottomMargin = dp(12f).toInt()
+            }
+        }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f).toInt() } }
+        col.addView(TextView(this).apply { text = "Link you copied"; textSize = 10.5f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.parseColor(accVisible())) })
+        col.addView(TextView(this).apply { text = getDisplayUrl(clipUrl).ifBlank { clipUrl }; textSize = 12.5f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setTextColor(Color.parseColor(cTextPrimary())) })
+        val btnGo = TextView(this).apply {
+            text = "Open"; textSize = 12f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.WHITE)
+            background = gradientBg(accStart(), accEnd(), 10f); setPadding(dp(12f).toInt(), dp(6f).toInt(), dp(12f).toInt(), dp(6f).toInt())
+            setOnClickListener { lastClipPrompted = clipUrl; parent.removeView(pill); clipBannerView = null; loadUrlOrSearch(clipUrl) }
+        }
+        val btnDis = TextView(this).apply {
+            text = "✕"; textSize = 13f; gravity = Gravity.CENTER; setTextColor(Color.parseColor(cTextSecondary()))
+            layoutParams = LinearLayout.LayoutParams(dp(28f).toInt(), dp(28f).toInt()).apply { marginStart = dp(4f).toInt() }
+            setOnClickListener { lastClipPrompted = clipUrl; parent.removeView(pill); clipBannerView = null }
+        }
+        pill.addView(col); pill.addView(btnGo); pill.addView(btnDis)
+        parent.addView(pill); clipBannerView = pill
+    }
+
+    private fun checkClipboardForLink() {
+        if (isAppLockEnabled && !isAppUnlocked) return
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim() ?: return
+            if ((clip.startsWith("http://", true) || clip.startsWith("https://", true)) && !clip.contains(" ") && clip != lastClipPrompted && clip != getCurrentWebView()?.url) {
+                showClipboardPill(clip)
+            }
+        } catch (_: Exception) {}
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Handler(Looper.getMainLooper()).postDelayed({ checkClipboardForLink() }, 350)
     }
 
     override fun onPause() {

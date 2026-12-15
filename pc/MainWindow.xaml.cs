@@ -51,6 +51,7 @@ public partial class MainWindow : Window
 
     private record SuggestItem(string Text, string Url, bool IsHistory);
     private record NewsRow(string Title, string Url, string Source, string Img, long PubMs = 0);
+    private record PinSite(string Name, string Url);
 
     private readonly LocalDb _db = new();
     private readonly FirebaseSync _fb;
@@ -273,6 +274,7 @@ public partial class MainWindow : Window
             if (!(wv.Source?.ToString() ?? "").StartsWith(HomeUrl)) return;
             if (msg == "toggle_discover") { _discoverOn = !_discoverOn; _db.SetPref("discover_on", _discoverOn ? "1" : "0"); RefreshHomeIfOpen(); ShowToast(_discoverOn ? "📰 Discover ON" : "Discover Hidden"); }
             else if (msg == "open_notes") { ShowNotesModal(); }
+            else if (msg == "edit_quick") { ShowManageQuickAccessModal(); }
             else if (msg != null && msg.StartsWith("cat:")) { _newsCat = msg[4..]; _ = FetchDiscoverNewsAsync(wv, true); }
         };
 
@@ -462,7 +464,7 @@ public partial class MainWindow : Window
             var ltr = Esc((name.Length > 0 ? name[0].ToString() : "W").ToUpper());
             return $"<a class='etile' href='{Esc(url)}'><div class='eico'><img src='{fav}' onload=\"if(this.dataset.s!=='1'&&this.naturalWidth<=16){{this.dataset.s='1';this.src='https://{Esc(host)}/favicon.ico';}}\" onerror=\"if(this.dataset.s!=='2'){{this.dataset.s='2';this.src='https://icons.duckduckgo.com/ip3/{Esc(host)}.ico';}}else{{this.style.display='none';this.nextElementSibling.style.display='flex';}}\"/><div class='fb' style='display:none;background:{a1}'>{ltr}</div></div><span>{Esc(name)}</span></a>";
         }
-        var topHtml = string.Join("", _db.GetTopSites(8).Select(s => MakeTile(s.Name, s.Url)));
+        var topHtml = string.Join("", GetPinnedSites().Select(s => MakeTile(s.Name, s.Url)));
         var bms = _db.GetAllBookmarks();
         var bmHtml = bms.Count == 0 ? "" : "<div class='sec-hd'><span>BOOKMARKS</span></div><div class='rail'>" + string.Join("", bms.Take(8).Select(b => MakeTile(b.Title, b.Url))) + "</div>";
         string Tab(string id, string lbl) => $"<button class='ctab{(_newsCat == id ? " active" : "")}' onclick=\"selCat('{id}',this)\">{lbl}</button>";
@@ -519,7 +521,7 @@ public partial class MainWindow : Window
                     <div class='acts'><div class='ed-pill'>SHIELD &bull; {_blockedAds}</div><button class='ed-pill' onclick=""chrome.webview.postMessage('open_notes')"">📝 NOTES</button></div>
                 </div>
                 <form class='sbox' onsubmit='go(event)'><input id='q' placeholder='Search {Engines[_engineIdx].Name} or enter URL...' autofocus><button type='submit'>GO</button></form>
-                <div class='sec-hd'><span>TOP SITES</span></div>
+                <div class='sec-hd'><span>TOP SITES</span><button class='mini-btn' onclick=\"chrome.webview.postMessage('edit_quick')\">✎ EDIT</button></div>
                 <div class='rail'>{topHtml}</div>{bmHtml}{discHtml}
             </div>
             <script>
@@ -674,12 +676,14 @@ public partial class MainWindow : Window
         bReopen.Click += (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; BtnReopen_Click(null, null); };
         Grid.SetColumn(bNew, 0); Grid.SetColumn(bReopen, 1); r1.Children.Add(bNew); r1.Children.Add(bReopen); root.Children.Add(r1);
 
-        var r2 = new Grid { Margin = new Thickness(0, 0, 0, 8) }; r2.ColumnDefinitions.Add(new ColumnDefinition()); r2.ColumnDefinitions.Add(new ColumnDefinition());
-        var bRead = MakeBtn("📖 Reader Mode"); bRead.Margin = new Thickness(0, 0, 4, 0);
-        var bFind = MakeBtn("🔍 Find in Page"); bFind.Margin = new Thickness(4, 0, 0, 0);
+        var r2 = new Grid { Margin = new Thickness(0, 0, 0, 8) }; r2.ColumnDefinitions.Add(new ColumnDefinition()); r2.ColumnDefinitions.Add(new ColumnDefinition()); r2.ColumnDefinitions.Add(new ColumnDefinition());
+        var bRead = MakeBtn("📖 Reader"); bRead.Margin = new Thickness(0, 0, 3, 0);
+        var bFind = MakeBtn("🔍 Find"); bFind.Margin = new Thickness(3, 0, 3, 0);
+        var bTr = MakeBtn("🌐 Translate"); bTr.Margin = new Thickness(3, 0, 0, 0);
         bRead.Click += async (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; await OpenReaderModalAsync(); };
         bFind.Click += (_, _) => { ModalOverlay.Visibility = Visibility.Collapsed; ToggleFindBar(); };
-        Grid.SetColumn(bRead, 0); Grid.SetColumn(bFind, 1); r2.Children.Add(bRead); r2.Children.Add(bFind); root.Children.Add(r2);
+        bTr.Click += (_, _) => ShowTranslateModal();
+        Grid.SetColumn(bRead, 0); Grid.SetColumn(bFind, 1); Grid.SetColumn(bTr, 2); r2.Children.Add(bRead); r2.Children.Add(bFind); r2.Children.Add(bTr); root.Children.Add(r2);
 
         var r3 = new Grid { Margin = new Thickness(0, 0, 0, 10) }; r3.ColumnDefinitions.Add(new ColumnDefinition()); r3.ColumnDefinitions.Add(new ColumnDefinition());
         var bBm = MakeBtn($"📑 Bookmarks ({_db.GetAllBookmarks().Count})"); bBm.Margin = new Thickness(0, 0, 4, 0);
@@ -696,6 +700,83 @@ public partial class MainWindow : Window
         Grid.SetColumn(bDark, 0); Grid.SetColumn(bSet, 1); r4.Children.Add(bDark); r4.Children.Add(bSet); root.Children.Add(r4);
 
         OpenModal(root, 410);
+    }
+
+    private List<PinSite> GetPinnedSites()
+    {
+        var raw = _db.GetPref("custom_quick_sites");
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            try {
+                var list = System.Text.Json.JsonSerializer.Deserialize<List<PinSite>>(raw);
+                if (list != null && list.Count > 0) return list;
+            } catch { }
+        }
+        return _db.GetTopSites(8).Select(s => new PinSite(s.Name, s.Url)).ToList();
+    }
+
+    private void SavePinnedSites(List<PinSite> list)
+    {
+        _db.SetPref("custom_quick_sites", System.Text.Json.JsonSerializer.Serialize(list.Take(8).ToList()));
+        RefreshHomeIfOpen();
+    }
+
+    private void ShowManageQuickAccessModal()
+    {
+        var root = ModalHeader("✎ Edit Quick Access");
+        var list = GetPinnedSites();
+        var addGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        addGrid.ColumnDefinitions.Add(new ColumnDefinition()); addGrid.ColumnDefinitions.Add(new ColumnDefinition()); addGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var tbN = new TextBox { Height = 34, Padding = new Thickness(8, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Background = HexBrush(CardBg()), Foreground = HexBrush(TextPri()), BorderBrush = HexBrush(BorderHex()), ToolTip = "Site Name" };
+        var tbU = new TextBox { Height = 34, Padding = new Thickness(8, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0), Background = HexBrush(CardBg()), Foreground = HexBrush(TextPri()), BorderBrush = HexBrush(BorderHex()), ToolTip = "https://..." };
+        var bAdd = MakeBtn("+ Pin", true); bAdd.Height = 34; bAdd.Margin = new Thickness(4, 0, 0, 0);
+        Grid.SetColumn(tbN, 0); Grid.SetColumn(tbU, 1); Grid.SetColumn(bAdd, 2);
+        addGrid.Children.Add(tbN); addGrid.Children.Add(tbU); addGrid.Children.Add(bAdd);
+        root.Children.Add(addGrid);
+
+        var lp = new StackPanel();
+        root.Children.Add(new ScrollViewer { Height = 260, Content = lp });
+        void Render()
+        {
+            lp.Children.Clear();
+            for (int i = 0; i < list.Count; i++)
+            {
+                int idx = i; var it = list[i];
+                var card = new Border { Background = HexBrush(CardBg()), BorderBrush = HexBrush(BorderHex()), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 6) };
+                var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var info = new StackPanel();
+                info.Children.Add(new TextBlock { Text = it.Name, FontWeight = FontWeights.Bold, FontSize = 13, Foreground = HexBrush(TextPri()) });
+                info.Children.Add(new TextBlock { Text = it.Url, FontSize = 11, Foreground = HexBrush(TextSec()), TextTrimming = TextTrimming.CharacterEllipsis });
+                var bDel = MakeBtn("✕", false, true);
+                bDel.Click += (_, _) => { list.RemoveAt(idx); SavePinnedSites(list); Render(); };
+                Grid.SetColumn(info, 0); Grid.SetColumn(bDel, 1); g.Children.Add(info); g.Children.Add(bDel); card.Child = g; lp.Children.Add(card);
+            }
+        }
+        bAdd.Click += (_, _) => {
+            var n = (tbN.Text ?? "").Trim(); var u = (tbU.Text ?? "").Trim();
+            if (string.IsNullOrEmpty(n) || string.IsNullOrEmpty(u)) { ShowToast("Enter Name and URL"); return; }
+            if (!u.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !u.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) u = "https://" + u;
+            if (list.Count >= 8) list.RemoveAt(list.Count - 1);
+            list.Insert(0, new PinSite(n, u)); tbN.Text = ""; tbU.Text = ""; SavePinnedSites(list); Render();
+        };
+        var bReset = MakeBtn("↺ Reset Auto Top Sites"); bReset.Height = 34; bReset.Margin = new Thickness(0, 10, 0, 0);
+        bReset.Click += (_, _) => { _db.SetPref("custom_quick_sites", ""); list = GetPinnedSites(); RefreshHomeIfOpen(); Render(); ShowToast("Reset to Top Sites"); };
+        root.Children.Add(bReset);
+        Render(); OpenModal(root, 480);
+    }
+
+    private void ShowTranslateModal()
+    {
+        var cur = GetCurWv()?.Source?.ToString() ?? "";
+        if (string.IsNullOrEmpty(cur) || cur.StartsWith(HomeUrl)) { ShowToast("Open a webpage first"); return; }
+        var root = ModalHeader("🌐 Translate Page");
+        foreach (var (lbl, code) in new[] { ("Hindi (हिन्दी)", "hi"), ("English", "en"), ("Urdu (اردو)", "ur"), ("Arabic (العربية)", "ar") })
+        {
+            var b = MakeBtn(lbl); b.Height = 38; b.Margin = new Thickness(0, 0, 0, 8);
+            b.Click += (_, _) => { GetCurWv()?.CoreWebView2?.Navigate($"https://translate.google.com/translate?sl=auto&tl={code}&u={Uri.EscapeDataString(cur)}"); ModalOverlay.Visibility = Visibility.Collapsed; };
+            root.Children.Add(b);
+        }
+        OpenModal(root, 360);
     }
 
     private void ShowSettingsModal()
