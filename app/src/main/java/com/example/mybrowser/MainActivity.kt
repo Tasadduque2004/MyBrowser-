@@ -824,7 +824,7 @@ class MainActivity : AppCompatActivity() {
         btnRefresh.setImageResource(if (wv != null && wv in loadingTabs) R.drawable.ic_close else R.drawable.ic_refresh)
     }
     private fun setBarsVisible(show: Boolean, force: Boolean = false) {
-        if (barsVisible == show) return
+        if (!force && barsVisible == show) return
             val now = System.currentTimeMillis()
         if (!force && now - lastBarToggleMs < 750) return
         barsVisible = show; lastBarToggleMs = now
@@ -1196,22 +1196,10 @@ class MainActivity : AppCompatActivity() {
         CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
         webView.addJavascriptInterface(BlobBridge(), "AndroidBlobBridge"); webView.addJavascriptInterface(HomeBridge(), "AndroidHomeBridge")
 
-        webView.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+        webView.setOnScrollChangeListener { _, _, scrollY, _, _ ->
             if (webView != getCurrentWebView()) return@setOnScrollChangeListener
-            btnScrollTop.visibility = if (scrollY > 450) View.VISIBLE else View.GONE
-            val isHome = webView.url?.startsWith(HOME_URL) == true
-            if (isHome || llFindBar.visibility == View.VISIBLE || etUrl.hasFocus()) { setBarsVisible(true, force = true); return@setOnScrollChangeListener }
-            if (webView in loadingTabs) return@setOnScrollChangeListener
-            val now = System.currentTimeMillis()
-            if (now - lastBarToggleMs < 750) { if (scrollY <= 15) setBarsVisible(true, force = true); return@setOnScrollChangeListener }
-            val dy = scrollY - oldScrollY
-            if (dy > 0) {
-                scrollUpAcc = 0; scrollDownAcc += dy
-                if (scrollDownAcc > 100 && scrollY > 180) setBarsVisible(false)
-            } else if (dy < 0) {
-                scrollDownAcc = 0; scrollUpAcc += (-dy)
-                if (scrollUpAcc > 100 || scrollY <= 25) setBarsVisible(true, force = true)
-            }
+            val showTop = scrollY > 450
+            if ((btnScrollTop.visibility == View.VISIBLE) != showTop) btnScrollTop.visibility = if (showTop) View.VISIBLE else View.GONE
         }
         webView.setOnLongClickListener {
             val res = webView.hitTestResult; val type = res.type; val extra = res.extra
