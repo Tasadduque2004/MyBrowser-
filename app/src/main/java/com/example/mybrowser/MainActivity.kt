@@ -421,7 +421,6 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (tabs.size > 1) { closeTab(currentTabIndex); return }
                 }
-                if (webView in loadingTabs) return@setOnScrollChangeListener
             val now = System.currentTimeMillis()
                 if (now - lastBackAt < 2000) finish()
                 else { lastBackAt = now; Toast.makeText(this@MainActivity, "Press Back again to exit", Toast.LENGTH_SHORT).show() }
@@ -670,7 +669,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openInlinePdf(pdfUrl: String, userAgent: String?, fileName: String) {
-        if (webView in loadingTabs) return@setOnScrollChangeListener
             val now = System.currentTimeMillis(); if (pdfUrl == lastPdfUrl && now - lastPdfMs < 2500) return
         lastPdfUrl = pdfUrl; lastPdfMs = now
         val dialog = Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar)
@@ -816,7 +814,6 @@ class MainActivity : AppCompatActivity() {
     }
     private fun setBarsVisible(show: Boolean, force: Boolean = false) {
         if (barsVisible == show) return
-        if (webView in loadingTabs) return@setOnScrollChangeListener
             val now = System.currentTimeMillis()
         if (!force && now - lastBarToggleMs < 750) return
         barsVisible = show; lastBarToggleMs = now
@@ -914,7 +911,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun fetchDiscoverNews(targetWv: WebView?, force: Boolean = false) {
-        if (webView in loadingTabs) return@setOnScrollChangeListener
             val now = System.currentTimeMillis()
         if (!force && cachedNews.isNotEmpty() && lastNewsCat == newsCategory && now - lastNewsFetchMs < 5 * 60 * 1000) return
         val cat = newsCategory

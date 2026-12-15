@@ -105,7 +105,7 @@
     .sec-head h2 { font-size: 32px; font-weight: 900; letter-spacing: -0.8px; }
     .sec-head p { color: var(--sub); font-size: 14.5px; }
     .bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-    .b-card { background: var(--card); border: 1px solid var(--br); border-radius: 22px; padding: 22px; box-shadow: 0 8px 24px rgba(15,23,42,0.04); transition: transform .2s, border-color .2s; display: flex; flex-direction: column; justify-content: space-between; }
+    .b-card { cursor: pointer; background: var(--card); border: 1px solid var(--br); border-radius: 22px; padding: 22px; box-shadow: 0 8px 24px rgba(15,23,42,0.04); transition: transform .2s, border-color .2s; display: flex; flex-direction: column; justify-content: space-between; }
     .b-card:hover { transform: translateY(-4px); border-color: var(--acc); }
     .b-card.wide { grid-column: span 2; display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; align-items: center; }
     .b-ico { width: 42px; height: 42px; border-radius: 12px; background: rgba(232,80,42,0.12); color: var(--acc); display: flex; align-items: center; justify-content: center; font-size: 20px; margin-bottom: 12px; }
@@ -166,7 +166,7 @@
     <div class="nav-in">
       <a class="brand" href="#"><div class="b-mark">T</div>Tasadduque's Browser</a>
       <div class="nav-links">
-        <a href="#features">Features</a><a href="#sync">Sync</a><a href="#install">Install</a><a href="#faq">FAQ</a><a href="privacy.html">Privacy</a>
+        <a href="#features">Features</a><a href="#sync">Sync</a><a href="#install" onclick="openInfo('install');return false;">Install</a><a href="#faq" onclick="openInfo('faq');return false;">FAQ</a><a href="privacy.html" onclick="openInfo('privacy');return false;">Privacy</a>
         <button id="themeBtn" class="theme-btn" onclick="toggleSiteTheme()">🌙 Dark</button>
         <a class="nav-cta" href="#download">Download</a>
       </div>
@@ -291,7 +291,7 @@
     <section id="features" class="reveal">
       <div class="sec-head"><h2>Everything You Need. Zero Bloat.</h2><p>Clean Chrome/Edge-inspired controls built for speed and comfort.</p></div>
       <div class="bento">
-        <div class="b-card wide">
+        <div class="b-card wide" onclick="openInfo('shield')">
           <div>
             <div class="b-ico">🛡️</div><div class="b-tag">PRIVACY SHIELD</div>
             <h3>Built-in Ad &amp; Tracker Blocker</h3>
@@ -307,15 +307,15 @@
           </div>
         </div>
 
-        <div class="b-card">
-          <div><div class="b-ico">📄</div><div class="b-tag">DOCUMENTS</div><h3>Fullscreen PDF Viewer</h3><p>Open web &amp; portal PDFs smoothly right inside the browser, or export any webpage as PDF.</p></div>
+        <div class="b-card" onclick="openInfo('pdf')">
+          <div><div class="b-ico" data-feat="pdf">📄</div><div class="b-tag">DOCUMENTS</div><h3>Fullscreen PDF Viewer</h3><p>Open web &amp; portal PDFs smoothly right inside the browser, or export any webpage as PDF.</p></div>
         </div>
 
-        <div class="b-card">
+        <div class="b-card" onclick="openInfo('news')">
           <div><div class="b-ico">📰</div><div class="b-tag">DISCOVER FEED</div><h3>Fresh 4-Source News</h3><p>Latest 48h stories from Times of India, The Hindu, Indian Express &amp; BBC across Top, Tech, Sports &amp; Business.</p></div>
         </div>
 
-        <div class="b-card wide">
+        <div class="b-card wide" onclick="openInfo('themes')">
           <div>
             <div class="b-ico">🎨</div><div class="b-tag">PERSONALIZATION</div>
             <h3>Custom Colours, Gallery Wallpapers &amp; AMOLED</h3>
@@ -324,12 +324,12 @@
           <div class="b-widget">
             <div style="font-size:11px;font-weight:800;color:var(--sub)">TRY ACCENT COLOUR</div>
             <div class="swatches">
-              <div class="sw" style="background:#E8502A" onclick="setAccent('#E8502A','#F97316')"></div>
-              <div class="sw" style="background:#10B981" onclick="setAccent('#15803D','#10B981')"></div>
-              <div class="sw" style="background:#3B82F6" onclick="setAccent('#1D4ED8','#3B82F6')"></div>
-              <div class="sw" style="background:#A855F7" onclick="setAccent('#6D28D9','#A855F7')"></div>
-              <div class="sw" style="background:#F43F5E" onclick="setAccent('#BE123C','#F43F5E')"></div>
-              <div class="sw" style="background:#14B8A6" onclick="setAccent('#0F766E','#14B8A6')"></div>
+              <div class="sw" style="background:#E8502A" onclick="event.stopPropagation();setAccent('#E8502A','#F97316')"></div>
+              <div class="sw" style="background:#10B981" onclick="event.stopPropagation();setAccent('#15803D','#10B981')"></div>
+              <div class="sw" style="background:#3B82F6" onclick="event.stopPropagation();setAccent('#1D4ED8','#3B82F6')"></div>
+              <div class="sw" style="background:#A855F7" onclick="event.stopPropagation();setAccent('#6D28D9','#A855F7')"></div>
+              <div class="sw" style="background:#F43F5E" onclick="event.stopPropagation();setAccent('#BE123C','#F43F5E')"></div>
+              <div class="sw" style="background:#14B8A6" onclick="event.stopPropagation();setAccent('#0F766E','#14B8A6')"></div>
             </div>
             <div style="font-size:11.5px;color:var(--sub);margin-top:8px">Tap a colour to preview it on the page!</div>
           </div>
@@ -373,7 +373,7 @@
     </section>
   </main>
 
-  <footer>&copy; 2026 Tasadduque's Browser &bull; <a href="privacy.html">Privacy Policy</a> &bull; <a href="#features">Features</a> &bull; <a href="#install">Install Guide</a></footer>
+  <footer>&copy; 2026 Tasadduque's Browser &bull; <a href="privacy.html" onclick="openInfo('privacy');return false;">Privacy Policy</a> &bull; <a href="#features">Features</a> &bull; <a href="#install" onclick="openInfo('install');return false;">Install Guide</a> &bull; <a href="#faq" onclick="openInfo('faq');return false;">FAQ</a></footer>
 
   <div id="dlModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
     <div class="modal"><h3 id="mTitle">⬇️ Download Started</h3><ol id="mSteps"></ol><button class="m-close" onclick="document.getElementById('dlModal').classList.remove('open')">Got it</button></div>
@@ -428,6 +428,60 @@
       if(d.pcSize) document.getElementById("pcSize").innerText=d.pcSize;
       if(d.date) document.getElementById("dlDate").innerText=d.date;
     }).catch(function(){});
+  </script>
+  <div id="infoModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="modal" style="max-width:480px;max-height:82vh;overflow-y:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 id="infoTitle" style="margin:0;font-size:19px;font-weight:800;">Details</h3>
+        <button onclick="document.getElementById('infoModal').classList.remove('open')" style="background:var(--muted);border:1px solid var(--br);color:var(--tx);width:32px;height:32px;border-radius:99px;font-weight:800;cursor:pointer;">✕</button>
+      </div>
+      <div id="infoBody" style="font-size:13.5px;color:var(--sub);line-height:1.6;"></div>
+      <div id="infoActions" style="margin-top:16px;display:flex;gap:8px;">
+        <button class="m-close" onclick="document.getElementById('infoModal').classList.remove('open')">Close</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    var INFO_DATA = {
+      privacy: {
+        t: "🔒 Privacy Policy",
+        b: "<p style='margin-bottom:10px'><strong>Zero Tracking &amp; Local First:</strong> Tasadduque's Browser runs cleanly in Guest Mode by default—your history, bookmarks, notes, and downloads stay strictly on your device.</p><p style='margin-bottom:10px'><strong>Built-in Ad Shield:</strong> Major ad networks and tracker scripts are blocked locally before pages load.</p><p><strong>Optional Cloud Sync:</strong> Only if you choose to sign in with Email, your history &amp; bookmarks sync securely with your Firebase account.</p>",
+        link: "privacy.html", linkTxt: "Full Page"
+      },
+      faq: {
+        t: "❓ Frequently Asked Questions",
+        b: "<div style='display:flex;flex-direction:column;gap:10px'><div style='padding:11px;border-radius:12px;background:var(--muted);border:1px solid var(--br)'><strong style='color:var(--tx);display:block;margin-bottom:3px'>Is Tasadduque's Browser safe?</strong>Yes! Android APKs are signed with a dedicated release key and Windows builds run on Microsoft Edge WebView2 Chromium.</div><div style='padding:11px;border-radius:12px;background:var(--muted);border:1px solid var(--br)'><strong style='color:var(--tx);display:block;margin-bottom:3px'>Do I need to sign in?</strong>No! Tap Guest Mode to browse locally without any account.</div><div style='padding:11px;border-radius:12px;background:var(--muted);border:1px solid var(--br)'><strong style='color:var(--tx);display:block;margin-bottom:3px'>How do updates work?</strong>Both Phone &amp; PC detect new builds automatically and show a 1-Tap Update popup inside the browser.</div></div>"
+      },
+      install: {
+        t: "⚡ 30-Second Install Guide",
+        b: "<ol style='padding-left:18px;display:flex;flex-direction:column;gap:8px'><li><strong style='color:var(--tx)'>Download:</strong> Tap <em>Download APK</em> on Android (or scan the QR) or <em>Download for PC</em> on Windows 10/11.</li><li><strong style='color:var(--tx)'>Allow / Extract:</strong> On Android, allow <em>Install unknown apps</em> once. On Windows, extract the ZIP and click <em>More info &rarr; Run anyway</em> once.</li><li><strong style='color:var(--tx)'>Browse:</strong> Choose Guest Mode or Sign In—all future updates arrive automatically!</li></ol>"
+      },
+      shield: {
+        t: "🛡️ Ad & Tracker Shield",
+        b: "<p style='margin-bottom:10px'>Blocks 40+ major ad networks, popups, and hidden analytics trackers automatically before they load.</p><p>Toggle anytime inside Settings with the clean slider switch, and see live blocked counts right on your Start Page.</p>"
+      },
+      pdf: {
+        t: "📄 Fullscreen PDF Viewer",
+        b: "<p style='margin-bottom:10px'>Open college notices, forms, and online PDFs directly inside a smooth fullscreen PDF viewer—no external app required.</p><p>You can also save any PDF to Downloads or export any webpage as a PDF in one tap.</p>"
+      },
+      news: {
+        t: "📰 4-Source Discover Feed",
+        b: "<p style='margin-bottom:10px'>Stay updated with fresh stories from <strong>Times of India, The Hindu, Indian Express &amp; BBC</strong> across Top, Tech, Sports, and Business.</p><p>Stale stories older than 48 hours are filtered out automatically, or you can hide Discover anytime.</p>"
+      },
+      themes: {
+        t: "🎨 Personalization & AMOLED",
+        b: "<p style='margin-bottom:10px'>Make the browser truly yours: pick from <strong>8 Accent Colours</strong> or type any custom Hex color, switch between <strong>Paper Light, Obsidian Dark &amp; AMOLED Pure Black</strong>.</p><p>Choose from 6 built-in Home Wallpapers or upload your own photo from your Phone Gallery!</p>"
+      }
+    };
+    function openInfo(key){
+      var d = INFO_DATA[key]; if(!d) return;
+      document.getElementById("infoTitle").innerText = d.t;
+      document.getElementById("infoBody").innerHTML = d.b;
+      var act = document.getElementById("infoActions");
+      act.innerHTML = (d.link ? '<a href="'+d.link+'" class="m-close" style="text-decoration:none;text-align:center;background:var(--muted);color:var(--tx);border:1px solid var(--br);">'+d.linkTxt+'</a>' : '') + '<button class="m-close" onclick="document.getElementById(\'infoModal\').classList.remove(\'open\')">Got it</button>';
+      document.getElementById("infoModal").classList.add("open");
+    }
+    document.addEventListener("keydown", function(e){ if(e.key==="Escape"){ document.getElementById("infoModal").classList.remove("open"); document.getElementById("dlModal").classList.remove("open"); } });
   </script>
 </body>
 </html>
