@@ -159,6 +159,9 @@ class MainActivity : AppCompatActivity() {
     private var lastBarToggleMs = 0L
     private var scrollDownAcc = 0
     private var scrollUpAcc = 0
+    private var isWebViewTouching = false
+    private var pendingBarShow: Boolean? = null
+    private var ignoreScrollUntilMs = 0L
     private var isLiteMode = false
     private var isAppLockEnabled = false
     private var isAppUnlocked = false
@@ -824,13 +827,16 @@ class MainActivity : AppCompatActivity() {
         btnRefresh.setImageResource(if (wv != null && wv in loadingTabs) R.drawable.ic_close else R.drawable.ic_refresh)
     }
     private fun setBarsVisible(show: Boolean, force: Boolean = false) {
+        pendingBarShow = null
         if (!force && barsVisible == show) return
-            val now = System.currentTimeMillis()
-        if (!force && now - lastBarToggleMs < 750) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastBarToggleMs < 500) return
         barsVisible = show; lastBarToggleMs = now
         scrollDownAcc = 0; scrollUpAcc = 0
+        ignoreScrollUntilMs = now + 400L
         val vis = if (show) View.VISIBLE else View.GONE
-        llTopBar.visibility = vis; llBottomOuter.visibility = vis
+        if (llTopBar.visibility != vis) llTopBar.visibility = vis
+        if (llBottomOuter.visibility != vis) llBottomOuter.visibility = vis
     }
     private fun saveHistoryAndCloud(title: String, url: String) {
         val t = dbHelper.addHistory(title, url); val uid = auth.currentUser?.uid ?: return
@@ -1196,10 +1202,46 @@ class MainActivity : AppCompatActivity() {
         CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
         webView.addJavascriptInterface(BlobBridge(), "AndroidBlobBridge"); webView.addJavascriptInterface(HomeBridge(), "AndroidHomeBridge")
 
-        webView.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+        webView.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { isWebViewTouching = true; pendingBarShow = null }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isWebViewTouching = false
+                    pendingBarShow?.let { show -> pendingBarShow = null; setBarsVisible(show, force = show) }
+                }
+            }
+            false
+        }
+
+        webView.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
             if (webView != getCurrentWebView()) return@setOnScrollChangeListener
             val showTop = scrollY > 450
             if ((btnScrollTop.visibility == View.VISIBLE) != showTop) btnScrollTop.visibility = if (showTop) View.VISIBLE else View.GONE
+            val isHome = webView.url?.startsWith(HOME_URL) == true
+            if (isHome || llFindBar.visibility == View.VISIBLE || etUrl.hasFocus()) { setBarsVisible(true, force = true); return@setOnScrollChangeListener }
+            if (webView in loadingTabs) return@setOnScrollChangeListener
+            val now = System.currentTimeMillis()
+            if (now < ignoreScrollUntilMs) {
+                if (scrollY <= 15 && !barsVisible) setBarsVisible(true, force = true)
+                return@setOnScrollChangeListener
+            }
+            val dy = scrollY - oldScrollY
+            val downThresh = dp(52f).toInt()
+            val upThresh = dp(44f).toInt()
+            val topSnap = dp(16f).toInt()
+            if (dy > 0) {
+                scrollUpAcc = 0; scrollDownAcc += dy
+                if (scrollDownAcc > downThresh && scrollY > dp(90f).toInt() && webView.canScrollVertically(1)) {
+                    if (isWebViewTouching) { if (barsVisible) pendingBarShow = false }
+                    else setBarsVisible(false)
+                }
+            } else if (dy < 0) {
+                scrollDownAcc = 0; scrollUpAcc += (-dy)
+                if (scrollUpAcc > upThresh || scrollY <= topSnap) {
+                    if (isWebViewTouching) { if (!barsVisible) pendingBarShow = true }
+                    else setBarsVisible(true, force = true)
+                }
+            }
         }
         webView.setOnLongClickListener {
             val res = webView.hitTestResult; val type = res.type; val extra = res.extra
