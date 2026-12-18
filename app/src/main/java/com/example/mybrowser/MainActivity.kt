@@ -1543,7 +1543,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 return handleExternalSchemeOrIntent(view, targetUrl)
             }
-            }
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { super.onPageStarted(view, url, favicon); if (view != null) loadingTabs.add(view); if (view == getCurrentWebView()) { scrollDownAcc = 0; scrollUpAcc = 0; setBarsVisible(true, force = true); updateNavButtons() } }
             override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                 super.onPageFinished(view, loadedUrl); if (view != null) loadingTabs.remove(view)
