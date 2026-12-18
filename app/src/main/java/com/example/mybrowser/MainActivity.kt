@@ -1658,7 +1658,10 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 14f)
                     layoutParams = LinearLayout.LayoutParams(dp(28f).toInt(), dp(28f).toInt())
                     setOnClickListener {
-                        closeTab(pos); tvTitle.text = "Open Tabs (${tabs.size})"
+                        val wasSingleOrCurrent = tabs.size <= 1 || isCurrent
+                        closeTab(pos)
+                        if (wasSingleOrCurrent || tabs.size <= 1) { dialog.dismiss(); return@setOnClickListener }
+                        tvTitle.text = "Open Tabs (${tabs.size})"
                         btnReopen.visibility = if (closedTabs.isNotEmpty()) View.VISIBLE else View.GONE
                         adapter.notifyDataSetChanged()
                     }
