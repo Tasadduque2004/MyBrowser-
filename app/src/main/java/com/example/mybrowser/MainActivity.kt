@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.app.DownloadManager
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -153,6 +154,8 @@ class MainActivity : AppCompatActivity() {
     private val tabs = mutableListOf<WebView>()
     private val closedTabs = mutableListOf<String>()
     private val loadingTabs = mutableSetOf<WebView>()
+    private data class ExternalOrigin(val initialHost: String, val callingPkg: String?)
+    private val externalAppTabs = mutableMapOf<WebView, ExternalOrigin>()
     private var currentTabIndex = -1
     private var isDarkMode = false
     private var themeMode = 0
@@ -340,9 +343,9 @@ class MainActivity : AppCompatActivity() {
             for (u in savedUrls) createNewTab(u)
             val idx = savedInstanceState.getInt("saved_tab_index", 0)
             if (idx in tabs.indices) switchToTab(idx)
-            if (incomingUrl != null) createNewTab(incomingUrl)
+            if (incomingUrl != null) markExternalTab(createNewTab(incomingUrl), incomingUrl, intent)
         } else if (incomingUrl != null) {
-            createNewTab(incomingUrl)
+            markExternalTab(createNewTab(incomingUrl), incomingUrl, intent)
         } else if (sessionUrls.isNotEmpty()) {
             for (u in sessionUrls.take(6)) createNewTab(u)
             switchToTab(prefs.getInt("last_tab_idx", 0).coerceIn(tabs.indices))
@@ -576,7 +579,94 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun getEditUrlText(url: String?) = if (url.isNullOrEmpty() || url.startsWith(HOME_URL) || url == "about:blank") "" else extractGoogleQuery(url) ?: url
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); extractIncomingUrl(intent)?.let { createNewTab(it) } }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); extractIncomingUrl(intent)?.let { u -> markExternalTab(createNewTab(u), u, intent) } }
+    private fun resolveCallingPackage(intent: Intent?): String? {
+        val extra = intent?.getStringExtra("com.android.browser.application_id")
+        if (!extra.isNullOrBlank() && extra != packageName) return extra
+        val ref = referrer
+        if (ref?.scheme == "android-app" && !ref.host.isNullOrBlank() && ref.host != packageName) return ref.host
+        return null
+    }
+    private fun markExternalTab(wv: WebView, url: String, intent: Intent?) {
+        val host = Uri.parse(url).host?.lowercase() ?: ""
+        externalAppTabs[wv] = ExternalOrigin(host, resolveCallingPackage(intent))
+    }
+    private fun finishExternalAuthTab(wv: WebView?) {
+        if (wv == null || externalAppTabs.remove(wv) == null) return
+        val idx = tabs.indexOf(wv)
+        if (idx >= 0) {
+            if (tabs.size > 1) closeTab(idx)
+            else { wv.stopLoading(); loadHomePage(wv); switchToTab(0) }
+        }
+    }
+    private fun isLoginStepUrl(url: String): Boolean {
+        val low = url.lowercase()
+        val path = Uri.parse(url).path?.lowercase() ?: ""
+        return path.contains("/signin") || path.contains("/login") || path.contains("/oauth2/authorize") || path.contains("/authorize") || path.contains("/saml") || path.contains("/mfa") || path.contains("/verify") || path.contains("/challenge") || low.contains("/ap/signin")
+    }
+    private fun hasAuthCallbackParams(url: String): Boolean {
+        val u = Uri.parse(url)
+        val q = (u.query ?: "").lowercase()
+        val f = (u.fragment ?: "").lowercase()
+        val p = (u.path ?: "").lowercase()
+        return q.contains("code=") || q.contains("id_token=") || q.contains("access_token=") || q.contains("state=") || q.contains("auth_code=") ||
+            f.contains("code=") || f.contains("id_token=") || f.contains("access_token=") || p.contains("/callback") || p.contains("/oauth/callback")
+    }
+    private fun tryLaunchExternalHttps(url: String, origin: ExternalOrigin, isRedirect: Boolean, hasGesture: Boolean): Boolean {
+        val uri = Uri.parse(url)
+        val targetHost = uri.host?.lowercase() ?: ""
+        val sameHost = targetHost == origin.initialHost
+        val looksCallback = hasAuthCallbackParams(url) || (!sameHost && !isLoginStepUrl(url))
+        if (!isRedirect && hasGesture && !looksCallback) return false
+        if (sameHost && !hasAuthCallbackParams(url)) return false
+
+        val pkg = origin.callingPkg
+        if (!pkg.isNullOrBlank()) {
+            val pkgIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE); setPackage(pkg); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (packageManager.resolveActivity(pkgIntent, PackageManager.MATCH_DEFAULT_ONLY) != null) {
+                return try { startActivity(pkgIntent); true } catch (_: Exception) { false }
+            }
+        }
+        if (!looksCallback && isLoginStepUrl(url)) return false
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val extIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
+            }
+            return try { startActivity(extIntent); true } catch (_: ActivityNotFoundException) { false } catch (_: Exception) { false }
+        } else {
+            val probe = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+            val browserProbe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE)
+            val browserPkgs = packageManager.queryIntentActivities(browserProbe, PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo.packageName }.toSet()
+            val target = packageManager.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY).firstOrNull { it.activityInfo.packageName != packageName && it.activityInfo.packageName !in browserPkgs } ?: return false
+            val extIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE); setPackage(target.activityInfo.packageName); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return try { startActivity(extIntent); true } catch (_: Exception) { false }
+        }
+    }
+    private fun handleExternalSchemeOrIntent(view: WebView?, targetUrl: String): Boolean {
+        if (targetUrl.startsWith("intent://")) {
+            return try {
+                val intent = Intent.parseUri(targetUrl, Intent.URI_INTENT_SCHEME).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE); component = null; selector = null; addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                try { startActivity(intent); finishExternalAuthTab(view) } catch (_: Exception) {
+                    val fb = intent.getStringExtra("browser_fallback_url")
+                    if (!fb.isNullOrEmpty()) view?.loadUrl(fb) else Toast.makeText(this@MainActivity, "No app found", Toast.LENGTH_SHORT).show()
+                }; true
+            } catch (_: Exception) { true }
+        }
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent); finishExternalAuthTab(view); true
+        } catch (_: Exception) { Toast.makeText(this@MainActivity, "No app found for this link", Toast.LENGTH_SHORT).show(); true }
+    }
     private fun extractIncomingUrl(intent: Intent?): String? {
         if (intent?.action == Intent.ACTION_VIEW && intent.data != null) {
             val u = intent.data.toString(); if (u.startsWith("http://") || u.startsWith("https://")) return u
@@ -1444,18 +1534,15 @@ class MainActivity : AppCompatActivity() {
                 val targetUrl = request?.url.toString()
                 if (targetUrl.startsWith(HOME_URL)) { view?.let { loadHomePage(it) }; return true }
                 if (targetUrl.lowercase().substringBefore("?").substringBefore("#").endsWith(".pdf")) { openInlinePdf(targetUrl, null, URLUtil.guessFileName(targetUrl, null, "application/pdf")); return true }
-                if (targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) return false
-                if (targetUrl.startsWith("intent://")) {
-                    return try {
-                        val intent = Intent.parseUri(targetUrl, Intent.URI_INTENT_SCHEME)
-                        try { startActivity(intent) } catch (_: Exception) {
-                            val fb = intent.getStringExtra("browser_fallback_url")
-                            if (!fb.isNullOrEmpty()) view?.loadUrl(fb) else Toast.makeText(this@MainActivity, "No app found", Toast.LENGTH_SHORT).show()
-                        }; true
-                    } catch (_: Exception) { true }
+                if (targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) {
+                    val origin = view?.let { externalAppTabs[it] }
+                    if (origin != null && request?.isForMainFrame != false && tryLaunchExternalHttps(targetUrl, origin, request?.isRedirect == true, request?.hasGesture() == true)) {
+                        finishExternalAuthTab(view); return true
+                    }
+                    return false
                 }
-                return try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))); true }
-                catch (_: Exception) { Toast.makeText(this@MainActivity, "No app found for this link", Toast.LENGTH_SHORT).show(); true }
+                return handleExternalSchemeOrIntent(view, targetUrl)
+            }
             }
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { super.onPageStarted(view, url, favicon); if (view != null) loadingTabs.add(view); if (view == getCurrentWebView()) { scrollDownAcc = 0; scrollUpAcc = 0; setBarsVisible(true, force = true); updateNavButtons() } }
             override fun onPageFinished(view: WebView?, loadedUrl: String?) {
@@ -1518,6 +1605,7 @@ class MainActivity : AppCompatActivity() {
                 customView = view; customViewCallback = callback; rootLayout.visibility = View.GONE; fullscreenContainer.addView(view); fullscreenContainer.visibility = View.VISIBLE
             }
             override fun onHideCustomView() { hideCustomVideoView() }
+            override fun onCloseWindow(window: WebView?) { if (window != null && window in externalAppTabs) { finishExternalAuthTab(window); moveTaskToBack(true) } }
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
                 if (!isDialog) {
                     val nw = createNewTab(null)
@@ -1533,8 +1621,14 @@ class MainActivity : AppCompatActivity() {
                 pop.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
                         val u = req?.url.toString(); if (u.lowercase().substringBefore("?").substringBefore("#").endsWith(".pdf")) { closePopupWebView(); openInlinePdf(u, null, URLUtil.guessFileName(u, null, "application/pdf")); return true }
-                        if (u.startsWith("http://") || u.startsWith("https://")) return false
-                        return try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))); true } catch (_: Exception) { true }
+                        if (u.startsWith("http://") || u.startsWith("https://")) {
+                            val cur = getCurrentWebView(); val origin = cur?.let { externalAppTabs[it] }
+                            if (origin != null && req?.isForMainFrame != false && tryLaunchExternalHttps(u, origin, req?.isRedirect == true, req?.hasGesture() == true)) {
+                                closePopupWebView(); finishExternalAuthTab(cur); return true
+                            }
+                            return false
+                        }
+                        closePopupWebView(); return handleExternalSchemeOrIntent(getCurrentWebView(), u)
                     }
                     override fun onPageFinished(v: WebView?, u: String?) { super.onPageFinished(v, u); CookieManager.getInstance().flush(); if (!u.isNullOrEmpty()) v?.evaluateJavascript("document.contentType") { ct -> if (ct?.contains("pdf", true) == true) { closePopupWebView(); openInlinePdf(u, null, URLUtil.guessFileName(u, null, "application/pdf")) } } }
                 }
@@ -1571,7 +1665,7 @@ class MainActivity : AppCompatActivity() {
         val u = tabs[index].url ?: ""
         if (u.isNotEmpty() && !u.startsWith(HOME_URL) && u != "about:blank") { closedTabs.add(u); if (closedTabs.size > 15) closedTabs.removeAt(0) }
         if (tabs.size <= 1) { loadHomePage(tabs[0]); switchToTab(0); return }
-        val wv = tabs.removeAt(index); loadingTabs.remove(wv); webContainer.removeView(wv); wv.destroy()
+        val wv = tabs.removeAt(index); loadingTabs.remove(wv); externalAppTabs.remove(wv); webContainer.removeView(wv); wv.destroy()
         switchToTab(if (index >= tabs.size) tabs.size - 1 else index)
     }
 
