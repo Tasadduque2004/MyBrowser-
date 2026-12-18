@@ -42,7 +42,9 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.animation.ValueAnimator
 import android.view.ScaleGestureDetector
+import android.view.animation.DecelerateInterpolator
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -351,7 +353,7 @@ class MainActivity : AppCompatActivity() {
         else { if (auth.currentUser != null) syncFromCloud(); checkForAppUpdate(false) }
         if (isAppLockEnabled && !isAppUnlocked) promptAppUnlock()
 
-        btnScrollTop.setOnClickListener { animateTap(it); setBarsVisible(true, force = true); getCurrentWebView()?.scrollTo(0, 0); btnScrollTop.visibility = View.GONE }
+        btnScrollTop.setOnClickListener { animateTap(it); setBarsVisible(true, force = true); getCurrentWebView()?.scrollTo(0, 0); setScrollTopVisible(false) }
         etUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
                 lvSuggestions.visibility = View.GONE; loadUrlOrSearch(etUrl.text.toString().trim()); hideKeyboard(etUrl); true
@@ -390,7 +392,7 @@ class MainActivity : AppCompatActivity() {
         })
         btnFindNext.setOnClickListener { getCurrentWebView()?.findNext(true) }
         btnFindPrev.setOnClickListener { getCurrentWebView()?.findNext(false) }
-        btnFindClose.setOnClickListener { getCurrentWebView()?.clearMatches(); etFindQuery.setText(""); llFindBar.visibility = View.GONE; hideKeyboard(etFindQuery) }
+        btnFindClose.setOnClickListener { getCurrentWebView()?.clearMatches(); etFindQuery.setText(""); llFindBar.animate().cancel(); llFindBar.alpha = 1f; llFindBar.visibility = View.GONE; hideKeyboard(etFindQuery) }
 
         btnBack.setOnClickListener {
             animateTap(it)
@@ -464,7 +466,28 @@ class MainActivity : AppCompatActivity() {
     private fun accStart() = if (customAccHex.matches(Regex("^#[0-9A-Fa-f]{6}$"))) customAccHex else ACCENTS[accentIdx].startHex
     private fun accEnd() = if (customAccHex.matches(Regex("^#[0-9A-Fa-f]{6}$"))) customAccHex else ACCENTS[accentIdx].endHex
     private fun animateTap(v: View) { v.animate().scaleX(0.86f).scaleY(0.86f).setDuration(75).withEndAction { v.animate().scaleX(1f).scaleY(1f).setDuration(120).start() }.start() }
-    private fun animateDialogEntry(v: View) { v.alpha = 0f; v.translationY = dp(18f); v.animate().alpha(1f).translationY(0f).setDuration(200).start() }
+    private fun animateDialogEntry(v: View) {
+        v.animate().cancel()
+        v.alpha = 0f; v.translationY = dp(20f); v.scaleX = 0.96f; v.scaleY = 0.96f
+        v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+    }
+    private var scrollTopShown = false
+    private fun setScrollTopVisible(show: Boolean, instant: Boolean = false) {
+        if (instant) {
+            scrollTopShown = show; btnScrollTop.animate().cancel()
+            btnScrollTop.alpha = if (show) 1f else 0f; btnScrollTop.scaleX = 1f; btnScrollTop.scaleY = 1f
+            btnScrollTop.visibility = if (show) View.VISIBLE else View.GONE
+            return
+        }
+        if (scrollTopShown == show) return
+        scrollTopShown = show; btnScrollTop.animate().cancel()
+        if (show) {
+            btnScrollTop.alpha = 0f; btnScrollTop.scaleX = 0.72f; btnScrollTop.scaleY = 0.72f; btnScrollTop.visibility = View.VISIBLE
+            btnScrollTop.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(DecelerateInterpolator()).start()
+        } else {
+            btnScrollTop.animate().alpha(0f).scaleX(0.72f).scaleY(0.72f).setDuration(140).withEndAction { if (!scrollTopShown) btnScrollTop.visibility = View.GONE }.start()
+        }
+    }
 
     private fun setupSwipeTabGesture() {
         val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -741,6 +764,7 @@ class MainActivity : AppCompatActivity() {
                     var isPinching = false
                     val scroller = OverScroller(this@MainActivity)
                     var lastFlingX = 0; var lastFlingY = 0
+                    var zoomAnim: ValueAnimator? = null
 
                     fun applyTransform() {
                         val w = lvPages.width.toFloat(); val h = lvPages.height.toFloat()
@@ -775,9 +799,31 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
+                    fun animateZoomTo(targetZoom: Float, targetPanX: Float, targetPanY: Float) {
+                        zoomAnim?.cancel()
+                        val startZ = pdfZoom; val startX = panX; val startY = panY
+                        val w = lvPages.width.toFloat(); val h = lvPages.height.toFloat()
+                        val minX = -(w * (targetZoom - 1f)).coerceAtLeast(0f)
+                        val minY = -(h * (targetZoom - 1f)).coerceAtLeast(0f)
+                        val endX = targetPanX.coerceIn(minX, 0f); val endY = targetPanY.coerceIn(minY, 0f)
+                        zoomAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+                            duration = 210
+                            interpolator = DecelerateInterpolator()
+                            addUpdateListener { va ->
+                                if (!dialog.isShowing) { va.cancel(); return@addUpdateListener }
+                                val f = va.animatedFraction
+                                pdfZoom = startZ + (targetZoom - startZ) * f
+                                panX = startX + (endX - startX) * f
+                                panY = startY + (endY - startY) * f
+                                applyTransform()
+                            }
+                            start()
+                        }
+                    }
+
                     val scaleDetector = ScaleGestureDetector(this@MainActivity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                         override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
-                            isPinching = true; scroller.forceFinished(true); return true
+                            isPinching = true; zoomAnim?.cancel(); scroller.forceFinished(true); return true
                         }
                         override fun onScale(detector: ScaleGestureDetector): Boolean {
                             val oldZoom = pdfZoom
@@ -800,12 +846,11 @@ class MainActivity : AppCompatActivity() {
                     val gestureDetector = GestureDetector(this@MainActivity, object : GestureDetector.SimpleOnGestureListener() {
                         override fun onDoubleTap(e: MotionEvent): Boolean {
                             scroller.forceFinished(true)
-                            if (pdfZoom > 1.15f) { pdfZoom = 1f; panX = 0f; panY = 0f; applyTransform() }
+                            if (pdfZoom > 1.15f) animateZoomTo(1f, 0f, 0f)
                             else {
                                 val target = 2.2f
                                 val cx = (e.x - panX) / pdfZoom; val cy = (e.y - panY) / pdfZoom
-                                pdfZoom = target; panX = e.x - cx * target; panY = e.y - cy * target
-                                applyTransform()
+                                animateZoomTo(target, e.x - cx * target, e.y - cy * target)
                             }
                             return true
                         }
@@ -825,7 +870,7 @@ class MainActivity : AppCompatActivity() {
                         scaleDetector.onTouchEvent(ev)
                         gestureDetector.onTouchEvent(ev)
                         when (ev.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> { scroller.forceFinished(true); activePointerId = ev.getPointerId(0); lastTouchX = ev.x; lastTouchY = ev.y }
+                            MotionEvent.ACTION_DOWN -> { zoomAnim?.cancel(); scroller.forceFinished(true); activePointerId = ev.getPointerId(0); lastTouchX = ev.x; lastTouchY = ev.y }
                             MotionEvent.ACTION_POINTER_DOWN -> { val i = ev.actionIndex; activePointerId = ev.getPointerId(i); lastTouchX = ev.getX(i); lastTouchY = ev.getY(i) }
                             MotionEvent.ACTION_MOVE -> {
                                 if (!isPinching && pdfZoom > 1.02f && ev.pointerCount == 1) {
@@ -1217,6 +1262,12 @@ class MainActivity : AppCompatActivity() {
               .hrail .etile { flex: 0 0 68px; }
               .etile { text-decoration: none; color: $text; display: flex; flex-direction: column; align-items: center; transition: transform .12s; }
               .etile:active { transform: scale(0.91); }
+              @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+              .main > * { animation: fadeUp .26s ease-out both; }
+              .erow, .hero-news { transition: transform .14s ease, opacity .14s ease; }
+              .erow:active, .hero-news:active { transform: scale(0.985); }
+              .ctab, .ed-pill, .mini-btn { transition: transform .12s ease, background-color .16s ease, color .16s ease; }
+              .ctab:active, .ed-pill:active, .mini-btn:active { transform: scale(0.94); }
               .eico { width: 50px; height: 50px; border-radius: 17px; background: $glassStrong; border: 1px solid $border; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
               ${if (isDarkMode) ".fav { width: 32px; height: 32px; padding: 4px; border-radius: 10px; background: rgba(255,255,255,0.92); object-fit: contain; }" else ".fav { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; }"}
               .fb { width: 50px; height: 50px; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 17px; }
@@ -1329,8 +1380,7 @@ class MainActivity : AppCompatActivity() {
 
         webView.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
             if (webView != getCurrentWebView()) return@setOnScrollChangeListener
-            val showTop = scrollY > 450
-            if ((btnScrollTop.visibility == View.VISIBLE) != showTop) btnScrollTop.visibility = if (showTop) View.VISIBLE else View.GONE
+            setScrollTopVisible(scrollY > 450)
             val isHome = webView.url?.startsWith(HOME_URL) == true
             if (isHome || llFindBar.visibility == View.VISIBLE || etUrl.hasFocus()) { setBarsVisible(true, force = true); return@setOnScrollChangeListener }
             if (webView in loadingTabs) return@setOnScrollChangeListener
@@ -1437,7 +1487,16 @@ class MainActivity : AppCompatActivity() {
 
         }
         webView.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) { if (view == getCurrentWebView()) { if (newProgress < 100) { progressBar.visibility = View.VISIBLE; progressBar.progress = newProgress } else progressBar.visibility = View.GONE } }
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                if (view != getCurrentWebView()) return
+                if (newProgress < 100) {
+                    progressBar.animate().cancel(); progressBar.tag = null
+                    progressBar.alpha = 1f; progressBar.visibility = View.VISIBLE; progressBar.progress = newProgress
+                } else if (progressBar.visibility == View.VISIBLE && progressBar.tag != "fading") {
+                    progressBar.progress = 100; progressBar.tag = "fading"
+                    progressBar.animate().alpha(0f).setDuration(180).withEndAction { progressBar.tag = null; progressBar.visibility = View.GONE; progressBar.alpha = 1f }.start()
+                }
+            }
             override fun onShowFileChooser(webView: WebView?, callback: ValueCallback<Array<Uri>>?, fileChooserParams: FileChooserParams?): Boolean {
                 filePathCallback?.onReceiveValue(null); filePathCallback = callback
                 val wantsImage = resolveAcceptMime(fileChooserParams?.acceptTypes).any { it == "*/*" || it.startsWith("image/") }
@@ -1489,11 +1548,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun switchToTab(index: Int) {
-        closePopupWebView(); if (index !in tabs.indices) return; currentTabIndex = index
+        closePopupWebView(); if (index !in tabs.indices) return
+        val prevIdx = currentTabIndex; currentTabIndex = index
         setBarsVisible(true, force = true)
-        for (i in tabs.indices) { if (i == index) { tabs[i].alpha = 0f; tabs[i].visibility = View.VISIBLE; tabs[i].animate().alpha(1f).setDuration(140).start() } else tabs[i].visibility = View.GONE }
+        val slideOffset = if (prevIdx >= 0 && prevIdx != index) (if (index > prevIdx) dp(24f) else -dp(24f)) else 0f
+        for (i in tabs.indices) {
+            tabs[i].animate().cancel()
+            if (i == index) {
+                tabs[i].alpha = 0f; tabs[i].translationX = slideOffset; tabs[i].visibility = View.VISIBLE
+                tabs[i].animate().alpha(1f).translationX(0f).setDuration(190).setInterpolator(DecelerateInterpolator()).start()
+            } else {
+                tabs[i].translationX = 0f; tabs[i].visibility = View.GONE
+            }
+        }
         etUrl.clearFocus(); suppressSuggestChange = true; etUrl.setText(getDisplayUrl(tabs[index].url)); suppressSuggestChange = false
-        tvTabCount.text = "${tabs.size}"; btnScrollTop.visibility = if (tabs[index].scrollY > 450) View.VISIBLE else View.GONE
+        tvTabCount.text = "${tabs.size}"; setScrollTopVisible(tabs[index].scrollY > 450, instant = true)
         updateNavButtons()
     }
 
@@ -2116,7 +2185,7 @@ class MainActivity : AppCompatActivity() {
         addMenuRow("🔍", "Find in Page") {
             dialog.dismiss()
             if (isRealPage) {
-                setBarsVisible(true, force = true); llFindBar.visibility = View.VISIBLE; etFindQuery.requestFocus()
+                setBarsVisible(true, force = true); llFindBar.animate().cancel(); llFindBar.alpha = 0f; llFindBar.visibility = View.VISIBLE; llFindBar.animate().alpha(1f).setDuration(150).start(); etFindQuery.requestFocus()
                 (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(etFindQuery, InputMethodManager.SHOW_IMPLICIT)
             } else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
         }
@@ -3100,7 +3169,7 @@ class MainActivity : AppCompatActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         if (isInPictureInPictureMode) {
             llTopBar.visibility = View.GONE; llBottomOuter.visibility = View.GONE; llFindBar.visibility = View.GONE
-            btnScrollTop.visibility = View.GONE; lvSuggestions.visibility = View.GONE; clipBannerView?.visibility = View.GONE
+            setScrollTopVisible(false, instant = true); lvSuggestions.visibility = View.GONE; clipBannerView?.visibility = View.GONE
         } else setBarsVisible(true, force = true)
     }
 
