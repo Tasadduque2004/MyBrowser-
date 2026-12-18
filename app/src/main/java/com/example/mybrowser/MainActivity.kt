@@ -42,6 +42,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -700,7 +701,7 @@ class MainActivity : AppCompatActivity() {
 
         val cachePdf = File(cacheDir, "inline_${System.currentTimeMillis()}.pdf")
         var downloaded = false; var pfd: ParcelFileDescriptor? = null; var renderer: PdfRenderer? = null
-        val pdfLock = Any(); val pageExec = Executors.newSingleThreadExecutor(); val bmpCache = LruCache<Int, Bitmap>(5)
+        val pdfLock = Any(); val pageExec = Executors.newSingleThreadExecutor(); val bmpCache = LruCache<Int, Bitmap>(4)
         btnSave.setOnClickListener { if (downloaded) saveCachedPdfToDownloads(cachePdf, fileName) else Toast.makeText(this, "PDF is loading...", Toast.LENGTH_SHORT).show() }
         btnClose.setOnClickListener { dialog.dismiss() }
         dialog.setOnDismissListener {
@@ -728,12 +729,125 @@ class MainActivity : AppCompatActivity() {
                 downloaded = true
                 val fd = ParcelFileDescriptor.open(cachePdf, ParcelFileDescriptor.MODE_READ_ONLY); val r = PdfRenderer(fd)
                 pfd = fd; renderer = r; val total = r.pageCount
-                val screenW = (resources.displayMetrics.widthPixels - dp(20f).toInt()).coerceAtLeast(320); val renderW = screenW.coerceAtMost(1080)
+                val screenW = (resources.displayMetrics.widthPixels - dp(20f).toInt()).coerceAtLeast(320); val renderW = (screenW * 1.5f).toInt().coerceIn(900, 1600)
                 val pageHeights = IntArray(total)
                 for (i in 0 until total) { val pg = r.openPage(i); pageHeights[i] = (screenW.toFloat() * pg.height / pg.width.coerceAtLeast(1)).toInt().coerceAtLeast(200); pg.close() }
                 runOnUiThread {
                     if (!dialog.isShowing) return@runOnUiThread
                     pbPdf.visibility = View.GONE; tvPages.text = "$total Page(s) • Scroll to read"
+                    lvPages.pivotX = 0f; lvPages.pivotY = 0f
+                    var pdfZoom = 1f; var panX = 0f; var panY = 0f
+                    var lastTouchX = 0f; var lastTouchY = 0f; var activePointerId = MotionEvent.INVALID_POINTER_ID
+                    var isPinching = false
+                    val scroller = OverScroller(this@MainActivity)
+                    var lastFlingX = 0; var lastFlingY = 0
+
+                    fun applyTransform() {
+                        val w = lvPages.width.toFloat(); val h = lvPages.height.toFloat()
+                        val minX = -(w * (pdfZoom - 1f)).coerceAtLeast(0f)
+                        val minY = -(h * (pdfZoom - 1f)).coerceAtLeast(0f)
+                        panX = panX.coerceIn(minX, 0f); panY = panY.coerceIn(minY, 0f)
+                        lvPages.scaleX = pdfZoom; lvPages.scaleY = pdfZoom
+                        lvPages.translationX = panX; lvPages.translationY = panY
+                    }
+
+                    fun panAndScroll(dx: Float, dy: Float) {
+                        val w = lvPages.width.toFloat(); val h = lvPages.height.toFloat()
+                        val minX = -(w * (pdfZoom - 1f)).coerceAtLeast(0f)
+                        val minY = -(h * (pdfZoom - 1f)).coerceAtLeast(0f)
+                        panX = (panX + dx).coerceIn(minX, 0f)
+                        val rawY = panY + dy
+                        val clampedY = rawY.coerceIn(minY, 0f)
+                        panY = clampedY
+                        val overflowY = rawY - clampedY
+                        if (abs(overflowY) >= 1f) lvPages.scrollListBy((-overflowY / pdfZoom).toInt())
+                        lvPages.translationX = panX; lvPages.translationY = panY
+                    }
+
+                    val flingStep = object : Runnable {
+                        override fun run() {
+                            if (!dialog.isShowing || pdfZoom <= 1.02f || !scroller.computeScrollOffset()) return
+                            val dx = (scroller.currX - lastFlingX).toFloat()
+                            val dy = (scroller.currY - lastFlingY).toFloat()
+                            lastFlingX = scroller.currX; lastFlingY = scroller.currY
+                            panAndScroll(dx, dy)
+                            lvPages.postOnAnimation(this)
+                        }
+                    }
+
+                    val scaleDetector = ScaleGestureDetector(this@MainActivity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                            isPinching = true; scroller.forceFinished(true); return true
+                        }
+                        override fun onScale(detector: ScaleGestureDetector): Boolean {
+                            val oldZoom = pdfZoom
+                            val newZoom = (oldZoom * detector.scaleFactor).coerceIn(1f, 4f)
+                            if (newZoom != oldZoom) {
+                                val fx = detector.focusX; val fy = detector.focusY
+                                val cx = (fx - panX) / oldZoom; val cy = (fy - panY) / oldZoom
+                                pdfZoom = newZoom
+                                panX = fx - cx * newZoom; panY = fy - cy * newZoom
+                                applyTransform()
+                            }
+                            return true
+                        }
+                        override fun onScaleEnd(detector: ScaleGestureDetector) {
+                            isPinching = false
+                            if (pdfZoom < 1.05f) { pdfZoom = 1f; panX = 0f; panY = 0f; applyTransform() }
+                        }
+                    })
+
+                    val gestureDetector = GestureDetector(this@MainActivity, object : GestureDetector.SimpleOnGestureListener() {
+                        override fun onDoubleTap(e: MotionEvent): Boolean {
+                            scroller.forceFinished(true)
+                            if (pdfZoom > 1.15f) { pdfZoom = 1f; panX = 0f; panY = 0f; applyTransform() }
+                            else {
+                                val target = 2.2f
+                                val cx = (e.x - panX) / pdfZoom; val cy = (e.y - panY) / pdfZoom
+                                pdfZoom = target; panX = e.x - cx * target; panY = e.y - cy * target
+                                applyTransform()
+                            }
+                            return true
+                        }
+                        override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                            if (pdfZoom <= 1.02f || isPinching) return false
+                            scroller.forceFinished(true)
+                            lastFlingX = 0; lastFlingY = 0
+                            scroller.fling(0, 0, velocityX.toInt(), velocityY.toInt(), -50000, 50000, -50000, 50000)
+                            lvPages.postOnAnimation(flingStep)
+                            return true
+                        }
+                    })
+
+                    lvPages.setOnTouchListener { _, event ->
+                        val ev = MotionEvent.obtain(event)
+                        ev.transform(lvPages.matrix)
+                        scaleDetector.onTouchEvent(ev)
+                        gestureDetector.onTouchEvent(ev)
+                        when (ev.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> { scroller.forceFinished(true); activePointerId = ev.getPointerId(0); lastTouchX = ev.x; lastTouchY = ev.y }
+                            MotionEvent.ACTION_POINTER_DOWN -> { val i = ev.actionIndex; activePointerId = ev.getPointerId(i); lastTouchX = ev.getX(i); lastTouchY = ev.getY(i) }
+                            MotionEvent.ACTION_MOVE -> {
+                                if (!isPinching && pdfZoom > 1.02f && ev.pointerCount == 1) {
+                                    val i = ev.findPointerIndex(activePointerId).let { if (it < 0) 0 else it }
+                                    val x = ev.getX(i); val y = ev.getY(i)
+                                    panAndScroll(x - lastTouchX, y - lastTouchY)
+                                    lastTouchX = x; lastTouchY = y
+                                }
+                            }
+                            MotionEvent.ACTION_POINTER_UP -> {
+                                val pIdx = ev.actionIndex
+                                if (ev.getPointerId(pIdx) == activePointerId) {
+                                    val nIdx = if (pIdx == 0) 1 else 0
+                                    if (nIdx < ev.pointerCount) { activePointerId = ev.getPointerId(nIdx); lastTouchX = ev.getX(nIdx); lastTouchY = ev.getY(nIdx) }
+                                }
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { activePointerId = MotionEvent.INVALID_POINTER_ID }
+                        }
+                        val consume = isPinching || ev.pointerCount > 1 || pdfZoom > 1.02f
+                        ev.recycle()
+                        consume
+                    }
                     lvPages.adapter = object : BaseAdapter() {
                         override fun getCount() = total; override fun getItem(p: Int) = p; override fun getItemId(p: Int) = p.toLong()
                         override fun getView(pos: Int, cv: View?, parent: ViewGroup): View {
