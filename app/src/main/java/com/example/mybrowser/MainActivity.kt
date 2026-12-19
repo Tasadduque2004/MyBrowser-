@@ -1648,9 +1648,14 @@ class MainActivity : AppCompatActivity() {
         for (i in tabs.indices) {
             tabs[i].animate().cancel()
             if (i == index) {
+                tabs[i].onResume()
                 tabs[i].alpha = 0f; tabs[i].translationX = slideOffset; tabs[i].visibility = View.VISIBLE
                 tabs[i].animate().alpha(1f).translationX(0f).setDuration(190).setInterpolator(DecelerateInterpolator()).start()
             } else {
+                if (tabs[i].visibility == View.VISIBLE || i == prevIdx) {
+                    tabs[i].evaluateJavascript("try{document.querySelectorAll('video,audio').forEach(function(m){if(!m.paused)m.pause();});}catch(e){}", null)
+                    tabs[i].onPause()
+                }
                 tabs[i].translationX = 0f; tabs[i].visibility = View.GONE
             }
         }
