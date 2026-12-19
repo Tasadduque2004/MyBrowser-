@@ -294,6 +294,11 @@ class MainActivity : AppCompatActivity() {
         }
         @JavascriptInterface fun openNotes() { runOnUiThread { if (getCurrentWebView()?.url?.startsWith(HOME_URL) == true) showNotesDialog() } }
         @JavascriptInterface fun editQuickAccess() { runOnUiThread { if (getCurrentWebView()?.url?.startsWith(HOME_URL) == true) showManageQuickAccessDialog() } }
+        @JavascriptInterface fun searchHistory(query: String): String {
+            val arr = JSONArray()
+            for (it in findHistorySuggestions(query, 6)) arr.put(JSONObject().put("t", it.text).put("u", it.url))
+            return arr.toString()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -542,11 +547,26 @@ class MainActivity : AppCompatActivity() {
         lvSuggestions.visibility = if (etUrl.hasFocus() && suggestionItems.isNotEmpty()) View.VISIBLE else View.GONE
     }
 
+    private fun findHistorySuggestions(query: String, limit: Int): List<SuggestionItem> {
+        val q = query.trim().lowercase()
+        val tokens = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val all = dbHelper.getAllHistory().mapNotNull { h ->
+            val label = (extractGoogleQuery(h.url) ?: h.title.ifBlank { h.url }).trim()
+            if (label.isEmpty()) null else Triple(label, h.url, "${label.lowercase()} ${h.title.lowercase()} ${h.url.lowercase()}")
+        }.distinctBy { it.first.lowercase() }
+        if (tokens.isEmpty()) return all.take(limit).map { SuggestionItem(it.first, it.second, true) }
+        return all.filter { (_, _, hay) -> tokens.all { hay.contains(it) } }
+            .sortedWith(compareBy<Triple<String, String, String>>(
+                { !it.first.lowercase().startsWith(q) },
+                { !it.first.lowercase().contains(q) }
+            ))
+            .take(limit)
+            .map { SuggestionItem(it.first, it.second, true) }
+    }
+
     private fun updateSuggestions(query: String) {
         latestSuggestQuery = query
-        val historyMatches = dbHelper.getAllHistory().filter { query.isEmpty() || it.title.contains(query, true) || it.url.contains(query, true) }
-            .distinctBy { it.url }.take(if (query.isEmpty()) 6 else 3)
-            .map { SuggestionItem(extractGoogleQuery(it.url) ?: it.title.ifBlank { it.url }, it.url, true) }
+        val historyMatches = findHistorySuggestions(query, if (query.isEmpty()) 6 else 5)
         showSuggestionItems(historyMatches)
         if (query.length < 2) return
         suggestExecutor.execute {
@@ -1256,31 +1276,137 @@ class MainActivity : AppCompatActivity() {
         val safeUrl = escapeHtml(failedUrl)
         val safeDesc = escapeHtml(errDesc)
         return """
-            <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
             <style>
               * { box-sizing:border-box; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; }
-              body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; background:$bg; color:$text; background-image:radial-gradient($gridDot 1px,transparent 1px); background-size:20px 20px; }
-              .box { width:100%; max-width:380px; background:$card; border:1.5px solid $border; border-radius:20px; padding:26px 22px; text-align:center; }
-              .ico { width:56px; height:56px; margin:0 auto 14px; border-radius:16px; background:rgba(232,80,42,0.14); color:$a1; display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:900; }
-              .kicker { font-size:10px; font-weight:800; letter-spacing:1.2px; text-transform:uppercase; color:$a1; margin-bottom:6px; }
-              h2 { margin:0 0 8px; font-size:20px; font-weight:800; }
-              p { margin:0 0 14px; font-size:13px; color:$sub; line-height:1.45; word-break:break-word; }
-              .code { font-size:11px; color:$sub; background:$bg; border:1px solid $border; border-radius:8px; padding:6px 10px; margin-bottom:18px; }
+              body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:18px; background:$bg; color:$text; background-image:radial-gradient($gridDot 1px,transparent 1px); background-size:20px 20px; }
+              .box { width:100%; max-width:400px; background:$card; border:1.5px solid $border; border-radius:22px; padding:22px 18px; text-align:center; box-shadow:0 12px 30px rgba(0,0,0,0.08); }
+              .kicker { font-size:10px; font-weight:800; letter-spacing:1.2px; text-transform:uppercase; color:$a1; margin-bottom:4px; }
+              h2 { margin:0 0 6px; font-size:19px; font-weight:800; }
+              p { margin:0 0 10px; font-size:12px; color:$sub; line-height:1.4; word-break:break-word; }
+              .code { font-size:10.5px; color:$sub; background:$bg; border:1px solid $border; border-radius:8px; padding:5px 9px; margin-bottom:14px; }
+              .gwrap { background:$bg; border:1px solid $border; border-radius:16px; padding:10px; margin-bottom:14px; }
+              .ghd { display:flex; justify-content:space-between; font-size:10.5px; font-weight:800; letter-spacing:.8px; color:$sub; margin-bottom:6px; padding:0 4px; }
+              .ghd b { color:$a1; }
+              canvas { width:100%; height:148px; display:block; border-radius:10px; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
               .acts { display:flex; gap:10px; }
               .btn { flex:1; text-decoration:none; padding:12px 10px; border-radius:12px; font-size:13.5px; font-weight:800; color:#fff; background:$a1; display:inline-block; }
               .btn.sec { background:$bg; color:$text; border:1px solid $border; }
             </style></head><body>
               <div class="box">
-                <div class="ico">!</div>
                 <div class="kicker">NO CONNECTION</div>
-                <h2>Page Not Reachable</h2>
-                <p>Check your mobile data or Wi-Fi and try again.<br/>$safeUrl</p>
+                <h2>You're Offline</h2>
+                <p>$safeUrl</p>
                 <div class="code">$safeDesc ($errCode)</div>
+                <div class="gwrap">
+                  <div class="ghd"><span>T-RUNNER</span><span>SCORE <b id="sc">0</b> &bull; BEST <b id="bs">0</b></span></div>
+                  <canvas id="g" width="340" height="148"></canvas>
+                </div>
                 <div class="acts">
                   <a class="btn" href="$safeUrl">Try Again</a>
                   <a class="btn sec" href="$HOME_URL">Go Home</a>
                 </div>
               </div>
+              <script>
+                (function(){
+                  var c = document.getElementById('g'), ctx = c.getContext('2d');
+                  var scEl = document.getElementById('sc'), bsEl = document.getElementById('bs');
+                  var W = 340, H = 148, GY = 122;
+                  var best = 0; try { best = parseInt(localStorage.getItem('tb_off_best') || '0', 10) || 0; } catch(e){}
+                  bsEl.textContent = best;
+                  var state = 'idle', score = 0, speed = 175, legT = 0, spawnT = 0.9, last = 0;
+                  var py = GY - 24, vy = 0, jumps = 0, obs = [], dots = [40, 120, 210, 300];
+
+                  function reset(){
+                    state = 'run'; score = 0; speed = 175; legT = 0; spawnT = 0.7; obs = [];
+                    py = GY - 24; vy = 0; jumps = 0; scEl.textContent = '0';
+                  }
+                  function jump(){
+                    if(state !== 'run'){ reset(); return; }
+                    if(jumps < 2){ vy = jumps === 0 ? -365 : -320; jumps++; }
+                  }
+                  c.addEventListener('pointerdown', function(e){ e.preventDefault(); jump(); });
+                  document.addEventListener('keydown', function(e){ if(e.code === 'Space' || e.code === 'ArrowUp'){ e.preventDefault(); jump(); } });
+
+                  function rRect(x, y, w, h, r){
+                    ctx.beginPath();
+                    ctx.moveTo(x+r, y); ctx.lineTo(x+w-r, y); ctx.quadraticCurveTo(x+w, y, x+w, y+r);
+                    ctx.lineTo(x+w, y+h-r); ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
+                    ctx.lineTo(x+r, y+h); ctx.quadraticCurveTo(x, y+h, x, y+h-r);
+                    ctx.lineTo(x, y+r); ctx.quadraticCurveTo(x, y, x+r, y);
+                    ctx.fill();
+                  }
+
+                  function step(now){
+                    if(!last) last = now;
+                    var dt = Math.min(0.05, (now - last) / 1000); last = now;
+                    ctx.clearRect(0, 0, W, H);
+
+                    // Ground
+                    ctx.strokeStyle = '$border'; ctx.lineWidth = 1.5;
+                    ctx.beginPath(); ctx.moveTo(0, GY); ctx.lineTo(W, GY); ctx.stroke();
+                    ctx.fillStyle = '$sub';
+                    for(var i = 0; i < dots.length; i++){
+                      if(state === 'run'){ dots[i] -= speed * dt; if(dots[i] < -10) dots[i] = W + Math.random()*30; }
+                      ctx.fillRect(dots[i], GY + 7 + (i % 2)*4, 8, 2);
+                    }
+
+                    if(state === 'run'){
+                      score += dt * 14; speed = Math.min(340, 175 + score * 0.45);
+                      var si = Math.floor(score); scEl.textContent = si;
+                      if(si > best){ best = si; bsEl.textContent = best; try { localStorage.setItem('tb_off_best', best); } catch(e){} }
+
+                      vy += 1080 * dt; py += vy * dt;
+                      if(py >= GY - 24){ py = GY - 24; vy = 0; jumps = 0; }
+                      legT += dt * 14;
+
+                      spawnT -= dt;
+                      if(spawnT <= 0){
+                        var air = score > 90 && Math.random() < 0.28;
+                        var oh = air ? 16 : (18 + Math.floor(Math.random()*16));
+                        var ow = air ? 22 : (12 + Math.floor(Math.random()*10));
+                        var oy = air ? (GY - 48) : (GY - oh);
+                        obs.push({ x: W + 12, y: oy, w: ow, h: oh, air: air });
+                        spawnT = 0.72 + Math.random() * 0.75 - Math.min(0.25, score * 0.0008);
+                      }
+
+                      for(var j = obs.length - 1; j >= 0; j--){
+                        var o = obs[j]; o.x -= speed * dt;
+                        if(o.x + o.w < -10){ obs.splice(j, 1); continue; }
+                        if(34 + 18 > o.x + 3 && 34 + 3 < o.x + o.w - 3 && py + 22 > o.y + 3 && py + 2 < o.y + o.h - 2){
+                          state = 'over';
+                        }
+                      }
+                    }
+
+                    // Obstacles
+                    for(var k = 0; k < obs.length; k++){
+                      var ob = obs[k];
+                      ctx.fillStyle = ob.air ? '$sub' : '$text';
+                      rRect(ob.x, ob.y, ob.w, ob.h, 4);
+                    }
+
+                    // Runner
+                    ctx.fillStyle = '$a1';
+                    rRect(34, py, 20, 19, 6);
+                    ctx.fillStyle = '#fff'; ctx.fillRect(46, py + 5, 4, 4);
+                    ctx.fillStyle = '$a1';
+                    var l1 = py >= GY - 25 ? (Math.sin(legT) > 0 ? 5 : 2) : 3;
+                    var l2 = py >= GY - 25 ? (Math.sin(legT) > 0 ? 2 : 5) : 3;
+                    ctx.fillRect(38, py + 19, 4, l1);
+                    ctx.fillRect(46, py + 19, 4, l2);
+
+                    if(state !== 'run'){
+                      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+                      rRect(62, 46, 216, 42, 12);
+                      ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
+                      ctx.fillText(state === 'idle' ? 'TAP TO JUMP & PLAY' : 'GAME OVER • TAP TO RETRY', W/2, 71);
+                    }
+                    requestAnimationFrame(step);
+                  }
+                  requestAnimationFrame(step);
+                })();
+              </script>
             </body></html>
         """.trimIndent()
     }
@@ -1337,7 +1463,14 @@ class MainActivity : AppCompatActivity() {
               .ed-kicker { font-size: 10.5px; font-weight: 800; letter-spacing: 1.6px; text-transform: uppercase; color: $a1Txt; margin-bottom: 4px; }
               .ed-clk { font-size: 46px; font-weight: 800; letter-spacing: -1.8px; line-height: 1.05; }
               .ed-dt { font-size: 11.5px; font-weight: 600; color: $sub; margin-top: 4px; }
-              .sbox { width: 100%; display: flex; align-items: center; background: $glassStrong; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1.5px solid $border; border-radius: 99px; padding: 5px 5px 5px 18px; margin-bottom: 20px; box-shadow: 0 8px 24px rgba(0,0,0,0.08); }
+              .swrap { position: relative; margin-bottom: 20px; }
+              .sbox { width: 100%; display: flex; align-items: center; background: $glassStrong; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1.5px solid $border; border-radius: 99px; padding: 5px 5px 5px 18px; margin-bottom: 0; box-shadow: 0 8px 24px rgba(0,0,0,0.08); }
+              .qsug { display: none; position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 50; background: $glassStrong; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1.5px solid $border; border-radius: 18px; padding: 6px; box-shadow: 0 12px 30px rgba(0,0,0,0.14); max-height: 250px; overflow-y: auto; }
+              .qsug-it { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; color: $text; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+              .qsug-it:active { background: $muted; }
+              .qsug-ico { opacity: .75; font-size: 13px; flex-shrink: 0; }
+              .qsug-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+              .qsug-fill { border: none; background: transparent; color: $sub; font-size: 14px; padding: 2px 6px; font-weight: 700; }
               .sbox:focus-within { border-color: $a1; }
               .sbox input { flex: 1; border: none; outline: none; background: transparent; color: $text; font-size: 14.5px; min-width: 0; }
               .sbox input::placeholder { color: $sub; }
@@ -1389,7 +1522,7 @@ class MainActivity : AppCompatActivity() {
                   <div id="clkBig" class="ed-clk">--:--</div>
                   <div id="dtSub" class="ed-dt">TODAY</div>
                 </div>
-                <form class="sbox" onsubmit="goSearch(event)"><input id="q" type="text" placeholder="Search ${ENGINES[engineIdx].name} or enter URL..." autocomplete="off"><button type="submit">GO</button></form>
+                <div class="swrap"><form class="sbox" onsubmit="goSearch(event)"><input id="q" type="text" placeholder="Search ${ENGINES[engineIdx].name} or enter URL..." autocomplete="off"><button type="submit">GO</button></form><div id="qSug" class="qsug"></div></div>
                 <div class="sec-hd"><span>QUICK ACCESS</span><button class="mini-btn" onclick="AndroidHomeBridge.editQuickAccess()">✎ EDIT</button></div>
                 <div class="glass-box"><div class="grid4">$topHtml</div></div>$bmSection$discSection
               </div>
@@ -1410,6 +1543,30 @@ class MainActivity : AppCompatActivity() {
                   }).join('');
                 };
                 var initN = $initialNews; if(initN && initN.length > 0) window.renderNews(initN);
+                (function(){
+                  var qIn = document.getElementById('q'), qBox = document.getElementById('qSug');
+                  if(!qIn || !qBox) return;
+                  function updHomeSug(){
+                    var v = qIn.value.trim();
+                    if(!v){ qBox.style.display='none'; qBox.innerHTML=''; return; }
+                    var arr = [];
+                    try { arr = JSON.parse(AndroidHomeBridge.searchHistory(v) || '[]'); } catch(e){}
+                    if(!arr.length){ qBox.style.display='none'; qBox.innerHTML=''; return; }
+                    qBox.innerHTML = arr.map(function(it){
+                      var u = (it.u||'').replace(/"/g,'&quot;'), t = esc(it.t||'');
+                      return '<div class="qsug-it" data-u="'+u+'" data-t="'+t.replace(/"/g,'&quot;')+'"><span class="qsug-ico">&#128338;</span><span class="qsug-txt">'+t+'</span><button type="button" class="qsug-fill">&#8598;</button></div>';
+                    }).join('');
+                    qBox.style.display='block';
+                  }
+                  qIn.addEventListener('input', updHomeSug);
+                  qIn.addEventListener('focus', updHomeSug);
+                  qBox.addEventListener('click', function(e){
+                    var row = e.target.closest('.qsug-it'); if(!row) return;
+                    if(e.target.classList.contains('qsug-fill')){ qIn.value = row.getAttribute('data-t'); qIn.focus(); updHomeSug(); return; }
+                    window.location.href = row.getAttribute('data-u');
+                  });
+                  document.addEventListener('click', function(e){ if(!e.target.closest('.swrap')) qBox.style.display='none'; });
+                })();
               </script>
             </body></html>
         """.trimIndent()
