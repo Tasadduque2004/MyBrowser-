@@ -32,6 +32,7 @@ import android.print.PrintManager
 import android.provider.MediaStore
 import android.speech.RecognizerIntent
 import android.text.Editable
+import android.text.Selection
 import android.text.TextWatcher
 import android.text.method.HideReturnsTransformationMethod
 import android.text.method.PasswordTransformationMethod
@@ -49,6 +50,7 @@ import android.view.animation.DecelerateInterpolator
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.*
@@ -378,13 +380,27 @@ class MainActivity : AppCompatActivity() {
                 updateUrlBarButtons(false, false); etUrl.setText(getDisplayUrl(currentUrl)); suppressSuggestChange = false; lvSuggestions.visibility = View.GONE
             }
         }
+        var urlForwardTyping = false
         etUrl.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                if (suppressSuggestChange) return; val q = s?.toString()?.trim() ?: ""
+                if (suppressSuggestChange) return
+                urlForwardTyping = count > before
+                val q = s?.toString()?.trim() ?: ""
                 updateUrlBarButtons(etUrl.hasFocus(), q.isNotEmpty()); if (etUrl.hasFocus()) updateSuggestions(q)
             }
-            override fun afterTextChanged(s: Editable?) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (suppressSuggestChange || s == null || !etUrl.hasFocus() || !urlForwardTyping) return
+                urlForwardTyping = false
+                val typed = s.toString()
+                if (Selection.getSelectionStart(s) != typed.length || Selection.getSelectionEnd(s) != typed.length) return
+                val completed = findInlineSuggestion(typed) ?: return
+                suppressSuggestChange = true
+                BaseInputConnection.removeComposingSpans(s)
+                s.append(completed.substring(typed.length))
+                Selection.setSelection(s, typed.length, s.length)
+                suppressSuggestChange = false
+            }
         })
         btnClearUrl.setOnClickListener { etUrl.setText(""); etUrl.requestFocus(); updateSuggestions("") }
         btnQr.setOnClickListener { animateTap(it); if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) launchQrScanner() else cameraPermForQr.launch(Manifest.permission.CAMERA) }
@@ -545,6 +561,21 @@ class MainActivity : AppCompatActivity() {
     private fun showSuggestionItems(items: List<SuggestionItem>) {
         suggestionItems.clear(); suggestionItems.addAll(items); suggestionAdapter.notifyDataSetChanged()
         lvSuggestions.visibility = if (etUrl.hasFocus() && suggestionItems.isNotEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun findInlineSuggestion(typed: String): String? {
+        val q = typed.trimStart()
+        if (q.length < 2) return null
+        val ql = q.lowercase()
+        for (h in dbHelper.getAllHistory()) {
+            val query = extractGoogleQuery(h.url)?.trim()
+            val host = try { Uri.parse(h.url).host?.removePrefix("www.")?.trim() } catch (_: Exception) { null }
+            val title = h.title.trim()
+            for (cand in listOfNotNull(query, host, title)) {
+                if (cand.length > q.length && cand.lowercase().startsWith(ql)) return q + cand.substring(q.length)
+            }
+        }
+        return null
     }
 
     private fun findHistorySuggestions(query: String, limit: Int): List<SuggestionItem> {
@@ -1279,28 +1310,28 @@ class MainActivity : AppCompatActivity() {
             <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
             <style>
               * { box-sizing:border-box; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; }
-              body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:18px; background:$bg; color:$text; background-image:radial-gradient($gridDot 1px,transparent 1px); background-size:20px 20px; }
-              .box { width:100%; max-width:400px; background:$card; border:1.5px solid $border; border-radius:22px; padding:22px 18px; text-align:center; box-shadow:0 12px 30px rgba(0,0,0,0.08); }
-              .kicker { font-size:10px; font-weight:800; letter-spacing:1.2px; text-transform:uppercase; color:$a1; margin-bottom:4px; }
-              h2 { margin:0 0 6px; font-size:19px; font-weight:800; }
-              p { margin:0 0 10px; font-size:12px; color:$sub; line-height:1.4; word-break:break-word; }
-              .code { font-size:10.5px; color:$sub; background:$bg; border:1px solid $border; border-radius:8px; padding:5px 9px; margin-bottom:14px; }
-              .gwrap { background:$bg; border:1px solid $border; border-radius:16px; padding:10px; margin-bottom:14px; }
-              .ghd { display:flex; justify-content:space-between; font-size:10.5px; font-weight:800; letter-spacing:.8px; color:$sub; margin-bottom:6px; padding:0 4px; }
+              body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:12px; background:$bg; color:$text; background-image:radial-gradient($gridDot 1px,transparent 1px); background-size:20px 20px; }
+              .box { width:100%; max-width:440px; background:$card; border:1.5px solid $border; border-radius:22px; padding:16px; text-align:center; box-shadow:0 12px 32px rgba(0,0,0,0.10); }
+              .top { display:flex; align-items:center; justify-content:space-between; gap:8px; text-align:left; margin-bottom:10px; }
+              .kicker { font-size:9.5px; font-weight:800; letter-spacing:1.1px; text-transform:uppercase; color:$a1; }
+              h2 { margin:2px 0 0; font-size:17px; font-weight:800; }
+              .url { margin:0 0 10px; font-size:11px; color:$sub; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:$bg; border:1px solid $border; border-radius:8px; padding:5px 9px; }
+              .gwrap { background:#070B14; border:1.5px solid $border; border-radius:16px; padding:8px; margin-bottom:12px; }
+              .ghd { display:flex; justify-content:space-between; font-size:10.5px; font-weight:800; letter-spacing:.7px; color:#94A3B8; margin-bottom:6px; padding:0 4px; }
               .ghd b { color:$a1; }
-              canvas { width:100%; height:148px; display:block; border-radius:10px; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+              canvas { width:100%; height:280px; display:block; border-radius:10px; touch-action:none; user-select:none; -webkit-user-select:none; }
               .acts { display:flex; gap:10px; }
-              .btn { flex:1; text-decoration:none; padding:12px 10px; border-radius:12px; font-size:13.5px; font-weight:800; color:#fff; background:$a1; display:inline-block; }
+              .btn { flex:1; text-decoration:none; padding:11px 10px; border-radius:12px; font-size:13.5px; font-weight:800; color:#fff; background:$a1; display:inline-block; }
               .btn.sec { background:$bg; color:$text; border:1px solid $border; }
             </style></head><body>
               <div class="box">
-                <div class="kicker">NO CONNECTION</div>
-                <h2>You're Offline</h2>
-                <p>$safeUrl</p>
-                <div class="code">$safeDesc ($errCode)</div>
+                <div class="top">
+                  <div><div class="kicker">NO CONNECTION &bull; $safeDesc ($errCode)</div><h2>You're Offline</h2></div>
+                </div>
+                <div class="url">$safeUrl</div>
                 <div class="gwrap">
-                  <div class="ghd"><span>T-RUNNER</span><span>SCORE <b id="sc">0</b> &bull; BEST <b id="bs">0</b></span></div>
-                  <canvas id="g" width="340" height="148"></canvas>
+                  <div class="ghd"><span>GALAXY BLASTER</span><span>SCORE <b id="sc">0</b> &bull; BEST <b id="bs">0</b></span></div>
+                  <canvas id="g" width="340" height="280"></canvas>
                 </div>
                 <div class="acts">
                   <a class="btn" href="$safeUrl">Try Again</a>
@@ -1311,96 +1342,152 @@ class MainActivity : AppCompatActivity() {
                 (function(){
                   var c = document.getElementById('g'), ctx = c.getContext('2d');
                   var scEl = document.getElementById('sc'), bsEl = document.getElementById('bs');
-                  var W = 340, H = 148, GY = 122;
-                  var best = 0; try { best = parseInt(localStorage.getItem('tb_off_best') || '0', 10) || 0; } catch(e){}
+                  var W = 340, H = 280;
+                  var best = 0; try { best = parseInt(localStorage.getItem('tb_space_best') || '0', 10) || 0; } catch(e){}
                   bsEl.textContent = best;
-                  var state = 'idle', score = 0, speed = 175, legT = 0, spawnT = 0.9, last = 0;
-                  var py = GY - 24, vy = 0, jumps = 0, obs = [], dots = [40, 120, 210, 300];
+                  var state = 'idle', score = 0, last = 0, fireT = 0, spawnT = 0.5, twinT = 0;
+                  var sx = W / 2, sy = H - 30, targetX = sx;
+                  var bolts = [], rocks = [], sparks = [], orbs = [], stars = [];
+                  for(var s = 0; s < 36; s++) stars.push({ x: Math.random()*W, y: Math.random()*H, v: 20 + Math.random()*45, r: 0.7 + Math.random()*1.4 });
+                  var keys = { l: false, r: false };
 
-                  function reset(){
-                    state = 'run'; score = 0; speed = 175; legT = 0; spawnT = 0.7; obs = [];
-                    py = GY - 24; vy = 0; jumps = 0; scEl.textContent = '0';
+                  function start(){
+                    state = 'run'; score = 0; fireT = 0; spawnT = 0.45; twinT = 0;
+                    sx = W / 2; targetX = sx; bolts = []; rocks = []; sparks = []; orbs = [];
+                    scEl.textContent = '0';
                   }
-                  function jump(){
-                    if(state !== 'run'){ reset(); return; }
-                    if(jumps < 2){ vy = jumps === 0 ? -365 : -320; jumps++; }
+                  function setTouchX(clientX){
+                    var rect = c.getBoundingClientRect();
+                    targetX = Math.max(18, Math.min(W - 18, (clientX - rect.left) * (W / rect.width)));
                   }
-                  c.addEventListener('pointerdown', function(e){ e.preventDefault(); jump(); });
-                  document.addEventListener('keydown', function(e){ if(e.code === 'Space' || e.code === 'ArrowUp'){ e.preventDefault(); jump(); } });
+                  c.addEventListener('pointerdown', function(e){ e.preventDefault(); setTouchX(e.clientX); if(state !== 'run') start(); });
+                  c.addEventListener('pointermove', function(e){ if(state === 'run' && (e.buttons !== 0 || e.pointerType === 'touch')){ e.preventDefault(); setTouchX(e.clientX); } });
+                  document.addEventListener('keydown', function(e){
+                    if(e.code === 'ArrowLeft' || e.code === 'KeyA') keys.l = true;
+                    if(e.code === 'ArrowRight' || e.code === 'KeyD') keys.r = true;
+                    if(e.code === 'Space' && state !== 'run'){ e.preventDefault(); start(); }
+                  });
+                  document.addEventListener('keyup', function(e){
+                    if(e.code === 'ArrowLeft' || e.code === 'KeyA') keys.l = false;
+                    if(e.code === 'ArrowRight' || e.code === 'KeyD') keys.r = false;
+                  });
 
-                  function rRect(x, y, w, h, r){
-                    ctx.beginPath();
-                    ctx.moveTo(x+r, y); ctx.lineTo(x+w-r, y); ctx.quadraticCurveTo(x+w, y, x+w, y+r);
-                    ctx.lineTo(x+w, y+h-r); ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
-                    ctx.lineTo(x+r, y+h); ctx.quadraticCurveTo(x, y+h, x, y+h-r);
-                    ctx.lineTo(x, y+r); ctx.quadraticCurveTo(x, y, x+r, y);
-                    ctx.fill();
+                  function boom(x, y, col, n){
+                    for(var i = 0; i < n; i++){
+                      var ang = Math.random() * Math.PI * 2, spd = 40 + Math.random() * 130;
+                      sparks.push({ x: x, y: y, vx: Math.cos(ang)*spd, vy: Math.sin(ang)*spd, life: 0.42, col: col });
+                    }
                   }
 
                   function step(now){
                     if(!last) last = now;
                     var dt = Math.min(0.05, (now - last) / 1000); last = now;
-                    ctx.clearRect(0, 0, W, H);
+                    ctx.fillStyle = '#070B14'; ctx.fillRect(0, 0, W, H);
 
-                    // Ground
-                    ctx.strokeStyle = '$border'; ctx.lineWidth = 1.5;
-                    ctx.beginPath(); ctx.moveTo(0, GY); ctx.lineTo(W, GY); ctx.stroke();
-                    ctx.fillStyle = '$sub';
-                    for(var i = 0; i < dots.length; i++){
-                      if(state === 'run'){ dots[i] -= speed * dt; if(dots[i] < -10) dots[i] = W + Math.random()*30; }
-                      ctx.fillRect(dots[i], GY + 7 + (i % 2)*4, 8, 2);
+                    for(var i = 0; i < stars.length; i++){
+                      var st = stars[i]; st.y += st.v * dt * (state === 'run' ? 1.5 : 0.6);
+                      if(st.y > H){ st.y = -2; st.x = Math.random()*W; }
+                      ctx.fillStyle = 'rgba(226,232,240,0.55)'; ctx.fillRect(st.x, st.y, st.r, st.r);
                     }
 
                     if(state === 'run'){
-                      score += dt * 14; speed = Math.min(340, 175 + score * 0.45);
-                      var si = Math.floor(score); scEl.textContent = si;
-                      if(si > best){ best = si; bsEl.textContent = best; try { localStorage.setItem('tb_off_best', best); } catch(e){} }
+                      if(keys.l) targetX = Math.max(18, targetX - 240 * dt);
+                      if(keys.r) targetX = Math.min(W - 18, targetX + 240 * dt);
+                      sx += (targetX - sx) * Math.min(1, dt * 18);
 
-                      vy += 1080 * dt; py += vy * dt;
-                      if(py >= GY - 24){ py = GY - 24; vy = 0; jumps = 0; }
-                      legT += dt * 14;
+                      if(twinT > 0) twinT -= dt;
+                      fireT -= dt;
+                      if(fireT <= 0){
+                        if(twinT > 0){
+                          bolts.push({ x: sx - 8, y: sy - 10 }); bolts.push({ x: sx + 8, y: sy - 10 });
+                          fireT = 0.13;
+                        } else {
+                          bolts.push({ x: sx, y: sy - 12 }); fireT = 0.17;
+                        }
+                      }
 
                       spawnT -= dt;
                       if(spawnT <= 0){
-                        var air = score > 90 && Math.random() < 0.28;
-                        var oh = air ? 16 : (18 + Math.floor(Math.random()*16));
-                        var ow = air ? 22 : (12 + Math.floor(Math.random()*10));
-                        var oy = air ? (GY - 48) : (GY - oh);
-                        obs.push({ x: W + 12, y: oy, w: ow, h: oh, air: air });
-                        spawnT = 0.72 + Math.random() * 0.75 - Math.min(0.25, score * 0.0008);
+                        var big = Math.random() < 0.25 + Math.min(0.25, score * 0.0005);
+                        var rad = big ? (16 + Math.random()*6) : (10 + Math.random()*5);
+                        var hp = big ? 3 : 1;
+                        rocks.push({ x: rad + Math.random()*(W - rad*2), y: -rad, r: rad, hp: hp, maxHp: hp, vy: (big ? 72 : 105) + Math.min(130, score * 0.28), vx: (Math.random()-0.5)*36 });
+                        spawnT = Math.max(0.24, 0.72 - score * 0.0008);
                       }
 
-                      for(var j = obs.length - 1; j >= 0; j--){
-                        var o = obs[j]; o.x -= speed * dt;
-                        if(o.x + o.w < -10){ obs.splice(j, 1); continue; }
-                        if(34 + 18 > o.x + 3 && 34 + 3 < o.x + o.w - 3 && py + 22 > o.y + 3 && py + 2 < o.y + o.h - 2){
-                          state = 'over';
+                      for(var b = bolts.length - 1; b >= 0; b--){
+                        bolts[b].y -= 420 * dt;
+                        if(bolts[b].y < -10) bolts.splice(b, 1);
+                      }
+
+                      for(var o = orbs.length - 1; o >= 0; o--){
+                        var ob = orbs[o]; ob.y += 90 * dt;
+                        if(ob.y > H + 14){ orbs.splice(o, 1); continue; }
+                        if(Math.hypot(ob.x - sx, ob.y - sy) < 22){ twinT = 7; boom(ob.x, ob.y, '#10B981', 10); orbs.splice(o, 1); }
+                      }
+
+                      for(var r = rocks.length - 1; r >= 0; r--){
+                        var rk = rocks[r]; rk.y += rk.vy * dt; rk.x += rk.vx * dt;
+                        if(rk.x < rk.r || rk.x > W - rk.r) rk.vx *= -1;
+                        if(rk.y > H + rk.r + 6){ rocks.splice(r, 1); continue; }
+
+                        var hit = false;
+                        for(var b2 = bolts.length - 1; b2 >= 0; b2--){
+                          if(Math.hypot(bolts[b2].x - rk.x, bolts[b2].y - rk.y) < rk.r + 4){
+                            bolts.splice(b2, 1); rk.hp--;
+                            if(rk.hp <= 0){
+                              hit = true; score += rk.maxHp * 10; scEl.textContent = score;
+                              if(score > best){ best = score; bsEl.textContent = best; try { localStorage.setItem('tb_space_best', best); } catch(e){} }
+                              boom(rk.x, rk.y, rk.maxHp > 1 ? '#F59E0B' : '$a1', 12);
+                              if(Math.random() < 0.12) orbs.push({ x: rk.x, y: rk.y });
+                              rocks.splice(r, 1);
+                            } else {
+                              boom(rk.x, rk.y, '#F8FAFC', 4);
+                            }
+                            break;
+                          }
+                        }
+                        if(!hit && Math.hypot(rk.x - sx, rk.y - sy) < rk.r + 11){
+                          boom(sx, sy, '#EF4444', 22); state = 'over';
                         }
                       }
                     }
 
-                    // Obstacles
-                    for(var k = 0; k < obs.length; k++){
-                      var ob = obs[k];
-                      ctx.fillStyle = ob.air ? '$sub' : '$text';
-                      rRect(ob.x, ob.y, ob.w, ob.h, 4);
+                    for(var sp = sparks.length - 1; sp >= 0; sp--){
+                      var p = sparks[sp]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+                      if(p.life <= 0){ sparks.splice(sp, 1); continue; }
+                      ctx.globalAlpha = Math.max(0, p.life * 2.2);
+                      ctx.fillStyle = p.col; ctx.fillRect(p.x, p.y, 3, 3);
+                    }
+                    ctx.globalAlpha = 1;
+
+                    ctx.fillStyle = twinT > 0 ? '#10B981' : '#38BDF8';
+                    for(var bi = 0; bi < bolts.length; bi++) ctx.fillRect(bolts[bi].x - 1.5, bolts[bi].y - 6, 3, 12);
+
+                    for(var oi = 0; oi < orbs.length; oi++){
+                      ctx.fillStyle = '#10B981'; ctx.beginPath(); ctx.arc(orbs[oi].x, orbs[oi].y, 7, 0, Math.PI*2); ctx.fill();
+                      ctx.fillStyle = '#fff'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('2X', orbs[oi].x, orbs[oi].y + 3);
                     }
 
-                    // Runner
+                    for(var ri = 0; ri < rocks.length; ri++){
+                      var r2 = rocks[ri];
+                      ctx.fillStyle = r2.maxHp > 1 ? '#F59E0B' : '#94A3B8';
+                      ctx.beginPath(); ctx.arc(r2.x, r2.y, r2.r, 0, Math.PI*2); ctx.fill();
+                      ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1.5; ctx.stroke();
+                      if(r2.hp > 1){ ctx.fillStyle = '#0F172A'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(r2.hp, r2.x, r2.y + 4); }
+                    }
+
+                    // Player jet
                     ctx.fillStyle = '$a1';
-                    rRect(34, py, 20, 19, 6);
-                    ctx.fillStyle = '#fff'; ctx.fillRect(46, py + 5, 4, 4);
-                    ctx.fillStyle = '$a1';
-                    var l1 = py >= GY - 25 ? (Math.sin(legT) > 0 ? 5 : 2) : 3;
-                    var l2 = py >= GY - 25 ? (Math.sin(legT) > 0 ? 2 : 5) : 3;
-                    ctx.fillRect(38, py + 19, 4, l1);
-                    ctx.fillRect(46, py + 19, 4, l2);
+                    ctx.beginPath(); ctx.moveTo(sx, sy - 14); ctx.lineTo(sx - 13, sy + 10); ctx.lineTo(sx, sy + 5); ctx.lineTo(sx + 13, sy + 10); ctx.closePath(); ctx.fill();
+                    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sx, sy - 2, 3, 0, Math.PI*2); ctx.fill();
 
                     if(state !== 'run'){
-                      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-                      rRect(62, 46, 216, 42, 12);
-                      ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
-                      ctx.fillText(state === 'idle' ? 'TAP TO JUMP & PLAY' : 'GAME OVER • TAP TO RETRY', W/2, 71);
+                      ctx.fillStyle = 'rgba(15,23,42,0.78)';
+                      ctx.fillRect(46, H/2 - 26, W - 92, 52);
+                      ctx.strokeStyle = '$a1'; ctx.lineWidth = 1.5; ctx.strokeRect(46, H/2 - 26, W - 92, 52);
+                      ctx.fillStyle = '#fff'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
+                      ctx.fillText(state === 'idle' ? 'DRAG & TAP TO LAUNCH' : 'GAME OVER • TAP TO RETRY', W/2, H/2 + 5);
                     }
                     requestAnimationFrame(step);
                   }
@@ -1463,7 +1550,7 @@ class MainActivity : AppCompatActivity() {
               .ed-kicker { font-size: 10.5px; font-weight: 800; letter-spacing: 1.6px; text-transform: uppercase; color: $a1Txt; margin-bottom: 4px; }
               .ed-clk { font-size: 46px; font-weight: 800; letter-spacing: -1.8px; line-height: 1.05; }
               .ed-dt { font-size: 11.5px; font-weight: 600; color: $sub; margin-top: 4px; }
-              .swrap { position: relative; margin-bottom: 20px; }
+              .swrap { position: relative; z-index: 60; margin-bottom: 20px; }
               .sbox { width: 100%; display: flex; align-items: center; background: $glassStrong; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1.5px solid $border; border-radius: 99px; padding: 5px 5px 5px 18px; margin-bottom: 0; box-shadow: 0 8px 24px rgba(0,0,0,0.08); }
               .qsug { display: none; position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 50; background: $glassStrong; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1.5px solid $border; border-radius: 18px; padding: 6px; box-shadow: 0 12px 30px rgba(0,0,0,0.14); max-height: 250px; overflow-y: auto; }
               .qsug-it { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; color: $text; font-size: 13.5px; font-weight: 600; cursor: pointer; }
@@ -1546,11 +1633,20 @@ class MainActivity : AppCompatActivity() {
                 (function(){
                   var qIn = document.getElementById('q'), qBox = document.getElementById('qSug');
                   if(!qIn || !qBox) return;
-                  function updHomeSug(){
+                  function updHomeSug(e){
                     var v = qIn.value.trim();
                     if(!v){ qBox.style.display='none'; qBox.innerHTML=''; return; }
                     var arr = [];
-                    try { arr = JSON.parse(AndroidHomeBridge.searchHistory(v) || '[]'); } catch(e){}
+                    try { arr = JSON.parse(AndroidHomeBridge.searchHistory(v) || '[]'); } catch(err){}
+                    var isForward = e && e.type === 'input' && (!e.inputType || e.inputType.indexOf('delete') !== 0);
+                    if(isForward && v.length >= 2 && arr.length > 0 && qIn.selectionStart === qIn.value.length && qIn.selectionEnd === qIn.value.length){
+                      var vl = v.toLowerCase(), topT = '';
+                      for(var k = 0; k < arr.length; k++){
+                        var cand = arr[k].t || '';
+                        if(cand.length > v.length && cand.toLowerCase().indexOf(vl) === 0){ topT = cand; break; }
+                      }
+                      if(topT){ qIn.value = v + topT.slice(v.length); qIn.setSelectionRange(v.length, qIn.value.length); }
+                    }
                     if(!arr.length){ qBox.style.display='none'; qBox.innerHTML=''; return; }
                     qBox.innerHTML = arr.map(function(it){
                       var u = (it.u||'').replace(/"/g,'&quot;'), t = esc(it.t||'');
