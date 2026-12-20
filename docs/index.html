@@ -163,6 +163,22 @@
       .phone { width: 264px; height: 500px; }
       h1 { font-size: 33px; }
     }
+    .fb-card { background: var(--surf); backdrop-filter: blur(20px); border: 1px solid var(--br); border-radius: 24px; padding: 26px; box-shadow: var(--sh); display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 26px; align-items: start; }
+    .fb-stars { display: flex; gap: 6px; margin: 8px 0 6px; }
+    .fb-star { width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--br); background: var(--card); color: var(--sub); font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: transform .12s, background .15s, color .15s, border-color .15s; }
+    .fb-star.on { background: rgba(245,158,11,0.16); border-color: #F59E0B; color: #F59E0B; transform: scale(1.05); }
+    .fb-pills { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 14px; }
+    .fb-chip { border: 1px solid var(--br); background: var(--card); color: var(--sub); padding: 6px 13px; border-radius: 99px; font-size: 12px; font-weight: 700; cursor: pointer; transition: all .15s; }
+    .fb-chip.on { background: linear-gradient(135deg, var(--acc), var(--acc2)); color: #fff; border-color: transparent; }
+    .fb-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    .fb-in { width: 100%; background: var(--card); border: 1px solid var(--br); color: var(--tx); border-radius: 12px; padding: 11px 13px; font-size: 13.5px; outline: none; transition: border-color .15s; font-family: inherit; }
+    .fb-in:focus { border-color: var(--acc); }
+    .fb-ta { min-height: 112px; resize: vertical; margin-bottom: 12px; }
+    .fb-msg { display: none; margin-top: 10px; padding: 10px 13px; border-radius: 12px; font-size: 12.5px; font-weight: 700; }
+    .fb-msg.ok { display: block; background: rgba(16,185,129,0.14); border: 1px solid rgba(16,185,129,0.35); color: var(--pc); }
+    .fb-msg.err { display: block; background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.35); color: #EF4444; }
+    @media(max-width:820px){ .fb-card { grid-template-columns: 1fr; } }
+    @media(max-width:520px){ .fb-row { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -173,6 +189,7 @@
         <a href="#features">Features</a><a href="#sync">Sync</a>
         <a href="#install" onclick="openInfo('install');return false;">Install</a>
         <a href="#faq" onclick="openInfo('faq');return false;">FAQ</a>
+        <a href="#feedback">Feedback</a>
         <a href="privacy.html" onclick="openInfo('privacy');return false;">Privacy</a>
         <button id="themeBtn" class="theme-btn" onclick="toggleSiteTheme()">🌙 Dark</button>
         <a class="nav-cta" href="#download">Download</a>
@@ -399,13 +416,66 @@
         <details><summary>Why does Windows show SmartScreen on first run?</summary><p>Windows shows this for independent apps. Click "More info" then "Run anyway" once to launch.</p></details>
       </div>
     </section>
+    <section id="feedback" class="reveal">
+      <div class="sec-head">
+        <h2>Share Your Feedback</h2>
+        <p>Found a bug or have an idea? Send it directly to the developer.</p>
+      </div>
+      <div class="fb-card">
+        <div>
+          <div class="b-tag" style="margin-bottom:6px">DIRECT TO DEVELOPER</div>
+          <h3 style="font-size:21px;font-weight:800;margin-bottom:8px;letter-spacing:-0.4px">Help Improve Tasadduque's Browser</h3>
+          <p style="font-size:13.5px;color:var(--sub);margin-bottom:16px">Every bug report, suggestion, and review goes straight to my inbox so I can fix issues and ship better updates faster.</p>
+
+          <div style="font-size:11.5px;font-weight:800;color:var(--sub);letter-spacing:.7px;text-transform:uppercase">Your Rating</div>
+          <div class="fb-stars">
+            <button type="button" class="fb-star on" data-v="1">&#9733;</button>
+            <button type="button" class="fb-star on" data-v="2">&#9733;</button>
+            <button type="button" class="fb-star on" data-v="3">&#9733;</button>
+            <button type="button" class="fb-star on" data-v="4">&#9733;</button>
+            <button type="button" class="fb-star on" data-v="5">&#9733;</button>
+          </div>
+          <div id="fbRatingTxt" style="font-size:12px;font-weight:700;color:var(--acc);margin-bottom:14px">5/5 &mdash; Love It!</div>
+
+          <div style="font-size:11.5px;font-weight:800;color:var(--sub);letter-spacing:.7px;text-transform:uppercase">Platform</div>
+          <div class="fb-pills">
+            <button type="button" class="fb-chip on" data-plat="Android App">Android App</button>
+            <button type="button" class="fb-chip" data-plat="Windows PC">Windows PC</button>
+            <button type="button" class="fb-chip" data-plat="Both">Both</button>
+          </div>
+        </div>
+
+        <form id="fbForm" action="https://formsubmit.co/tasadduque2004ghazi@gmail.com" method="POST">
+          <input type="text" id="fbHoney" name="_honey" style="display:none" tabindex="-1" autocomplete="off" />
+          <input type="hidden" id="fbRatingVal" name="rating" value="5 / 5" />
+          <input type="hidden" id="fbPlatVal" name="platform" value="Android App" />
+          <input type="hidden" id="fbCatVal" name="category" value="Bug Report" />
+
+          <div style="font-size:11.5px;font-weight:800;color:var(--sub);letter-spacing:.7px;text-transform:uppercase">Feedback Type</div>
+          <div class="fb-pills">
+            <button type="button" class="fb-chip on" data-cat="Bug Report">Bug Report</button>
+            <button type="button" class="fb-chip" data-cat="Feature Idea">Feature Idea</button>
+            <button type="button" class="fb-chip" data-cat="UI &amp; Design">UI &amp; Design</button>
+            <button type="button" class="fb-chip" data-cat="General">General</button>
+          </div>
+
+          <div class="fb-row">
+            <input type="text" id="fbName" name="name" class="fb-in" placeholder="Your Name (optional)" />
+            <input type="email" id="fbEmail" name="email" class="fb-in" placeholder="Your Email (optional, for reply)" />
+          </div>
+          <textarea id="fbMessage" name="message" class="fb-in fb-ta" placeholder="Write your feedback, bug details, or feature request..." required></textarea>
+          <button id="fbBtn" type="submit" class="dl-btn" style="border:none;cursor:pointer">Send Feedback</button>
+          <div id="fbStatus" class="fb-msg"></div>
+        </form>
+      </div>
+    </section>
   </main>
 
   <footer>
     <div style="display:inline-flex;align-items:center;gap:8px;margin-bottom:10px;color:var(--tx);font-weight:800;font-size:14px">
       <img src="logo.svg" alt="" style="width:22px;height:22px;border-radius:6px" />Tasadduque's Browser
     </div>
-    <div>&copy; 2026 Tasadduque's Browser &bull; <a href="privacy.html" onclick="openInfo('privacy');return false;">Privacy Policy</a> &bull; <a href="#features">Features</a> &bull; <a href="#install" onclick="openInfo('install');return false;">Install Guide</a> &bull; <a href="#faq" onclick="openInfo('faq');return false;">FAQ</a></div>
+    <div>&copy; 2026 Tasadduque's Browser &bull; <a href="privacy.html" onclick="openInfo('privacy');return false;">Privacy Policy</a> &bull; <a href="#features">Features</a> &bull; <a href="#install" onclick="openInfo('install');return false;">Install Guide</a> &bull; <a href="#faq" onclick="openInfo('faq');return false;">FAQ</a> &bull; <a href="#feedback">Feedback</a></div>
   </footer>
 
   <div id="dlModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
@@ -534,6 +604,72 @@
       var dt = d.toLocaleDateString([], {month:"short", day:"numeric"}).toUpperCase();
       var mc = document.getElementById("mockClk"), md = document.getElementById("mockDt"), mp = document.getElementById("mockPcClk");
       if(mc) mc.innerText = t; if(md) md.innerText = g + " • " + dt; if(mp) mp.innerText = t;
+    })();
+    (function(){
+      var form = document.getElementById("fbForm");
+      if(!form) return;
+      var ratingEl = document.getElementById("fbRatingVal"), ratingTxt = document.getElementById("fbRatingTxt");
+      var platEl = document.getElementById("fbPlatVal"), catEl = document.getElementById("fbCatVal");
+      var labels = ["", "1/5 — Needs Work", "2/5 — Fair", "3/5 — Good", "4/5 — Great!", "5/5 — Love It!"];
+      document.querySelectorAll(".fb-star").forEach(function(st){
+        st.addEventListener("click", function(){
+          var v = parseInt(st.getAttribute("data-v"), 10);
+          ratingEl.value = v + " / 5";
+          ratingTxt.innerText = labels[v] || "";
+          document.querySelectorAll(".fb-star").forEach(function(x){
+            x.classList.toggle("on", parseInt(x.getAttribute("data-v"), 10) <= v);
+          });
+        });
+      });
+      document.querySelectorAll("[data-plat]").forEach(function(b){
+        b.addEventListener("click", function(){
+          document.querySelectorAll("[data-plat]").forEach(function(x){ x.classList.remove("on"); });
+          b.classList.add("on"); platEl.value = b.getAttribute("data-plat");
+        });
+      });
+      document.querySelectorAll("[data-cat]").forEach(function(b){
+        b.addEventListener("click", function(){
+          document.querySelectorAll("[data-cat]").forEach(function(x){ x.classList.remove("on"); });
+          b.classList.add("on"); catEl.value = b.getAttribute("data-cat");
+        });
+      });
+      form.addEventListener("submit", function(e){
+        e.preventDefault();
+        var msgBox = document.getElementById("fbStatus"), btn = document.getElementById("fbBtn");
+        var msg = document.getElementById("fbMessage").value.trim();
+        if(!msg){ msgBox.className="fb-msg err"; msgBox.innerText="Please write a short message first."; return; }
+        btn.disabled = true; btn.innerText = "Sending feedback..."; msgBox.className="fb-msg"; msgBox.innerText="";
+        var payload = {
+          rating: ratingEl.value,
+          platform: platEl.value,
+          category: catEl.value,
+          name: document.getElementById("fbName").value.trim() || "Anonymous User",
+          email: document.getElementById("fbEmail").value.trim() || "Not provided",
+          message: msg,
+          _subject: "Tasadduque's Browser Feedback (" + ratingEl.value + " • " + catEl.value + ")",
+          _template: "table",
+          _captcha: "false",
+          _honey: document.getElementById("fbHoney").value
+        };
+        fetch("https://formsubmit.co/ajax/tasadduque2004ghazi@gmail.com", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Accept": "application/json" },
+          body: JSON.stringify(payload)
+        }).then(function(r){ return r.json(); }).then(function(d){
+          if(d && (d.success === true || d.success === "true" || d.ok)){
+            msgBox.className="fb-msg ok";
+            msgBox.innerText="Thank you! Your feedback has been sent directly to Tasadduque.";
+            document.getElementById("fbMessage").value="";
+          } else {
+            throw new Error((d && d.message) || "Submission failed");
+          }
+        }).catch(function(){
+          msgBox.className="fb-msg err";
+          msgBox.innerText="Could not send right now. Please try again in a moment.";
+        }).finally(function(){
+          btn.disabled = false; btn.innerText = "Send Feedback";
+        });
+      });
     })();
   </script>
 </body>
