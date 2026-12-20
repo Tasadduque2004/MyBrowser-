@@ -163,9 +163,10 @@
       .phone { width: 264px; height: 500px; }
       h1 { font-size: 33px; }
     }
-    .fb-card { background: var(--surf); backdrop-filter: blur(20px); border: 1px solid var(--br); border-radius: 24px; padding: 26px; box-shadow: var(--sh); display: grid; grid-template-columns: 0.92fr 1.08fr; gap: 26px; align-items: start; }
-    .fb-sum { background: var(--card); border: 1px solid var(--br); border-radius: 18px; padding: 16px; margin-bottom: 18px; display: flex; gap: 16px; align-items: center; }
-    .fb-avg { font-size: 38px; font-weight: 900; line-height: 1; letter-spacing: -1.5px; background: linear-gradient(135deg, #F59E0B, var(--acc)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .fb-card { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+    .fb-pane { background: var(--surf); backdrop-filter: blur(20px); border: 1px solid var(--br); border-radius: 24px; padding: 24px; box-shadow: var(--sh); }
+    .fb-sum { background: var(--card); border: 1px solid var(--br); border-radius: 18px; padding: 15px; margin-bottom: 16px; display: flex; gap: 15px; align-items: center; }
+    .fb-avg { font-size: 36px; font-weight: 900; line-height: 1; letter-spacing: -1.5px; background: linear-gradient(135deg, #F59E0B, var(--acc)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
     .fb-bars { flex: 1; display: flex; flex-direction: column; gap: 4px; }
     .fb-brow { display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700; color: var(--sub); }
     .fb-btrack { flex: 1; height: 6px; border-radius: 99px; background: var(--muted); overflow: hidden; }
@@ -179,7 +180,8 @@
     .fb-chip { border: 1px solid var(--br); background: var(--card); color: var(--sub); padding: 6px 13px; border-radius: 99px; font-size: 12px; font-weight: 700; cursor: pointer; transition: all .15s; }
     .fb-chip.on { background: linear-gradient(135deg, var(--acc), var(--acc2)); color: #fff; border-color: transparent; }
     .fb-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
-    .fb-in { width: 100%; background: var(--card); border: 1px solid var(--br); color: var(--tx); border-radius: 12px; padding: 11px 13px; font-size: 13.5px; outline: none; transition: border-color .15s; font-family: inherit; }
+    .fb-in { width: 100%; background: var(--card); border: 1px solid var(--br); color: var(--tx); border-radius: 12px; padding: 11px 13px; font-size: 13.5px; outline: none; transition: border-color .15s; font-family: inherit; margin-bottom: 10px; }
+    .fb-row .fb-in { margin-bottom: 0; }
     .fb-in:focus { border-color: var(--acc); }
     .fb-ta { min-height: 112px; resize: vertical; margin-bottom: 12px; }
     .fb-msg { display: none; margin-top: 10px; padding: 10px 13px; border-radius: 12px; font-size: 12.5px; font-weight: 700; }
@@ -192,11 +194,9 @@
     .rev-top { display: flex; align-items: center; gap: 11px; }
     .rev-av { width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, var(--acc), var(--ind)); color: #fff; font-weight: 900; font-size: 15px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .rev-stars { color: #F59E0B; font-size: 14px; letter-spacing: 1.5px; }
-    .rev-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; font-weight: 700; color: var(--sub); }
-    .rev-tag { background: var(--muted); border: 1px solid var(--br); padding: 2px 9px; border-radius: 99px; }
     .rev-txt { font-size: 13.5px; color: var(--tx); line-height: 1.55; word-break: break-word; }
     .rev-empty { grid-column: 1 / -1; text-align: center; padding: 28px; background: var(--card); border: 1px dashed var(--br); border-radius: 18px; color: var(--sub); font-size: 13.5px; }
-    @media(max-width:820px){ .fb-card, .rev-grid { grid-template-columns: 1fr; } }
+    @media(max-width:860px){ .fb-card, .rev-grid { grid-template-columns: 1fr; } }
     @media(max-width:520px){ .fb-row { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -261,6 +261,11 @@
           <div><span>✓</span> Guest Mode (No Login Needed)</div>
           <div><span>✓</span> Free Forever</div>
         </div>
+        <a id="heroRatePill" href="#feedback" style="display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:7px 14px;border-radius:99px;background:var(--card);border:1px solid var(--br);text-decoration:none;color:var(--tx);font-size:12.5px;font-weight:700;box-shadow:0 6px 18px rgba(15,23,42,0.05)">
+          <span style="color:#F59E0B;font-size:14px">&#9733;</span>
+          <span id="heroAvg">5.0</span>
+          <span id="heroCnt" style="color:var(--sub);font-weight:600">(0 Ratings) &bull; Rate App &rarr;</span>
+        </a>
       </div>
 
       <div class="stage">
@@ -437,16 +442,18 @@
     </section>
     <section id="feedback" class="reveal">
       <div class="sec-head">
-        <h2>Ratings &amp; User Reviews</h2>
-        <p>Rate your experience &mdash; reviews appear live for everyone!</p>
+        <h2>Ratings &amp; Feedback</h2>
+        <p>Rate the app publicly on the left, or send direct feedback to Gmail on the right.</p>
       </div>
       <div class="fb-card">
-        <div>
+        <form id="rateForm" class="fb-pane">
+          <div class="b-tag" style="margin-bottom:4px">PUBLIC RATING &amp; REVIEWS</div>
+          <h3 style="font-size:19px;font-weight:800;margin-bottom:14px">Rate Tasadduque's Browser</h3>
           <div class="fb-sum">
             <div style="text-align:center;min-width:78px">
               <div id="avgScore" class="fb-avg">5.0</div>
               <div id="avgStars" style="color:#F59E0B;font-size:13px;letter-spacing:1px;margin:4px 0">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
-              <div id="totalRev" style="font-size:11px;color:var(--sub);font-weight:700">0 Reviews</div>
+              <div id="totalRev" style="font-size:11px;color:var(--sub);font-weight:700">0 Ratings</div>
             </div>
             <div class="fb-bars">
               <div class="fb-brow"><span>5&#9733;</span><div class="fb-btrack"><div id="bar5" class="fb-bfill"></div></div></div>
@@ -456,7 +463,7 @@
               <div class="fb-brow"><span>1&#9733;</span><div class="fb-btrack"><div id="bar1" class="fb-bfill"></div></div></div>
             </div>
           </div>
-
+          <input type="hidden" id="rateVal" value="5" />
           <div style="font-size:11.5px;font-weight:800;color:var(--sub);letter-spacing:.7px;text-transform:uppercase">Tap Stars to Rate</div>
           <div class="fb-stars">
             <button type="button" class="fb-star on" data-v="1">&#9733;</button>
@@ -466,35 +473,37 @@
             <button type="button" class="fb-star on" data-v="5">&#9733;</button>
           </div>
           <div id="fbRatingTxt" class="fb-rpill">&#9733; 5 / 5 &mdash; Love It!</div>
+          <input type="text" id="rateName" class="fb-in" placeholder="Your Name *" required />
+          <textarea id="rateMsg" class="fb-in" style="min-height:76px;resize:vertical" placeholder="Short review (optional — you can submit just stars too)"></textarea>
+          <button id="rateBtn" type="submit" class="dl-btn" style="border:none;cursor:pointer">Submit Rating</button>
+          <div id="rateStatus" class="fb-msg"></div>
+        </form>
 
+        <form id="fbForm" class="fb-pane">
+          <div class="b-tag" style="margin-bottom:4px">DIRECT TO DEVELOPER</div>
+          <h3 style="font-size:19px;font-weight:800;margin-bottom:14px">Send Feedback / Bug Report</h3>
+          <input type="text" id="fbHoney" name="_honey" style="display:none" tabindex="-1" autocomplete="off" />
+          <input type="hidden" id="fbPlatVal" value="Android App" />
+          <input type="hidden" id="fbCatVal" value="Bug Report" />
           <div style="font-size:11.5px;font-weight:800;color:var(--sub);letter-spacing:.7px;text-transform:uppercase">Platform</div>
           <div class="fb-pills">
             <button type="button" class="fb-chip on" data-plat="Android App">Android App</button>
             <button type="button" class="fb-chip" data-plat="Windows PC">Windows PC</button>
             <button type="button" class="fb-chip" data-plat="Both">Both</button>
           </div>
-        </div>
-
-        <form id="fbForm">
-          <input type="text" id="fbHoney" name="_honey" style="display:none" tabindex="-1" autocomplete="off" />
-          <input type="hidden" id="fbRatingVal" value="5" />
-          <input type="hidden" id="fbPlatVal" value="Android App" />
-          <input type="hidden" id="fbCatVal" value="General" />
-
-          <div style="font-size:11.5px;font-weight:800;color:var(--sub);letter-spacing:.7px;text-transform:uppercase">Category</div>
+          <div style="font-size:11.5px;font-weight:800;color:var(--sub);letter-spacing:.7px;text-transform:uppercase">Feedback Type</div>
           <div class="fb-pills">
-            <button type="button" class="fb-chip on" data-cat="General">General</button>
-            <button type="button" class="fb-chip" data-cat="Bug Report">Bug Report</button>
+            <button type="button" class="fb-chip on" data-cat="Bug Report">Bug Report</button>
             <button type="button" class="fb-chip" data-cat="Feature Idea">Feature Idea</button>
             <button type="button" class="fb-chip" data-cat="UI &amp; Design">UI &amp; Design</button>
+            <button type="button" class="fb-chip" data-cat="General">General</button>
           </div>
-
           <div class="fb-row">
             <input type="text" id="fbName" class="fb-in" placeholder="Your Name *" required />
-            <input type="email" id="fbEmail" class="fb-in" placeholder="Your Email (optional, private)" />
+            <input type="email" id="fbEmail" class="fb-in" placeholder="Your Email (optional)" />
           </div>
-          <textarea id="fbMessage" class="fb-in fb-ta" placeholder="Share your review, bug details, or feature suggestion..." required></textarea>
-          <button id="fbBtn" type="submit" class="dl-btn" style="border:none;cursor:pointer">Post Review &amp; Feedback</button>
+          <textarea id="fbMessage" class="fb-in fb-ta" style="margin-top:10px" placeholder="Write your feedback, bug details, or feature request..." required></textarea>
+          <button id="fbBtn" type="submit" class="dl-btn pc" style="border:none;cursor:pointer">Send Feedback</button>
           <div id="fbStatus" class="fb-msg"></div>
         </form>
       </div>
@@ -645,9 +654,9 @@
     })();
     (function(){
       var FS_URL = "https://firestore.googleapis.com/v1/projects/mybrowser-f76d4/databases/(default)/documents/reviews";
-      var form = document.getElementById("fbForm");
-      if(!form) return;
-      var ratingEl = document.getElementById("fbRatingVal"), ratingTxt = document.getElementById("fbRatingTxt");
+      var rateForm = document.getElementById("rateForm"), fbForm = document.getElementById("fbForm");
+      if(!rateForm || !fbForm) return;
+      var rateEl = document.getElementById("rateVal"), ratingTxt = document.getElementById("fbRatingTxt");
       var platEl = document.getElementById("fbPlatVal"), catEl = document.getElementById("fbCatVal");
       var labels = ["", "1 / 5 — Needs Work", "2 / 5 — Fair", "3 / 5 — Good", "4 / 5 — Great!", "5 / 5 — Love It!"];
 
@@ -657,11 +666,9 @@
       document.querySelectorAll(".fb-star").forEach(function(st){
         st.addEventListener("click", function(){
           var v = parseInt(st.getAttribute("data-v"), 10);
-          ratingEl.value = String(v);
+          rateEl.value = String(v);
           ratingTxt.innerHTML = "&#9733; " + (labels[v] || "");
-          document.querySelectorAll(".fb-star").forEach(function(x){
-            x.classList.toggle("on", parseInt(x.getAttribute("data-v"), 10) <= v);
-          });
+          document.querySelectorAll(".fb-star").forEach(function(x){ x.classList.toggle("on", parseInt(x.getAttribute("data-v"), 10) <= v); });
         });
       });
       document.querySelectorAll("[data-plat]").forEach(function(b){
@@ -678,120 +685,74 @@
       });
 
       function renderReviews(list){
-        var grid = document.getElementById("reviewsGrid");
-        var badge = document.getElementById("revBadge");
-        var totalEl = document.getElementById("totalRev");
-        var avgEl = document.getElementById("avgScore");
-        var avgStars = document.getElementById("avgStars");
+        var grid = document.getElementById("reviewsGrid"), badge = document.getElementById("revBadge");
+        var totalEl = document.getElementById("totalRev"), avgEl = document.getElementById("avgScore"), avgStars = document.getElementById("avgStars");
+        var heroAvg = document.getElementById("heroAvg"), heroCnt = document.getElementById("heroCnt");
         var counts = [0,0,0,0,0,0], sum = 0;
-        list.forEach(function(r){
-          var rt = Math.max(1, Math.min(5, r.rating || 5));
-          counts[rt]++; sum += rt;
-        });
-        var n = list.length;
-        totalEl.innerText = n + (n === 1 ? " Review" : " Reviews");
-        badge.innerText = n > 0 ? ("Showing " + n + " public " + (n === 1 ? "review" : "reviews")) : "Be the first to review";
-        var avg = n > 0 ? (sum / n) : 5.0;
-        avgEl.innerText = n > 0 ? avg.toFixed(1) : "5.0";
-        avgStars.innerHTML = starsStr(Math.round(avg));
-        for(var s=1; s<=5; s++){
-          var pct = n > 0 ? Math.round((counts[s] / n) * 100) : 0;
-          var bar = document.getElementById("bar" + s);
-          if(bar) bar.style.width = pct + "%";
-        }
-        if(n === 0){
-          grid.innerHTML = '<div class="rev-empty">No reviews yet. Submit your rating above to be the first!</div>';
-          return;
-        }
-        grid.innerHTML = list.map(function(r){
-          var nm = escHtml(r.name || "User");
-          var ch = escHtml((r.name || "U").trim().charAt(0).toUpperCase() || "U");
+        list.forEach(function(r){ var rt = Math.max(1, Math.min(5, r.rating || 5)); counts[rt]++; sum += rt; });
+        var n = list.length, avg = n > 0 ? (sum / n) : 5.0, avgTxt = n > 0 ? avg.toFixed(1) : "5.0";
+        totalEl.innerText = n + (n === 1 ? " Rating" : " Ratings");
+        avgEl.innerText = avgTxt; avgStars.innerHTML = starsStr(Math.round(avg));
+        if(heroAvg) heroAvg.innerText = avgTxt;
+        if(heroCnt) heroCnt.innerHTML = "(" + n + (n === 1 ? " Rating" : " Ratings") + ") &bull; Rate App &rarr;";
+        for(var s=1; s<=5; s++){ var bar = document.getElementById("bar" + s); if(bar) bar.style.width = (n > 0 ? Math.round((counts[s] / n) * 100) : 0) + "%"; }
+        var written = list.filter(function(x){ return x.message && x.message.trim().length > 0; });
+        badge.innerText = written.length > 0 ? (written.length + " written " + (written.length === 1 ? "review" : "reviews")) : (n > 0 ? (n + " star ratings") : "Be the first to rate");
+        if(written.length === 0){ grid.innerHTML = '<div class="rev-empty">No written reviews yet. Rate &amp; write a short review above!</div>'; return; }
+        grid.innerHTML = written.map(function(r){
+          var nm = escHtml(r.name || "User"), ch = escHtml((r.name || "U").trim().charAt(0).toUpperCase() || "U");
           var dt = r.ts ? new Date(r.ts).toLocaleDateString([], {month:"short", day:"numeric", year:"numeric"}) : "Recent";
-          return '<div class="rev-card">'
-            + '<div class="rev-top"><div class="rev-av">' + ch + '</div>'
-            + '<div style="flex:1;min-width:0"><div style="font-weight:800;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + nm + '</div>'
-            + '<div class="rev-stars">' + starsStr(r.rating) + '</div></div>'
-            + '<div style="font-size:11px;color:var(--sub);font-weight:600">' + escHtml(dt) + '</div></div>'
-            + '<div class="rev-meta"><span class="rev-tag">' + escHtml(r.platform) + '</span><span class="rev-tag">' + escHtml(r.category) + '</span></div>'
-            + '<div class="rev-txt">' + escHtml(r.message) + '</div></div>';
+          return '<div class="rev-card"><div class="rev-top"><div class="rev-av">' + ch + '</div><div style="flex:1;min-width:0"><div style="font-weight:800;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + nm + '</div><div class="rev-stars">' + starsStr(r.rating) + '</div></div><div style="font-size:11px;color:var(--sub);font-weight:600">' + escHtml(dt) + '</div></div><div class="rev-txt">' + escHtml(r.message) + '</div></div>';
         }).join("");
       }
 
       function loadReviews(){
         fetch(FS_URL + "?pageSize=100").then(function(r){ return r.json(); }).then(function(d){
           if(d && d.error) throw new Error(d.error.message || "Load failed");
-          var docs = (d && d.documents) || [];
-          var list = docs.map(function(doc){
-            var f = doc.fields || {};
-            var ts = Number((f.createdAt && f.createdAt.integerValue) || 0) || (doc.createTime ? Date.parse(doc.createTime) : 0);
-            return {
-              name: (f.name && f.name.stringValue) || "User",
-              rating: parseInt((f.rating && f.rating.integerValue) || "5", 10) || 5,
-              platform: (f.platform && f.platform.stringValue) || "Android App",
-              category: (f.category && f.category.stringValue) || "General",
-              message: (f.message && f.message.stringValue) || "",
-              ts: ts
-            };
-          }).filter(function(x){ return x.message; }).sort(function(a, b){ return b.ts - a.ts; });
+          var list = ((d && d.documents) || []).map(function(doc){
+            var f = doc.fields || {}, ts = Number((f.createdAt && f.createdAt.integerValue) || 0) || (doc.createTime ? Date.parse(doc.createTime) : 0);
+            return { name: (f.name && f.name.stringValue) || "User", rating: parseInt((f.rating && f.rating.integerValue) || "5", 10) || 5, message: (f.message && f.message.stringValue) || "", ts: ts };
+          }).sort(function(a, b){ return b.ts - a.ts; });
           renderReviews(list);
-        }).catch(function(){
-          document.getElementById("revBadge").innerText = "Reviews unavailable";
-          document.getElementById("reviewsGrid").innerHTML = '<div class="rev-empty">Enable public read/create on <code>reviews</code> in Firebase Firestore Rules to display live reviews.</div>';
-        });
+        }).catch(function(){ document.getElementById("revBadge").innerText = "Reviews unavailable"; document.getElementById("reviewsGrid").innerHTML = '<div class="rev-empty">Could not load reviews right now.</div>'; });
       }
       loadReviews();
 
-      form.addEventListener("submit", function(e){
+      rateForm.addEventListener("submit", function(e){
+        e.preventDefault();
+        var msgBox = document.getElementById("rateStatus"), btn = document.getElementById("rateBtn");
+        var name = document.getElementById("rateName").value.trim(), msg = document.getElementById("rateMsg").value.trim(), rNum = parseInt(rateEl.value, 10) || 5;
+        if(!name){ msgBox.className="fb-msg err"; msgBox.innerText="Please enter your name first."; return; }
+        btn.disabled = true; btn.innerText = "Submitting..."; msgBox.className="fb-msg"; msgBox.innerText="";
+        fetch(FS_URL, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fields: { name: { stringValue: name }, rating: { integerValue: String(rNum) }, message: { stringValue: msg }, createdAt: { integerValue: String(Date.now()) } } })
+        }).then(function(r){ return r.json().then(function(j){ return { ok: r.ok, j: j }; }); }).then(function(res){
+          if(!res.ok) throw new Error((res.j && res.j.error && res.j.error.message) || "Save failed");
+          msgBox.className="fb-msg ok"; msgBox.innerText="Thank you, " + name + "! Your " + rNum + "/5 rating is live."; document.getElementById("rateMsg").value=""; loadReviews();
+        }).catch(function(err){
+          msgBox.className="fb-msg err"; msgBox.innerText="Error: " + (err && err.message ? err.message : "Network error");
+        }).finally(function(){ btn.disabled = false; btn.innerText = "Submit Rating"; });
+      });
+
+      fbForm.addEventListener("submit", function(e){
         e.preventDefault();
         var msgBox = document.getElementById("fbStatus"), btn = document.getElementById("fbBtn");
         if(document.getElementById("fbHoney").value) return;
-        var name = document.getElementById("fbName").value.trim();
-        var email = document.getElementById("fbEmail").value.trim();
-        var msg = document.getElementById("fbMessage").value.trim();
-        var rNum = parseInt(ratingEl.value, 10) || 5;
+        var name = document.getElementById("fbName").value.trim(), email = document.getElementById("fbEmail").value.trim(), msg = document.getElementById("fbMessage").value.trim();
         if(!name){ msgBox.className="fb-msg err"; msgBox.innerText="Please enter your name first."; return; }
-        if(!msg){ msgBox.className="fb-msg err"; msgBox.innerText="Please write a short review or message first."; return; }
-
-        btn.disabled = true; btn.innerText = "Posting review..."; msgBox.className="fb-msg"; msgBox.innerText="";
-        var now = Date.now();
-        var fsBody = {
-          fields: {
-            name: { stringValue: name },
-            rating: { integerValue: String(rNum) },
-            platform: { stringValue: platEl.value },
-            category: { stringValue: catEl.value },
-            message: { stringValue: msg },
-            createdAt: { integerValue: String(now) }
-          }
-        };
-
-        fetch(FS_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(fsBody)
-        }).then(function(r){ return r.json().then(function(j){ return { ok: r.ok, j: j }; }); }).then(function(res){
-          if(!res.ok) throw new Error((res.j && res.j.error && res.j.error.message) || "Firestore rejected write");
-          msgBox.className="fb-msg ok";
-          msgBox.innerText="Thank you, " + name + "! Your review is now live for everyone.";
-          document.getElementById("fbMessage").value="";
-          loadReviews();
-
-          // Optional background email notification
-          fetch("https://formsubmit.co/ajax/tasadduque2004ghazi@gmail.com", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "Accept": "application/json" },
-            body: JSON.stringify({
-              name: name, email: email || "Not provided", rating: rNum + " / 5",
-              platform: platEl.value, category: catEl.value, message: msg,
-              _subject: "New Review (" + rNum + "/5): " + name, _template: "table", _captcha: "false"
-            })
-          }).catch(function(){});
+        if(!msg){ msgBox.className="fb-msg err"; msgBox.innerText="Please write your feedback message first."; return; }
+        btn.disabled = true; btn.innerText = "Sending..."; msgBox.className="fb-msg"; msgBox.innerText="";
+        fetch("https://formsubmit.co/ajax/tasadduque2004ghazi@gmail.com", {
+          method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" },
+          body: JSON.stringify({ name: name, email: email || "Not provided", platform: platEl.value, category: catEl.value, message: msg, _subject: "Tasadduque's Browser Feedback (" + catEl.value + " • " + platEl.value + ")", _template: "table", _captcha: "false", _honey: document.getElementById("fbHoney").value })
+        }).then(function(r){ return r.json(); }).then(function(d){
+          if(d && (d.success === true || d.success === "true" || d.ok)){
+            msgBox.className="fb-msg ok"; msgBox.innerText="Thank you, " + name + "! Feedback sent to developer's Gmail."; document.getElementById("fbMessage").value="";
+          } else { throw new Error((d && d.message) || "Submission failed"); }
         }).catch(function(err){
-          msgBox.className="fb-msg err";
-          msgBox.innerText="Could not post review: " + (err && err.message ? err.message : "Network error");
-        }).finally(function(){
-          btn.disabled = false; btn.innerText = "Post Review & Feedback";
-        });
+          msgBox.className="fb-msg err"; msgBox.innerText="Could not send: " + (err && err.message ? err.message : "Network error");
+        }).finally(function(){ btn.disabled = false; btn.innerText = "Send Feedback"; });
       });
     })();
   </script>
