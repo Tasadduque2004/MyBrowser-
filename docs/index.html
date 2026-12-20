@@ -460,7 +460,7 @@
           </div>
 
           <div class="fb-row">
-            <input type="text" id="fbName" name="name" class="fb-in" placeholder="Your Name (optional)" />
+            <input type="text" id="fbName" name="name" class="fb-in" placeholder="Your Name *" required />
             <input type="email" id="fbEmail" name="email" class="fb-in" placeholder="Your Email (optional, for reply)" />
           </div>
           <textarea id="fbMessage" name="message" class="fb-in fb-ta" placeholder="Write your feedback, bug details, or feature request..." required></textarea>
@@ -636,14 +636,16 @@
       form.addEventListener("submit", function(e){
         e.preventDefault();
         var msgBox = document.getElementById("fbStatus"), btn = document.getElementById("fbBtn");
+        var name = document.getElementById("fbName").value.trim();
         var msg = document.getElementById("fbMessage").value.trim();
+        if(!name){ msgBox.className="fb-msg err"; msgBox.innerText="Please enter your name first."; return; }
         if(!msg){ msgBox.className="fb-msg err"; msgBox.innerText="Please write a short message first."; return; }
         btn.disabled = true; btn.innerText = "Sending feedback..."; msgBox.className="fb-msg"; msgBox.innerText="";
         var payload = {
           rating: ratingEl.value,
           platform: platEl.value,
           category: catEl.value,
-          name: document.getElementById("fbName").value.trim() || "Anonymous User",
+          name: name,
           email: document.getElementById("fbEmail").value.trim() || "Not provided",
           message: msg,
           _subject: "Tasadduque's Browser Feedback (" + ratingEl.value + " • " + catEl.value + ")",
