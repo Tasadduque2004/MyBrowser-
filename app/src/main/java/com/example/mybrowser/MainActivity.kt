@@ -1869,7 +1869,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 return handleExternalSchemeOrIntent(view, targetUrl)
             }
-            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { super.onPageStarted(view, url, favicon); if (view != null) { loadingTabs.add(view); view.setBackgroundColor(if (url?.startsWith(HOME_URL) == true) Color.parseColor(cBgMain()) else Color.WHITE) } if (view == getCurrentWebView()) { scrollDownAcc = 0; scrollUpAcc = 0; setBarsVisible(true, force = true); updateNavButtons() } }
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { super.onPageStarted(view, url, favicon); if (view != null) { loadingTabs.add(view); view.setBackgroundColor(if (url?.startsWith(HOME_URL) == true) Color.parseColor(cBgMain()) else Color.WHITE) }; if (view == getCurrentWebView()) { scrollDownAcc = 0; scrollUpAcc = 0; setBarsVisible(true, force = true); updateNavButtons() } }
             override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                 super.onPageFinished(view, loadedUrl); if (view != null) loadingTabs.remove(view)
                 if (!loadedUrl.isNullOrEmpty() && loadedUrl != "about:blank") {
