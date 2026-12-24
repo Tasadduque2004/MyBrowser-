@@ -63,15 +63,19 @@ class HistoryDbHelper(context: Context) : SQLiteOpenHelper(context, "BrowserHist
     }
     fun getTopSites(limit: Int = 8): List<TopSite> {
         val counts = linkedMapOf<String, Int>(); val urls = linkedMapOf<String, String>()
-        val db = readableDatabase; val c = db.rawQuery("SELECT url FROM history ORDER BY id DESC LIMIT 300", null)
+        val skipHosts = setOf("mybrowser.local", "tasadduquebrowser.local", "localhost", "127.0.0.1", "accounts.google.com", "l.facebook.com", "lm.facebook.com")
+        val db = readableDatabase; val c = db.rawQuery("SELECT url FROM history ORDER BY id DESC LIMIT 400", null)
         if (c.moveToFirst()) do {
             val raw = c.getString(0) ?: continue
             try {
                 val uri = Uri.parse(raw); val host = uri.host?.lowercase() ?: continue
-                if (host == "mybrowser.local" || (host.contains("google.") && uri.path?.startsWith("/search") == true)) continue
+                if (host in skipHosts || ((host.contains("google.") || host.contains("bing.") || host.contains("duckduckgo.")) && uri.path?.contains("/search") == true)) continue
                 val key = host.removePrefix("www.").removePrefix("m.").removePrefix("en.")
                 counts[key] = (counts[key] ?: 0) + 1
-                if (!urls.containsKey(key)) urls[key] = "https://$host"
+                if (!urls.containsKey(key)) {
+                    val cleanHost = if (host.startsWith("m.") && (key == "youtube.com" || key == "facebook.com")) "www.$key" else host
+                    urls[key] = "https://$cleanHost"
+                }
             } catch (_: Exception) {}
         } while (c.moveToNext())
         c.close(); db.close()
