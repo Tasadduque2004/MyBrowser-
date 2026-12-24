@@ -18,13 +18,12 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="12dp"
-            android:paddingTop="10dp"
-            android:paddingBottom="8dp">
+            android:paddingTop="6dp" android:paddingBottom="5dp">
 
             <LinearLayout
                 android:id="@+id/llUrlPill"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="40dp"
                 android:layout_weight="1"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -37,7 +36,7 @@
                 <ImageButton android:id="@+id/btnVoice" android:layout_width="30dp" android:layout_height="30dp" android:background="?attr/selectableItemBackgroundBorderless" android:padding="4dp" android:src="@drawable/ic_mic" />
             </LinearLayout>
 
-            <ImageButton android:id="@+id/btnRefresh" android:layout_width="40dp" android:layout_height="40dp" android:layout_marginStart="8dp" android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/ic_refresh" />
+            <ImageButton android:id="@+id/btnRefresh" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginStart="8dp" android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/ic_refresh" />
         </LinearLayout>
 
         <LinearLayout android:id="@+id/llFindBar" android:layout_width="match_parent" android:layout_height="44dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp" android:visibility="gone">
@@ -56,8 +55,8 @@
         </FrameLayout>
 
         <!-- Clean Floating Bottom Dock -->
-        <LinearLayout android:id="@+id/llBottomOuter" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingHorizontal="12dp" android:paddingTop="8dp" android:paddingBottom="10dp">
-            <LinearLayout android:id="@+id/llBottomDock" android:layout_width="match_parent" android:layout_height="54dp" android:elevation="8dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="6dp">
+        <LinearLayout android:id="@+id/llBottomOuter" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingHorizontal="12dp" android:paddingTop="4dp" android:paddingBottom="6dp">
+            <LinearLayout android:id="@+id/llBottomDock" android:layout_width="match_parent" android:layout_height="48dp" android:elevation="8dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="6dp">
                 <ImageButton android:id="@+id/btnBack" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/ic_back" />
                 <ImageButton android:id="@+id/btnForward" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/ic_forward" />
                 <FrameLayout android:id="@+id/btnNewTab" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:clickable="true" android:focusable="true">

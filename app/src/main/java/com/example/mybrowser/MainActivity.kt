@@ -11,7 +11,9 @@ import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ClipDrawable
@@ -50,6 +52,7 @@ import android.view.animation.DecelerateInterpolator
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowManager
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -60,6 +63,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.google.firebase.auth.FirebaseAuth
@@ -205,6 +211,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingWebPermissionRequest: PermissionRequest? = null
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var preFullscreenOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private var popupWebView: WebView? = null
     private val defaultMobileUa: String by lazy { WebSettings.getDefaultUserAgent(this).replace("; wv)", ")").replace("Version/4.0 ", "") }
 
@@ -730,10 +737,51 @@ class MainActivity : AppCompatActivity() {
         outState.putStringArrayList("saved_tabs", urls); outState.putInt("saved_tab_index", currentTabIndex); outState.putBoolean("saved_desktop", isDesktopMode)
     }
 
+    private fun updateSystemBarsMode() {
+        val ic = WindowCompat.getInsetsController(window, window.decorView)
+        ic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val lp = window.attributes
+            lp.layoutInDisplayCutoutMode = if (customView != null || isLand)
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+            window.attributes = lp
+        }
+        if (customView != null) {
+            ic.hide(WindowInsetsCompat.Type.systemBars())
+        } else if (isLand) {
+            ic.hide(WindowInsetsCompat.Type.statusBars())
+            ic.show(WindowInsetsCompat.Type.navigationBars())
+            llTopBar.setPadding(dp(12f).toInt(), dp(2f).toInt(), dp(12f).toInt(), dp(2f).toInt())
+            llBottomOuter.setPadding(dp(12f).toInt(), dp(2f).toInt(), dp(12f).toInt(), dp(3f).toInt())
+        } else {
+            ic.show(WindowInsetsCompat.Type.systemBars())
+            ic.isAppearanceLightStatusBars = !isDarkMode
+            ic.isAppearanceLightNavigationBars = !isDarkMode
+            llTopBar.setPadding(dp(12f).toInt(), dp(6f).toInt(), dp(12f).toInt(), dp(5f).toInt())
+            llBottomOuter.setPadding(dp(12f).toInt(), dp(4f).toInt(), dp(12f).toInt(), dp(6f).toInt())
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateSystemBarsMode()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && (customView != null || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)) {
+            updateSystemBarsMode()
+        }
+    }
+
     private fun hideCustomVideoView() {
         val view = customView ?: return
         fullscreenContainer.removeView(view); fullscreenContainer.visibility = View.GONE; rootLayout.visibility = View.VISIBLE
         customViewCallback?.onCustomViewHidden(); customView = null; customViewCallback = null
+        requestedOrientation = preFullscreenOrientation
+        updateSystemBarsMode()
     }
 
     private fun resolveAcceptMime(acceptTypes: Array<String>?): Array<String> {
@@ -1085,7 +1133,7 @@ class MainActivity : AppCompatActivity() {
         val bgColor = Color.parseColor(cBgMain()); val textColor = Color.parseColor(cTextPrimary())
         val secColor = Color.parseColor(cTextSecondary()); val mutedIconColor = Color.parseColor(if (isDarkMode) "#E2E8F0" else "#334155")
         window.statusBarColor = bgColor; window.navigationBarColor = bgColor
-        @Suppress("DEPRECATION") window.decorView.systemUiVisibility = if (isDarkMode) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        updateSystemBarsMode()
         rootLayout.setBackgroundColor(bgColor); llTopBar.setBackgroundColor(bgColor); llBottomOuter.setBackgroundColor(bgColor)
         llUrlPill.elevation = dp(4f); llBottomDock.elevation = dp(12f); llUrlPill.background = roundedBg(cSurface(), 24f, if (etUrl.hasFocus()) accVisible() else cCardStroke(), if (etUrl.hasFocus()) 1.8f else 1.2f); btnRefresh.background = roundedBg(cSurface(), 20f, cCardStroke(), 1f); lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
         llFindBar.background = roundedBg(cSurface(), 0f, cCardStroke(), 1f); etFindQuery.setTextColor(textColor); etFindQuery.setHintTextColor(secColor); tvFindCount.setTextColor(secColor)
@@ -1710,12 +1758,29 @@ class MainActivity : AppCompatActivity() {
         CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
         webView.addJavascriptInterface(BlobBridge(), "AndroidBlobBridge"); webView.addJavascriptInterface(HomeBridge(), "AndroidHomeBridge")
 
+        var touchStartX = 0f; var touchStartY = 0f; var touchStartScrollY = 0; var maxPointers = 1
         webView.setOnTouchListener { _, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { isWebViewTouching = true; pendingBarShow = null }
+                MotionEvent.ACTION_DOWN -> {
+                    isWebViewTouching = true; pendingBarShow = null
+                    touchStartX = event.x; touchStartY = event.y; touchStartScrollY = webView.scrollY; maxPointers = 1
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> { maxPointers = maxOf(maxPointers, event.pointerCount) }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     isWebViewTouching = false
-                    pendingBarShow?.let { show -> pendingBarShow = null; setBarsVisible(show, force = show) }
+                    val pending = pendingBarShow; pendingBarShow = null
+                    if (pending != null) {
+                        setBarsVisible(pending, force = pending)
+                    } else if (event.actionMasked == MotionEvent.ACTION_UP && maxPointers == 1 && webView == getCurrentWebView()
+                        && webView.url?.startsWith(HOME_URL) != true && llFindBar.visibility != View.VISIBLE
+                        && !etUrl.hasFocus() && webView !in loadingTabs && webView.scrollY == touchStartScrollY) {
+                        val dyTouch = event.y - touchStartY; val dxTouch = abs(event.x - touchStartX)
+                        val contentPx = webView.contentHeight * resources.displayMetrics.density
+                        if (abs(dyTouch) > dp(56f) && abs(dyTouch) > dxTouch * 1.4f && contentPx >= webView.height * 0.85f) {
+                            if (dyTouch < 0 && barsVisible) setBarsVisible(false)
+                            else if (dyTouch > 0 && !barsVisible) setBarsVisible(true, force = true)
+                        }
+                    }
                 }
             }
             false
@@ -1854,7 +1919,14 @@ class MainActivity : AppCompatActivity() {
             }
             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                 if (customView != null) { callback?.onCustomViewHidden(); return }
-                customView = view; customViewCallback = callback; rootLayout.visibility = View.GONE; fullscreenContainer.addView(view); fullscreenContainer.visibility = View.VISIBLE
+                customView = view; customViewCallback = callback
+                preFullscreenOrientation = requestedOrientation
+                rootLayout.visibility = View.GONE
+                fullscreenContainer.removeAllViews()
+                fullscreenContainer.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                fullscreenContainer.visibility = View.VISIBLE
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                updateSystemBarsMode()
             }
             override fun onHideCustomView() { hideCustomVideoView() }
             override fun onCloseWindow(window: WebView?) { if (window != null && window in externalAppTabs) { finishExternalAuthTab(window); moveTaskToBack(true) } }
