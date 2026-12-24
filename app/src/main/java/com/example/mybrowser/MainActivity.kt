@@ -1159,7 +1159,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyWebViewDarkAndDesktop(wv: WebView) {
         val settings = wv.settings
         val isHome = wv.url.isNullOrEmpty() || wv.url?.startsWith(HOME_URL) == true
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, isDarkMode)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)
         wv.setBackgroundColor(if (isHome) Color.parseColor(cBgMain()) else Color.WHITE)
         settings.userAgentString = if (isDesktopMode) DESKTOP_UA else defaultMobileUa; settings.useWideViewPort = true; settings.loadWithOverviewMode = true; settings.textZoom = textZoomPercent; settings.loadsImagesAutomatically = !isLiteMode; settings.blockNetworkImage = isLiteMode
         wv.setInitialScale(if (isDesktopMode) 50 else 0)
@@ -1875,6 +1875,7 @@ class MainActivity : AppCompatActivity() {
                 if (!loadedUrl.isNullOrEmpty() && loadedUrl != "about:blank") {
                     CookieManager.getInstance().flush()
                     if (loadedUrl.startsWith(HOME_URL)) view?.clearHistory()
+                    if (isDarkMode && !loadedUrl.startsWith(HOME_URL)) view?.evaluateJavascript("(function(){try{var b=document.body,h=document.documentElement;if(!b)return;var bc=getComputedStyle(b).backgroundColor,hc=getComputedStyle(h).backgroundColor,tc=getComputedStyle(b).color;function lum(s){var m=s&&s.match(/\\d+/g);if(!m||m.length<3)return -1;if(m.length>=4&&parseFloat(m[3])===0)return -1;return 0.299*m[0]+0.587*m[1]+0.114*m[2];}var bl=lum(bc);if(bl<0)bl=lum(hc);var tl=lum(tc);if(bl<0&&tl>160){h.style.backgroundColor='#121214';b.style.backgroundColor='#121214';}else if(bl>=0&&bl<70&&tl>=0&&tl<80){b.style.color='#E5E7EB';}}catch(e){}})();", null)
                     if (isDesktopMode && !loadedUrl.startsWith(HOME_URL)) view?.evaluateJavascript("(function(){var m=document.querySelector('meta[name=\"viewport\"]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.setAttribute('content','width=1280, initial-scale=0.35');})();", null)
                     if (view == getCurrentWebView()) {
                         if (!etUrl.hasFocus()) { suppressSuggestChange = true; etUrl.setText(getDisplayUrl(loadedUrl)); suppressSuggestChange = false }
