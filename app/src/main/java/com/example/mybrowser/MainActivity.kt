@@ -15,6 +15,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.ColorDrawable
@@ -67,6 +68,7 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.google.firebase.auth.FirebaseAuth
@@ -137,7 +139,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnClearUrl: ImageButton
     private lateinit var btnQr: ImageButton
     private lateinit var btnVoice: ImageButton
-    private lateinit var btnRefresh: ImageButton
+    private lateinit var swipeRefresh: SwipeRefreshLayout
+    private lateinit var webAreaFrame: FrameLayout
+    private lateinit var warmTintOverlay: View
     private lateinit var llFindBar: LinearLayout
     private lateinit var etFindQuery: EditText
     private lateinit var tvFindCount: TextView
@@ -163,6 +167,9 @@ class MainActivity : AppCompatActivity() {
     private val tabs = mutableListOf<WebView>()
     private val closedTabs = mutableListOf<String>()
     private val loadingTabs = mutableSetOf<WebView>()
+    private val tabPreviews = mutableMapOf<WebView, Bitmap>()
+    private var videoSpeed = 1.0f
+    private var isWarmTint = false
     private data class ExternalOrigin(val initialHost: String, val callingPkg: String?)
     private val externalAppTabs = mutableMapOf<WebView, ExternalOrigin>()
     private var currentTabIndex = -1
@@ -319,6 +326,7 @@ class MainActivity : AppCompatActivity() {
         homeWall = prefs.getInt("home_wall", 0).coerceIn(0, 6)
         customAccHex = prefs.getString("custom_acc_hex", "") ?: ""
         isLiteMode = prefs.getBoolean("lite_mode", false)
+        isWarmTint = prefs.getBoolean("warm_tint", false)
         isAppLockEnabled = prefs.getBoolean("app_lock", false)
         isAdBlockEnabled = prefs.getBoolean("ad_block", true)
         isDiscoverEnabled = prefs.getBoolean("discover_enabled", true)
@@ -335,11 +343,11 @@ class MainActivity : AppCompatActivity() {
         llTopBar = findViewById(R.id.llTopBar); llUrlPill = findViewById(R.id.llUrlPill)
         ivSecurity = findViewById(R.id.ivSecurity); etUrl = findViewById(R.id.etUrl)
         btnClearUrl = findViewById(R.id.btnClearUrl); btnQr = findViewById(R.id.btnQr)
-        btnVoice = findViewById(R.id.btnVoice); btnRefresh = findViewById(R.id.btnRefresh)
+        btnVoice = findViewById(R.id.btnVoice)
         llFindBar = findViewById(R.id.llFindBar); etFindQuery = findViewById(R.id.etFindQuery)
         tvFindCount = findViewById(R.id.tvFindCount); btnFindPrev = findViewById(R.id.btnFindPrev)
         btnFindNext = findViewById(R.id.btnFindNext); btnFindClose = findViewById(R.id.btnFindClose)
-        progressBar = findViewById(R.id.progressBar); webContainer = findViewById(R.id.webContainer)
+        progressBar = findViewById(R.id.progressBar); webAreaFrame = findViewById(R.id.webAreaFrame); swipeRefresh = findViewById(R.id.swipeRefresh); warmTintOverlay = findViewById(R.id.warmTintOverlay); webContainer = findViewById(R.id.webContainer)
         lvSuggestions = findViewById(R.id.lvSuggestions); btnScrollTop = findViewById(R.id.btnScrollTop)
         llBottomOuter = findViewById(R.id.llBottomOuter); llBottomDock = findViewById(R.id.llBottomDock)
         btnBack = findViewById(R.id.btnBack); btnForward = findViewById(R.id.btnForward)
@@ -440,10 +448,20 @@ class MainActivity : AppCompatActivity() {
             }
         }
         btnForward.setOnClickListener { animateTap(it); getCurrentWebView()?.let { wv -> if (wv.canGoForward()) wv.goForward() } }
-        btnRefresh.setOnClickListener {
-            animateTap(it); val wv = getCurrentWebView() ?: return@setOnClickListener
-            if (wv in loadingTabs) { wv.stopLoading(); loadingTabs.remove(wv); updateNavButtons() }
-            else if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv) else wv.reload()
+        swipeRefresh.setOnChildScrollUpCallback { _, _ ->
+            val wv = getCurrentWebView()
+            customView != null || popupWebView != null || etUrl.hasFocus() || (wv != null && wv.canScrollVertically(-1))
+        }
+        swipeRefresh.setOnRefreshListener {
+            val wv = getCurrentWebView()
+            if (wv == null) { swipeRefresh.isRefreshing = false; return@setOnRefreshListener }
+            if (wv.url?.startsWith(HOME_URL) == true) {
+                loadHomePage(wv)
+                swipeRefresh.postDelayed({ swipeRefresh.isRefreshing = false }, 550)
+            } else {
+                wv.reload()
+                swipeRefresh.postDelayed({ swipeRefresh.isRefreshing = false }, 5000)
+            }
         }
         btnNewTab.setOnClickListener { animateTap(ivNewTab); createNewTab(HOME_URL) }
         btnTabs.setOnClickListener { animateTap(tvTabCount); showTabsDialog() }
@@ -1123,6 +1141,13 @@ class MainActivity : AppCompatActivity() {
         shape = GradientDrawable.RECTANGLE; cornerRadius = dp(radiusDp); setColor(Color.parseColor(fillHex))
         if (strokeHex != null) setStroke(dp(strokeDp).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
     }
+    private fun topSheetBg(fillHex: String, topRadiusDp: Float, strokeHex: String? = null, strokeDp: Float = 1f) = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        val r = dp(topRadiusDp)
+        cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        setColor(Color.parseColor(fillHex))
+        if (strokeHex != null) setStroke(dp(strokeDp).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+    }
     private fun gradientBg(startHex: String, endHex: String, radiusDp: Float, strokeHex: String? = null, strokeDp: Float = 0f) = GradientDrawable(
         GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor(startHex), Color.parseColor(endHex))
     ).apply { cornerRadius = dp(radiusDp); if (strokeHex != null && strokeDp > 0f) setStroke(dp(strokeDp).toInt().coerceAtLeast(1), Color.parseColor(strokeHex)) }
@@ -1141,18 +1166,21 @@ class MainActivity : AppCompatActivity() {
         window.statusBarColor = bgColor; window.navigationBarColor = bgColor
         updateSystemBarsMode()
         rootLayout.setBackgroundColor(bgColor); llTopBar.setBackgroundColor(bgColor); llBottomOuter.setBackgroundColor(bgColor)
-        llUrlPill.elevation = dp(4f); llBottomDock.elevation = dp(12f); llUrlPill.background = roundedBg(cSurface(), 24f, if (etUrl.hasFocus()) accVisible() else cCardStroke(), if (etUrl.hasFocus()) 1.8f else 1.2f); btnRefresh.background = roundedBg(cSurface(), 20f, cCardStroke(), 1f); lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
+        llUrlPill.elevation = dp(4f); llBottomDock.elevation = dp(12f); llUrlPill.background = roundedBg(cSurface(), 24f, if (etUrl.hasFocus()) accVisible() else cCardStroke(), if (etUrl.hasFocus()) 1.8f else 1.2f); lvSuggestions.background = roundedBg(cSurface(), 18f, cCardStroke(), 1.2f)
         llFindBar.background = roundedBg(cSurface(), 0f, cCardStroke(), 1f); etFindQuery.setTextColor(textColor); etFindQuery.setHintTextColor(secColor); tvFindCount.setTextColor(secColor)
         btnFindPrev.setTextColor(textColor); btnFindNext.setTextColor(textColor); btnFindClose.setColorFilter(textColor)
         llBottomDock.background = roundedBg(cSurface(), 26f, cCardStroke(), 1.2f); ivNewTab.background = gradientBg(accStart(), accEnd(), 14f)
         btnScrollTop.background = gradientBg(accStart(), accEnd(), 18f)
         tvTabCount.background = roundedBg(cSurface(), 6f, accVisible(), 1.8f); tvTabCount.setTextColor(Color.parseColor(accVisible()))
         etUrl.setTextColor(textColor); etUrl.setHintTextColor(secColor); btnQr.setColorFilter(Color.parseColor(accVisible())); btnVoice.setColorFilter(Color.parseColor(accVisible()))
-        btnBack.setColorFilter(mutedIconColor); btnForward.setColorFilter(mutedIconColor); btnRefresh.setColorFilter(mutedIconColor)
+        btnBack.setColorFilter(mutedIconColor); btnForward.setColorFilter(mutedIconColor)
         btnClearUrl.setColorFilter(textColor); btnHistory.setColorFilter(mutedIconColor); btnMenu.setColorFilter(mutedIconColor); ivNewTab.setColorFilter(Color.WHITE)
         val clip = ClipDrawable(gradientBg(accStart(), accEnd(), 2f), Gravity.START, ClipDrawable.HORIZONTAL)
         val ld = LayerDrawable(arrayOf(ColorDrawable(Color.TRANSPARENT), clip)); ld.setId(0, android.R.id.background); ld.setId(1, android.R.id.progress)
         progressBar.progressDrawable = ld
+        swipeRefresh.setColorSchemeColors(Color.parseColor(accStart()), Color.parseColor(accEnd()))
+        swipeRefresh.setProgressBackgroundColorSchemeColor(Color.parseColor(cSurface()))
+        warmTintOverlay.visibility = if (isWarmTint) View.VISIBLE else View.GONE
         updateNavButtons(); for (wv in tabs) { applyWebViewDarkAndDesktop(wv); if (wv.url?.startsWith(HOME_URL) == true) loadHomePage(wv) }
     }
 
@@ -1180,7 +1208,27 @@ class MainActivity : AppCompatActivity() {
         val isHttps = cur.startsWith("https://") && !cur.startsWith(HOME_URL)
         ivSecurity.setImageResource(if (isHttps) R.drawable.ic_lock else R.drawable.ic_globe)
         ivSecurity.setColorFilter(Color.parseColor(if (isHttps) "#10B981" else cTextSecondary()))
-        btnRefresh.setImageResource(if (wv != null && wv in loadingTabs) R.drawable.ic_close else R.drawable.ic_refresh)
+    }
+
+    private fun captureTabPreview(wv: WebView?) {
+        if (wv == null || wv.width <= 0 || wv.height <= 0) return
+        try {
+            val scale = 0.32f
+            val bw = (wv.width * scale).toInt().coerceIn(120, 420)
+            val bh = (wv.height * scale).toInt().coerceIn(160, 640)
+            val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bmp)
+            canvas.scale(bw.toFloat() / wv.width, bh.toFloat() / wv.height)
+            canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
+            wv.draw(canvas)
+            tabPreviews.put(wv, bmp)?.let { old -> if (!old.isRecycled) old.recycle() }
+        } catch (_: Exception) {}
+    }
+
+    private fun applyVideoSpeed(wv: WebView?, speed: Float) {
+        if (wv == null || wv.url?.startsWith(HOME_URL) == true) return
+        val js = "(function(){var s=$speed;window._tbVidSpd=s;function go(){document.querySelectorAll('video,audio').forEach(function(m){try{m.playbackRate=s;}catch(e){}});}go();if(!window._tbSpdInit){window._tbSpdInit=true;document.addEventListener('play',go,true);document.addEventListener('loadedmetadata',go,true);}})();"
+        wv.evaluateJavascript(js, null)
     }
     private fun setBarsVisible(show: Boolean, force: Boolean = false) {
         pendingBarShow = null
@@ -1869,7 +1917,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 return handleExternalSchemeOrIntent(view, targetUrl)
             }
-            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { super.onPageStarted(view, url, favicon); if (view != null) { loadingTabs.add(view); view.setBackgroundColor(if (url?.startsWith(HOME_URL) == true) Color.parseColor(cBgMain()) else Color.WHITE) }; if (view == getCurrentWebView()) { scrollDownAcc = 0; scrollUpAcc = 0; setBarsVisible(true, force = true); updateNavButtons() } }
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { super.onPageStarted(view, url, favicon); if (view != null) { loadingTabs.add(view); view.setBackgroundColor(if (url?.startsWith(HOME_URL) == true) Color.parseColor(cBgMain()) else Color.WHITE) }; if (view == getCurrentWebView()) { swipeRefresh.isRefreshing = false; scrollDownAcc = 0; scrollUpAcc = 0; setBarsVisible(true, force = true); updateNavButtons() } }
             override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                 super.onPageFinished(view, loadedUrl); if (view != null) loadingTabs.remove(view)
                 if (!loadedUrl.isNullOrEmpty() && loadedUrl != "about:blank") {
@@ -1877,19 +1925,21 @@ class MainActivity : AppCompatActivity() {
                     if (loadedUrl.startsWith(HOME_URL)) view?.clearHistory()
                     if (isDarkMode && !loadedUrl.startsWith(HOME_URL)) view?.evaluateJavascript("(function(){try{var b=document.body,h=document.documentElement;if(!b)return;var bc=getComputedStyle(b).backgroundColor,hc=getComputedStyle(h).backgroundColor,tc=getComputedStyle(b).color;function lum(s){var m=s&&s.match(/\\d+/g);if(!m||m.length<3)return -1;if(m.length>=4&&parseFloat(m[3])===0)return -1;return 0.299*m[0]+0.587*m[1]+0.114*m[2];}var bl=lum(bc);if(bl<0)bl=lum(hc);var tl=lum(tc);if(bl<0&&tl>160){h.style.backgroundColor='#121214';b.style.backgroundColor='#121214';}else if(bl>=0&&bl<70&&tl>=0&&tl<80){b.style.color='#E5E7EB';}}catch(e){}})();", null)
                     if (isDesktopMode && !loadedUrl.startsWith(HOME_URL)) view?.evaluateJavascript("(function(){var m=document.querySelector('meta[name=\"viewport\"]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.setAttribute('content','width=1280, initial-scale=0.35');})();", null)
-                    if (view == getCurrentWebView()) {
+                    if (view == getCurrentWebView()) { swipeRefresh.isRefreshing = false;
                         if (!etUrl.hasFocus()) { suppressSuggestChange = true; etUrl.setText(getDisplayUrl(loadedUrl)); suppressSuggestChange = false }
                         updateNavButtons()
                     }
                     if (!loadedUrl.startsWith(HOME_URL)) {
                         view?.evaluateJavascript("document.contentType") { ct -> if (ct?.contains("pdf", true) == true) openInlinePdf(loadedUrl, null, URLUtil.guessFileName(loadedUrl, null, "application/pdf")) }
                         if (view?.tag != loadedUrl) { view?.tag = loadedUrl; saveHistoryAndCloud(extractGoogleQuery(loadedUrl) ?: (view?.title?.ifBlank { loadedUrl } ?: loadedUrl), loadedUrl) }
+                        if (videoSpeed != 1.0f) applyVideoSpeed(view, videoSpeed)
+                        if (view == getCurrentWebView()) view?.postDelayed({ captureTabPreview(view) }, 220)
                     }
                 }
             }
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                 super.onReceivedError(view, request, error)
-                if (request?.isForMainFrame != true || view == null) return
+                if (request?.isForMainFrame != true || view == null) return; if (view == getCurrentWebView()) swipeRefresh.isRefreshing = false
                 val failedUrl = request.url?.toString() ?: return
                 if (failedUrl.startsWith(HOME_URL) || failedUrl == "about:blank") return
                 val errDesc = error?.description?.toString() ?: "Connection failed"
@@ -1976,7 +2026,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun switchToTab(index: Int) {
         closePopupWebView(); if (index !in tabs.indices) return
-        val prevIdx = currentTabIndex; currentTabIndex = index
+        val prevIdx = currentTabIndex
+        if (prevIdx in tabs.indices && prevIdx != index) captureTabPreview(tabs[prevIdx])
+        currentTabIndex = index
+        swipeRefresh.isRefreshing = false
         setBarsVisible(true, force = true)
         val slideOffset = if (prevIdx >= 0 && prevIdx != index) (if (index > prevIdx) dp(24f) else -dp(24f)) else 0f
         for (i in tabs.indices) {
@@ -2002,8 +2055,8 @@ class MainActivity : AppCompatActivity() {
         if (index !in tabs.indices) return
         val u = tabs[index].url ?: ""
         if (u.isNotEmpty() && !u.startsWith(HOME_URL) && u != "about:blank") { closedTabs.add(u); if (closedTabs.size > 15) closedTabs.removeAt(0) }
-        if (tabs.size <= 1) { loadHomePage(tabs[0]); switchToTab(0); return }
-        val wv = tabs.removeAt(index); loadingTabs.remove(wv); externalAppTabs.remove(wv); webContainer.removeView(wv); wv.destroy()
+        if (tabs.size <= 1) { tabPreviews.remove(tabs[0])?.recycle(); loadHomePage(tabs[0]); switchToTab(0); return }
+        val wv = tabs.removeAt(index); loadingTabs.remove(wv); externalAppTabs.remove(wv); tabPreviews.remove(wv)?.recycle(); webContainer.removeView(wv); wv.destroy()
         switchToTab(if (index >= tabs.size) tabs.size - 1 else index)
     }
 
@@ -2194,42 +2247,54 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showTabsDialog() {
+        getCurrentWebView()?.let { captureTabPreview(it) }
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt())
-            background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f)
+            setPadding(dp(16f).toInt(), dp(16f).toInt(), dp(16f).toInt(), dp(16f).toInt())
+            background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f)
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val tvTitle = TextView(this).apply {
-            text = "Open Tabs (${tabs.size})"; textSize = 18f; setTypeface(null, android.graphics.Typeface.BOLD)
+            text = "Tabs (${tabs.size})"; textSize = 17.5f; setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.parseColor(cTextPrimary()))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val btnReopen = TextView(this).apply {
-            text = "Reopen"; textSize = 12f; setTypeface(null, android.graphics.Typeface.BOLD)
+            text = "Reopen"; textSize = 11.5f; setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cPillMuted(), 10f)
-            setPadding(dp(10f).toInt(), dp(6f).toInt(), dp(10f).toInt(), dp(6f).toInt())
+            setPadding(dp(9f).toInt(), dp(6f).toInt(), dp(9f).toInt(), dp(6f).toInt())
             visibility = if (closedTabs.isNotEmpty()) View.VISIBLE else View.GONE
         }
+        val btnCloseAll = TextView(this).apply {
+            text = "Clear All"; textSize = 11.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor("#EF4444")); background = roundedBg(cPillMuted(), 10f)
+            setPadding(dp(9f).toInt(), dp(6f).toInt(), dp(9f).toInt(), dp(6f).toInt())
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f).toInt() }
+            visibility = if (tabs.size > 1) View.VISIBLE else View.GONE
+        }
         val btnNew = TextView(this).apply {
-            text = "+ New"; textSize = 12f; setTypeface(null, android.graphics.Typeface.BOLD)
+            text = "+ New"; textSize = 11.5f; setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.WHITE); background = gradientBg(accStart(), accEnd(), 10f)
-            setPadding(dp(12f).toInt(), dp(6f).toInt(), dp(12f).toInt(), dp(6f).toInt())
+            setPadding(dp(11f).toInt(), dp(6f).toInt(), dp(11f).toInt(), dp(6f).toInt())
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f).toInt() }
         }
-        header.addView(tvTitle); header.addView(btnReopen); header.addView(btnNew); root.addView(header)
+        header.addView(tvTitle); header.addView(btnReopen); header.addView(btnCloseAll); header.addView(btnNew); root.addView(header)
 
-        val lv = ListView(this).apply {
-            divider = null; dividerHeight = dp(8f).toInt()
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.52).toInt()).apply {
+        val gv = GridView(this).apply {
+            numColumns = 2
+            horizontalSpacing = dp(10f).toInt()
+            verticalSpacing = dp(10f).toInt()
+            stretchMode = GridView.STRETCH_COLUMN_WIDTH
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.56).toInt()).apply {
                 topMargin = dp(12f).toInt()
             }
         }
-        root.addView(lv)
+        root.addView(gv)
 
         lateinit var adapter: BaseAdapter
         adapter = object : BaseAdapter() {
@@ -2240,60 +2305,85 @@ class MainActivity : AppCompatActivity() {
                 val wv = tabs[pos]
                 val u = wv.url ?: HOME_URL
                 val isHome = u.startsWith(HOME_URL)
-                val title = if (isHome) "Home Page" else (wv.title?.ifBlank { getDisplayUrl(u) } ?: getDisplayUrl(u))
+                val title = if (isHome) "Start Page" else (wv.title?.ifBlank { getDisplayUrl(u) } ?: getDisplayUrl(u))
                 val isCurrent = pos == currentTabIndex
-                val row = LinearLayout(this@MainActivity).apply {
+
+                val card = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = roundedBg(cCard(), 16f, if (isCurrent) accStart() else cCardStroke(), if (isCurrent) 2.2f else 1.1f)
+                    setPadding(dp(8f).toInt(), dp(8f).toInt(), dp(8f).toInt(), dp(8f).toInt())
+                }
+                val topRow = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(12f).toInt(), dp(10f).toInt(), dp(12f).toInt(), dp(10f).toInt())
-                    background = roundedBg(cCard(), 14f, if (isCurrent) accStart() else cCardStroke(), if (isCurrent) 2f else 1f)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6f).toInt() }
                 }
                 val g = getAvatarGradient(u)
                 val badge = TextView(this@MainActivity).apply {
                     text = if (isHome) "H" else title.firstOrNull()?.uppercaseChar()?.toString() ?: "W"
-                    textSize = 14f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+                    textSize = 10.5f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
                     setTypeface(null, android.graphics.Typeface.BOLD)
-                    background = gradientBg(g.first, g.second, 10f)
-                    layoutParams = LinearLayout.LayoutParams(dp(36f).toInt(), dp(36f).toInt())
-                }
-                val col = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10f).toInt(); marginEnd = dp(8f).toInt() }
+                    background = gradientBg(g.first, g.second, 7f)
+                    layoutParams = LinearLayout.LayoutParams(dp(22f).toInt(), dp(22f).toInt())
                 }
                 val tvName = TextView(this@MainActivity).apply {
-                    text = title; textSize = 13.5f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                    text = title; textSize = 12f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
                     setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.parseColor(cTextPrimary()))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6f).toInt(); marginEnd = dp(4f).toInt() }
                 }
-                val tvSub = TextView(this@MainActivity).apply {
-                    text = if (isHome) "Start Page" else u; textSize = 11f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                    setTextColor(Color.parseColor(if (isCurrent) accStart() else cTextSecondary()))
-                }
-                col.addView(tvName); col.addView(tvSub)
                 val btnCloseTab = TextView(this@MainActivity).apply {
-                    text = "✕"; textSize = 13f; gravity = Gravity.CENTER
-                    setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 14f)
-                    layoutParams = LinearLayout.LayoutParams(dp(28f).toInt(), dp(28f).toInt())
+                    text = "✕"; textSize = 11f; gravity = Gravity.CENTER
+                    setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 11f)
+                    layoutParams = LinearLayout.LayoutParams(dp(22f).toInt(), dp(22f).toInt())
                     setOnClickListener {
                         val wasSingleOrCurrent = tabs.size <= 1 || isCurrent
                         closeTab(pos)
                         if (wasSingleOrCurrent || tabs.size <= 1) { dialog.dismiss(); return@setOnClickListener }
-                        tvTitle.text = "Open Tabs (${tabs.size})"
+                        tvTitle.text = "Tabs (${tabs.size})"
                         btnReopen.visibility = if (closedTabs.isNotEmpty()) View.VISIBLE else View.GONE
+                        btnCloseAll.visibility = if (tabs.size > 1) View.VISIBLE else View.GONE
                         adapter.notifyDataSetChanged()
                     }
                 }
-                row.addView(badge); row.addView(col); row.addView(btnCloseTab)
-                row.setOnClickListener { switchToTab(pos); dialog.dismiss() }
-                return row
+                topRow.addView(badge); topRow.addView(tvName); topRow.addView(btnCloseTab)
+                card.addView(topRow)
+
+                val previewFrame = FrameLayout(this@MainActivity).apply {
+                    background = roundedBg(cBgMain(), 11f, cCardStroke(), 0.8f)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(126f).toInt())
+                }
+                val bmp = tabPreviews[wv]
+                if (bmp != null && !bmp.isRecycled) {
+                    previewFrame.addView(ImageView(this@MainActivity).apply {
+                        setImageBitmap(bmp); scaleType = ImageView.ScaleType.CENTER_CROP
+                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    })
+                } else {
+                    previewFrame.addView(TextView(this@MainActivity).apply {
+                        text = if (isHome) "Start Page" else getDisplayUrl(u)
+                        textSize = 11.5f; gravity = Gravity.CENTER; setTextColor(Color.parseColor(cTextSecondary()))
+                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    })
+                }
+                card.addView(previewFrame)
+                card.setOnClickListener { switchToTab(pos); dialog.dismiss() }
+                return card
             }
         }
-        lv.adapter = adapter
+        gv.adapter = adapter
         btnReopen.setOnClickListener {
             if (closedTabs.isNotEmpty()) { createNewTab(closedTabs.removeAt(closedTabs.lastIndex)); dialog.dismiss() }
+        }
+        btnCloseAll.setOnClickListener {
+            while (tabs.size > 1) {
+                val wv = tabs.removeAt(tabs.lastIndex)
+                loadingTabs.remove(wv); externalAppTabs.remove(wv); tabPreviews.remove(wv)?.recycle(); webContainer.removeView(wv); wv.destroy()
+            }
+            tabPreviews.remove(tabs[0])?.recycle(); loadHomePage(tabs[0]); switchToTab(0); dialog.dismiss()
         }
         btnNew.setOnClickListener { createNewTab(HOME_URL); dialog.dismiss() }
 
         dialog.setContentView(root)
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
         animateDialogEntry(root); dialog.show()
     }
 
@@ -2527,73 +2617,78 @@ class MainActivity : AppCompatActivity() {
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setDimAmount(0.56f)
+        dialog.window?.setDimAmount(0.60f)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16f).toInt(), dp(10f).toInt(), dp(16f).toInt(), dp(16f).toInt())
-            background = roundedBg(cBgMain(), 26f, cCardStroke(), 1.2f)
+            setPadding(dp(16f).toInt(), dp(10f).toInt(), dp(16f).toInt(), dp(20f).toInt())
+            background = topSheetBg(cBgMain(), 28f, cCardStroke(), 1.2f)
         }
 
         root.addView(View(this).apply {
             background = roundedBg(cCardStroke(), 99f)
-            layoutParams = LinearLayout.LayoutParams(dp(40f).toInt(), dp(4f).toInt()).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(10f).toInt() }
+            layoutParams = LinearLayout.LayoutParams(dp(44f).toInt(), dp(4.5f).toInt()).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12f).toInt() }
         })
 
-        val verName = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "5.8" } catch (_: Exception) { "5.8" }
-        val hdr = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
-        }
-        hdr.addView(View(this).apply {
-            background = gradientBg(accStart(), accEnd(), 5f)
-            layoutParams = LinearLayout.LayoutParams(dp(10f).toInt(), dp(10f).toInt()).apply { marginEnd = dp(8f).toInt() }
-        })
-        hdr.addView(TextView(this).apply {
-            text = "Quick Controls"; textSize = 16.5f; setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        hdr.addView(TextView(this).apply {
-            text = "v$verName"; textSize = 10.5f; setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Color.parseColor(accVisible())); background = roundedBg(cPillMuted(), 9f)
-            setPadding(dp(8f).toInt(), dp(4f).toInt(), dp(8f).toInt(), dp(4f).toInt())
-        })
-        hdr.addView(TextView(this).apply {
-            text = "✕"; textSize = 14f; gravity = Gravity.CENTER
-            setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 14f)
-            layoutParams = LinearLayout.LayoutParams(dp(28f).toInt(), dp(28f).toInt()).apply { marginStart = dp(8f).toInt() }
-            setOnClickListener { dialog.dismiss() }
-        })
-        root.addView(hdr)
-
-        val curUrl = getCurrentWebView()?.url ?: ""
+        val curWv = getCurrentWebView()
+        val curUrl = curWv?.url ?: ""
         val isRealPage = curUrl.isNotEmpty() && !curUrl.startsWith(HOME_URL) && curUrl != "about:blank"
         val isBm = isRealPage && dbHelper.isBookmarked(curUrl)
+
+        val hdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14f).toInt() }
+        }
+        val dot = View(this).apply {
+            background = gradientBg(accStart(), accEnd(), 6f)
+            layoutParams = LinearLayout.LayoutParams(dp(11f).toInt(), dp(11f).toInt()).apply { marginEnd = dp(9f).toInt() }
+        }
+        val hdrTxt = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addView(TextView(this@MainActivity).apply {
+                text = if (isRealPage) getDisplayUrl(curUrl).ifBlank { "Quick Controls" } else "Tasadduque's Browser"
+                textSize = 15.5f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.parseColor(cTextPrimary()))
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "🛡 ${blockedAdsCount.get()} Ads Blocked  •  ${if (isAdBlockEnabled) "Shield Active" else "Shield Paused"}"
+                textSize = 11f; setTextColor(Color.parseColor(if (isAdBlockEnabled) "#10B981" else cTextSecondary()))
+            })
+        }
+        val btnCls = TextView(this).apply {
+            text = "✕"; textSize = 14f; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 15f)
+            layoutParams = LinearLayout.LayoutParams(dp(30f).toInt(), dp(30f).toInt())
+            setOnClickListener { dialog.dismiss() }
+        }
+        hdr.addView(dot); hdr.addView(hdrTxt); hdr.addView(btnCls)
+        root.addView(hdr)
 
         val topStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
         }
-        fun addQuickTile(iconTxt: String, label: String, active: Boolean = false, iconRes: Int? = null, onTap: () -> Unit) {
+        fun addQuickTile(iconTxt: String, label: String, tintHex: String, active: Boolean = false, iconRes: Int? = null, onTap: () -> Unit) {
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                setPadding(dp(4f).toInt(), dp(9f).toInt(), dp(4f).toInt(), dp(9f).toInt())
+                setPadding(dp(2f).toInt(), dp(9f).toInt(), dp(2f).toInt(), dp(9f).toInt())
                 background = roundedBg(cCard(), 16f, if (active) accStart() else cCardStroke(), if (active) 1.5f else 1f)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3f).toInt(); marginEnd = dp(3f).toInt() }
             }
             val badgeBg = FrameLayout(this).apply {
-                background = if (active) gradientBg(accStart(), accEnd(), 12f) else roundedBg(cPillMuted(), 12f)
-                layoutParams = LinearLayout.LayoutParams(dp(34f).toInt(), dp(34f).toInt()).apply { bottomMargin = dp(4f).toInt() }
+                background = if (active) gradientBg(accStart(), accEnd(), 14f) else roundedBg(cPillMuted(), 14f)
+                layoutParams = LinearLayout.LayoutParams(dp(36f).toInt(), dp(36f).toInt()).apply { bottomMargin = dp(4f).toInt() }
             }
             if (iconRes != null) {
                 badgeBg.addView(ImageView(this).apply {
-                    setImageResource(iconRes); setColorFilter(if (active) Color.WHITE else Color.parseColor(cTextPrimary()))
+                    setImageResource(iconRes); setColorFilter(if (active) Color.WHITE else Color.parseColor(tintHex))
                     layoutParams = FrameLayout.LayoutParams(dp(18f).toInt(), dp(18f).toInt(), Gravity.CENTER)
                 })
             } else {
                 badgeBg.addView(TextView(this).apply {
                     text = iconTxt; textSize = 15f; gravity = Gravity.CENTER
-                    setTextColor(if (active) Color.WHITE else Color.parseColor(cTextPrimary()))
+                    setTextColor(if (active) Color.WHITE else Color.parseColor(tintHex))
                     layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 })
             }
@@ -2607,32 +2702,100 @@ class MainActivity : AppCompatActivity() {
             topStrip.addView(tile)
         }
 
-        addQuickTile(if (isBm) "★" else "☆", if (isBm) "Saved" else "Bookmark", isBm) { toggleBookmarkForCurrentPage(); dialog.dismiss() }
-        addQuickTile("⬇", "Downloads") { dialog.dismiss(); showDownloadsDialog() }
-        addQuickTile("✎", "Notes") { dialog.dismiss(); showNotesDialog() }
-        addQuickTile("", "Share", false, R.drawable.ic_share) {
+        addQuickTile(if (isBm) "★" else "☆", if (isBm) "Saved" else "Save", "#F59E0B", isBm) { toggleBookmarkForCurrentPage(); dialog.dismiss() }
+        addQuickTile("⬇", "Downloads", "#3B82F6") { dialog.dismiss(); showDownloadsDialog() }
+        addQuickTile("✎", "Notes", "#10B981") { dialog.dismiss(); showNotesDialog() }
+        addQuickTile("", "Share", "#8B5CF6", false, R.drawable.ic_share) {
             dialog.dismiss()
             if (isRealPage) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, curUrl) }, "Share URL"))
             else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
         }
-        addQuickTile("⎙", "PDF") { dialog.dismiss(); printCurrentPage() }
+        addQuickTile("⎙", "PDF", "#EF4444") { dialog.dismiss(); printCurrentPage() }
         root.addView(topStrip)
 
-        fun makeGridCell(iconTxt: String, label: String, badgeText: String? = null, active: Boolean = false, onClick: () -> Unit): LinearLayout {
+        val mediaCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f).toInt(), dp(11f).toInt(), dp(12f).toInt(), dp(11f).toInt())
+            background = roundedBg(cCard(), 18f, cCardStroke(), 1f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f).toInt() }
+        }
+        val spdTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        spdTop.addView(TextView(this).apply {
+            text = "▶  Video Speed"; textSize = 12.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val tvSpdVal = TextView(this).apply {
+            text = "${if (videoSpeed == 1f || videoSpeed == 2f) videoSpeed.toInt().toString() else videoSpeed.toString()}x"
+            textSize = 11f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(accVisible()))
+        }
+        spdTop.addView(tvSpdVal); mediaCard.addView(spdTop)
+
+        val speeds = floatArrayOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f)
+        val spdRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f).toInt(); bottomMargin = dp(10f).toInt() }
+        }
+        val spdBtns = mutableListOf<TextView>()
+        fun refreshSpeedButtons() {
+            tvSpdVal.text = "${if (videoSpeed == 1f || videoSpeed == 2f) videoSpeed.toInt().toString() else videoSpeed.toString()}x"
+            spdBtns.forEachIndexed { idx, b ->
+                val sel = abs(speeds[idx] - videoSpeed) < 0.05f
+                b.background = if (sel) gradientBg(accStart(), accEnd(), 9f) else roundedBg(cPillMuted(), 9f)
+                b.setTextColor(if (sel) Color.WHITE else Color.parseColor(cTextPrimary()))
+            }
+        }
+        speeds.forEachIndexed { idx, spd ->
+            val lbl = if (spd == 1f || spd == 2f) "${spd.toInt()}x" else "${spd}x"
+            val b = TextView(this).apply {
+                text = lbl; textSize = 11f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(0, dp(6f).toInt(), 0, dp(6f).toInt())
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx > 0) marginStart = dp(4f).toInt()
+                }
+                setOnClickListener {
+                    videoSpeed = spd; refreshSpeedButtons(); applyVideoSpeed(curWv, spd)
+                    Toast.makeText(this@MainActivity, "Video speed: $lbl", Toast.LENGTH_SHORT).show()
+                }
+            }
+            spdBtns.add(b); spdRow.addView(b)
+        }
+        refreshSpeedButtons(); mediaCard.addView(spdRow)
+
+        mediaCard.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor(cCardStroke()))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { bottomMargin = dp(9f).toInt() }
+        })
+        val warmRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        warmRow.addView(TextView(this).apply {
+            text = "🌙  Eye-Comfort Warm Tint"; textSize = 12.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        warmRow.addView(makeSliderSwitch(isWarmTint))
+        warmRow.setOnClickListener {
+            isWarmTint = !isWarmTint
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("warm_tint", isWarmTint).apply()
+            warmTintOverlay.visibility = if (isWarmTint) View.VISIBLE else View.GONE
+            dialog.dismiss()
+            Toast.makeText(this, if (isWarmTint) "Eye-Comfort Warm Tint ON" else "Warm Tint OFF", Toast.LENGTH_SHORT).show()
+        }
+        mediaCard.addView(warmRow); root.addView(mediaCard)
+
+        fun makeGridCell(iconTxt: String, label: String, tintHex: String, badgeText: String? = null, active: Boolean = false, onClick: () -> Unit): LinearLayout {
             return LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12f).toInt(), dp(11f).toInt(), dp(11f).toInt(), dp(11f).toInt())
+                setPadding(dp(11f).toInt(), dp(10f).toInt(), dp(10f).toInt(), dp(10f).toInt())
                 background = roundedBg(cCard(), 15f, if (active) accStart() else cCardStroke(), if (active) 1.4f else 1f)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3f).toInt(); marginEnd = dp(3f).toInt() }
                 addView(TextView(this@MainActivity).apply {
-                    text = iconTxt; textSize = 14f; gravity = Gravity.CENTER
-                    setTextColor(Color.parseColor(if (active) accVisible() else cTextPrimary()))
-                    layoutParams = LinearLayout.LayoutParams(dp(22f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f).toInt() }
+                    text = iconTxt; textSize = 13.5f; gravity = Gravity.CENTER
+                    setTextColor(Color.parseColor(if (active) accVisible() else tintHex))
+                    background = roundedBg(cPillMuted(), 9f)
+                    layoutParams = LinearLayout.LayoutParams(dp(28f).toInt(), dp(28f).toInt()).apply { marginEnd = dp(8f).toInt() }
                 })
                 addView(TextView(this@MainActivity).apply {
                     text = label; textSize = 12.5f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                    setTypeface(null, android.graphics.Typeface.BOLD)
-                    setTextColor(Color.parseColor(cTextPrimary()))
+                    setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.parseColor(cTextPrimary()))
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 if (!badgeText.isNullOrEmpty()) {
@@ -2646,7 +2809,6 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { onClick() }
             }
         }
-
         fun addGridRow(c1: LinearLayout, c2: LinearLayout) {
             root.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -2656,42 +2818,42 @@ class MainActivity : AppCompatActivity() {
         }
 
         addGridRow(
-            makeGridCell("+", "New Tab") { dialog.dismiss(); createNewTab(HOME_URL) },
-            makeGridCell("📑", "Bookmarks", "${dbHelper.getAllBookmarks().size}") { dialog.dismiss(); showBookmarksDialog() }
+            makeGridCell("+", "New Tab", accVisible()) { dialog.dismiss(); createNewTab(HOME_URL) },
+            makeGridCell("📑", "Bookmarks", "#F59E0B", "${dbHelper.getAllBookmarks().size}") { dialog.dismiss(); showBookmarksDialog() }
         )
         addGridRow(
-            makeGridCell("🔍", "Find in Page") {
+            makeGridCell("🔍", "Find in Page", "#3B82F6") {
                 dialog.dismiss()
                 if (isRealPage) {
                     setBarsVisible(true, force = true); llFindBar.animate().cancel(); llFindBar.alpha = 0f; llFindBar.visibility = View.VISIBLE; llFindBar.animate().alpha(1f).setDuration(150).start(); etFindQuery.requestFocus()
                     (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(etFindQuery, InputMethodManager.SHOW_IMPLICIT)
                 } else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
             },
-            makeGridCell("🌐", "Translate") {
+            makeGridCell("🌐", "Translate", "#10B981") {
                 dialog.dismiss()
                 if (isRealPage) showTranslateDialog(curUrl) else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
             }
         )
         addGridRow(
-            makeGridCell("📲", "Page QR") {
+            makeGridCell("📲", "Page QR", "#8B5CF6") {
                 dialog.dismiss()
                 if (isRealPage) showPageQrDialog(curUrl) else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
             },
-            makeGridCell("📺", "Floating PiP") {
+            makeGridCell("📺", "Floating PiP", "#EC4899") {
                 dialog.dismiss()
                 if (isRealPage) enterPipMode() else Toast.makeText(this, "Open a video page first", Toast.LENGTH_SHORT).show()
             }
         )
         val themeLbl = when (themeMode) { 2 -> "AMOLED"; 1 -> "Dark"; else -> "Light" }
         addGridRow(
-            makeGridCell("🖥", "Desktop", if (isDesktopMode) "ON" else "OFF", isDesktopMode) {
+            makeGridCell("🖥", "Desktop", "#0EA5E9", if (isDesktopMode) "ON" else "OFF", isDesktopMode) {
                 isDesktopMode = !isDesktopMode
                 for (wv in tabs) applyWebViewDarkAndDesktop(wv)
                 val cur = getCurrentWebView(); val u = cur?.url ?: ""
                 if (u.isNotEmpty() && !u.startsWith(HOME_URL)) cur?.loadUrl(toDesktopOrMobileUrl(u, isDesktopMode))
                 dialog.dismiss()
             },
-            makeGridCell(if (isDarkMode) "☀" else "🌙", "Theme", themeLbl, isDarkMode) {
+            makeGridCell(if (isDarkMode) "☀" else "🌙", "Theme", "#F59E0B", themeLbl, isDarkMode) {
                 themeMode = (themeMode + 1) % 3; isDarkMode = themeMode > 0
                 getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("theme_mode", themeMode).putBoolean("dark_mode_v2", isDarkMode).apply()
                 AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
@@ -2699,30 +2861,60 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        root.addView(LinearLayout(this).apply {
+        val footRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3f).toInt() }
+        }
+        val zoomPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6f).toInt(), dp(6f).toInt(), dp(6f).toInt(), dp(6f).toInt())
+            background = roundedBg(cCard(), 15f, cCardStroke(), 1f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8f).toInt() }
+        }
+        val tvZ = TextView(this).apply {
+            text = "$textZoomPercent%"; textSize = 11.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); setPadding(dp(8f).toInt(), 0, dp(8f).toInt(), 0)
+        }
+        fun setZoom(nz: Int) {
+            textZoomPercent = nz.coerceIn(75, 160); tvZ.text = "$textZoomPercent%"
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("text_zoom", textZoomPercent).apply()
+            for (wv in tabs) wv.settings.textZoom = textZoomPercent
+        }
+        zoomPill.addView(TextView(this).apply {
+            text = "A−"; textSize = 11.5f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cPillMuted(), 10f)
+            setPadding(dp(9f).toInt(), dp(5f).toInt(), dp(9f).toInt(), dp(5f).toInt())
+            setOnClickListener { setZoom(textZoomPercent - 10) }
+        })
+        zoomPill.addView(tvZ)
+        zoomPill.addView(TextView(this).apply {
+            text = "A+"; textSize = 11.5f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cPillMuted(), 10f)
+            setPadding(dp(9f).toInt(), dp(5f).toInt(), dp(9f).toInt(), dp(5f).toInt())
+            setOnClickListener { setZoom(textZoomPercent + 10) }
+        })
+
+        val btnSettings = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
             setPadding(dp(14f).toInt(), dp(12f).toInt(), dp(14f).toInt(), dp(12f).toInt())
             background = gradientBg(accStart(), accEnd(), 15f)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2f).toInt() }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(this@MainActivity).apply {
-                text = "⚙"; textSize = 15f; setTextColor(Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(dp(24f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f).toInt() }
+                text = "⚙  Settings"; textSize = 13.5f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.WHITE)
             })
-            addView(TextView(this@MainActivity).apply {
-                text = "All Settings & Customization"; textSize = 13.5f; setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(Color.WHITE); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            addView(TextView(this@MainActivity).apply { text = "›"; textSize = 16f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.WHITE) })
             setOnClickListener { dialog.dismiss(); showSettingsDialog() }
-        })
+        }
+        footRow.addView(zoomPill); footRow.addView(btnSettings); root.addView(footRow)
 
         dialog.setContentView(root)
         dialog.window?.apply {
             setGravity(Gravity.BOTTOM)
-            setLayout((resources.displayMetrics.widthPixels * 0.95).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
-            attributes = attributes.apply { y = dp(10f).toInt() }
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        animateSheetEntry(root); dialog.show()
+        root.animate().cancel()
+        root.alpha = 0f; root.translationY = dp(240f)
+        root.animate().alpha(1f).translationY(0f).setDuration(240).setInterpolator(DecelerateInterpolator()).start()
+        dialog.show()
     }
 
     private fun showCustomColorDialog(onPicked: () -> Unit) {
@@ -3772,7 +3964,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showClipboardPill(clipUrl: String) {
-        val parent = webContainer.parent as? FrameLayout ?: return
+        val parent = webAreaFrame
         clipBannerView?.let { parent.removeView(it) }
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; elevation = dp(10f)
@@ -3823,7 +4015,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         suggestExecutor.shutdownNow()
-        tabs.forEach { it.destroy() }; tabs.clear()
+        tabPreviews.values.forEach { if (!it.isRecycled) it.recycle() }; tabPreviews.clear(); tabs.forEach { it.destroy() }; tabs.clear()
         super.onDestroy()
     }
 }

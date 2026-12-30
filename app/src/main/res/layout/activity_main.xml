@@ -35,8 +35,6 @@
                 <ImageButton android:id="@+id/btnQr" android:layout_width="30dp" android:layout_height="30dp" android:background="?attr/selectableItemBackgroundBorderless" android:padding="4dp" android:src="@drawable/ic_qr" />
                 <ImageButton android:id="@+id/btnVoice" android:layout_width="30dp" android:layout_height="30dp" android:background="?attr/selectableItemBackgroundBorderless" android:padding="4dp" android:src="@drawable/ic_mic" />
             </LinearLayout>
-
-            <ImageButton android:id="@+id/btnRefresh" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginStart="8dp" android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/ic_refresh" />
         </LinearLayout>
 
         <LinearLayout android:id="@+id/llFindBar" android:layout_width="match_parent" android:layout_height="44dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp" android:visibility="gone">
@@ -47,8 +45,14 @@
             <ImageButton android:id="@+id/btnFindClose" android:layout_width="30dp" android:layout_height="30dp" android:background="?attr/selectableItemBackgroundBorderless" android:padding="6dp" android:src="@drawable/ic_close" />
         </LinearLayout>
 
-        <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
-            <FrameLayout android:id="@+id/webContainer" android:layout_width="match_parent" android:layout_height="match_parent" />
+        <FrameLayout android:id="@+id/webAreaFrame" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+                android:id="@+id/swipeRefresh"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
+                <FrameLayout android:id="@+id/webContainer" android:layout_width="match_parent" android:layout_height="match_parent" />
+            </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+            <View android:id="@+id/warmTintOverlay" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#2EFF8C00" android:clickable="false" android:focusable="false" android:elevation="2dp" android:visibility="gone" />
             <ProgressBar android:id="@+id/progressBar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="3dp" android:layout_gravity="top" android:elevation="8dp" android:max="100" android:visibility="gone" />
             <ListView android:id="@+id/lvSuggestions" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top" android:layout_marginHorizontal="12dp" android:layout_marginTop="2dp" android:divider="@android:color/transparent" android:dividerHeight="1dp" android:elevation="10dp" android:visibility="gone" />
             <TextView android:id="@+id/btnScrollTop" android:layout_width="38dp" android:layout_height="38dp" android:layout_gravity="bottom|end" android:layout_margin="14dp" android:clickable="true" android:elevation="6dp" android:focusable="true" android:gravity="center" android:text="↑" android:textColor="#FFFFFF" android:textSize="17sp" android:textStyle="bold" android:visibility="gone" />
