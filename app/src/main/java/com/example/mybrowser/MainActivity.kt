@@ -80,6 +80,7 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -270,7 +271,7 @@ class MainActivity : AppCompatActivity() {
 
     private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
         val raw = result.contents?.trim()
-        if (!raw.isNullOrEmpty()) { lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl); loadUrlOrSearch(raw) }
+        if (!raw.isNullOrEmpty()) handleScannedCode(raw)
     }
     private val qrPhotoLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) decodeQrFromPhotoUri(uri)
@@ -543,6 +544,73 @@ class MainActivity : AppCompatActivity() {
         btnQr.visibility = if (showClear) View.GONE else View.VISIBLE
         btnVoice.visibility = if (showClear) View.GONE else View.VISIBLE
     }
+    private fun handleScannedCode(raw: String) {
+        lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl)
+        val low = raw.lowercase()
+        if (low.startsWith("http://") || low.startsWith("https://")) {
+            loadUrlOrSearch(raw); return
+        }
+        if (low.startsWith("upi://") || low.startsWith("tel:") || low.startsWith("mailto:") || low.startsWith("geo:") || low.startsWith("intent://")) {
+            handleExternalSchemeOrIntent(getCurrentWebView(), raw); return
+        }
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt(), dp(16f).toInt())
+            background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f)
+        }
+        val isWifi = raw.startsWith("WIFI:", true)
+        var titleTxt = "Scanned Result"
+        var bodyTxt = raw
+        var copyVal = raw
+        if (isWifi) {
+            titleTxt = "Wi-Fi Network Found"
+            val ssid = Regex("S:([^;]*)").find(raw)?.groupValues?.getOrNull(1) ?: ""
+            val pass = Regex("P:([^;]*)").find(raw)?.groupValues?.getOrNull(1) ?: ""
+            bodyTxt = "Network: $ssid" + if (pass.isNotEmpty()) "\nPassword: $pass" else "\n(Open Network)"
+            copyVal = if (pass.isNotEmpty()) pass else ssid
+        }
+        root.addView(TextView(this).apply {
+            text = titleTxt; textSize = 17f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f).toInt() }
+        })
+        root.addView(TextView(this).apply {
+            text = bodyTxt; textSize = 13.5f; setTextIsSelectable(true)
+            setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cCard(), 12f, cCardStroke(), 1f)
+            setPadding(dp(12f).toInt(), dp(10f).toInt(), dp(12f).toInt(), dp(10f).toInt())
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
+        })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnCopy = TextView(this).apply {
+            text = if (isWifi) "Copy Password" else "Copy"; textSize = 13f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cPillMuted(), 12f)
+            setPadding(0, dp(10f).toInt(), 0, dp(10f).toInt())
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6f).toInt() }
+            setOnClickListener {
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Scanned", copyVal))
+                Toast.makeText(this@MainActivity, "Copied!", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+        }
+        row.addView(btnCopy)
+        if (!isWifi) {
+            val btnSearch = TextView(this).apply {
+                text = "Search Web"; textSize = 13f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.WHITE); background = gradientBg(accStart(), accEnd(), 12f)
+                setPadding(0, dp(10f).toInt(), 0, dp(10f).toInt())
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6f).toInt() }
+                setOnClickListener { dialog.dismiss(); loadUrlOrSearch(raw) }
+            }
+            row.addView(btnSearch)
+        }
+        root.addView(row)
+        dialog.setContentView(root)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.88).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        animateDialogEntry(root); dialog.show()
+    }
+
     private fun showQrOptionsDialog() {
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -558,7 +626,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
         }
         hdr.addView(TextView(this).apply {
-            text = "Scan QR Code"; textSize = 17f; setTypeface(null, android.graphics.Typeface.BOLD)
+            text = "Camera & Scanner"; textSize = 17f; setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         hdr.addView(TextView(this).apply {
@@ -588,16 +656,20 @@ class MainActivity : AppCompatActivity() {
             root.addView(row)
         }
 
-        addOpt("Scan with Camera", "Point your camera at a QR code", true) {
+        addOpt("Scan QR, Barcode & UPI (Camera)", "QR codes, product barcodes, ISBN, Wi-Fi & UPI", true) {
             if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) launchQrScanner()
             else cameraPermForQr.launch(Manifest.permission.CAMERA)
         }
-        addOpt("Scan from Photo", "Pick a screenshot or image from Gallery", false) {
+        addOpt("Scan from Gallery Photo", "Decode QR or Barcode from a saved screenshot", false) {
             qrPhotoLauncher.launch("image/*")
+        }
+        addOpt("Search by Photo (Google Lens)", "Identify objects, products, or translate from photo", false) {
+            lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl)
+            loadUrlOrSearch("https://images.google.com/")
         }
 
         dialog.setContentView(root)
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.86).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.88).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
         animateDialogEntry(root); dialog.show()
     }
 
@@ -608,7 +680,7 @@ class MainActivity : AppCompatActivity() {
                 val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
                 val maxDim = maxOf(opts.outWidth, opts.outHeight).coerceAtLeast(1)
-                val decOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = (maxDim / 1200).coerceAtLeast(1) }
+                val decOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = (maxDim / 1400).coerceAtLeast(1) }
                 val bmp = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, decOpts) }
                 if (bmp != null) {
                     val w = bmp.width; val h = bmp.height
@@ -616,23 +688,31 @@ class MainActivity : AppCompatActivity() {
                     bmp.getPixels(pixels, 0, w, 0, 0, w, h)
                     bmp.recycle()
                     val source = RGBLuminanceSource(w, h, pixels)
-                    val bitmap = BinaryBitmap(HybridBinarizer(source))
                     val hints = mapOf(DecodeHintType.TRY_HARDER to true)
-                    decoded = MultiFormatReader().decode(bitmap, hints).text?.trim()
+                    val reader = MultiFormatReader()
+                    decoded = try {
+                        reader.decode(BinaryBitmap(HybridBinarizer(source)), hints).text?.trim()
+                    } catch (_: Exception) {
+                        reader.reset()
+                        reader.decode(BinaryBitmap(GlobalHistogramBinarizer(source)), hints).text?.trim()
+                    }
                 }
             } catch (_: Exception) {}
             runOnUiThread {
-                if (!decoded.isNullOrEmpty()) {
-                    lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl); loadUrlOrSearch(decoded!!)
-                } else {
-                    Toast.makeText(this@MainActivity, "No QR code found in this photo", Toast.LENGTH_SHORT).show()
-                }
+                if (!decoded.isNullOrEmpty()) handleScannedCode(decoded!!)
+                else Toast.makeText(this@MainActivity, "No QR or Barcode found in this photo", Toast.LENGTH_SHORT).show()
             }
         }.start()
     }
 
     private fun launchQrScanner() {
-        qrLauncher.launch(ScanOptions().apply { setDesiredBarcodeFormats(ScanOptions.QR_CODE); setPrompt("Place QR code inside the box"); setBeepEnabled(true); setOrientationLocked(false) })
+        qrLauncher.launch(ScanOptions().apply {
+            setDesiredBarcodeFormats(ScanOptions.ALL_CODE_TYPES)
+            setPrompt("Point at any QR or Barcode (Vol+ Flash)")
+            setBeepEnabled(true)
+            setOrientationLocked(false)
+        })
+    })
     }
     private fun isColorTooDark(hex: String): Boolean {
         return try {
