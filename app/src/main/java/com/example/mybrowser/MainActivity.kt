@@ -39,6 +39,7 @@ import android.text.Selection
 import android.text.TextWatcher
 import android.text.method.HideReturnsTransformationMethod
 import android.text.method.PasswordTransformationMethod
+import android.util.AttributeSet
 import android.util.Base64
 import android.util.LruCache
 import android.util.Patterns
@@ -52,6 +53,7 @@ import android.view.ScaleGestureDetector
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -74,6 +76,11 @@ import androidx.webkit.WebViewFeature
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import org.json.JSONArray
@@ -91,6 +98,39 @@ import java.net.URLEncoder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+
+class SmartSwipeRefreshLayout @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null
+) : SwipeRefreshLayout(context, attrs) {
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var startX = 0f
+    private var startY = 0f
+    private var declined = false
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                startX = ev.x; startY = ev.y; declined = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (declined) return false
+                val dx = kotlin.math.abs(ev.x - startX)
+                val dy = ev.y - startY
+                if (dx > touchSlop && dx > kotlin.math.abs(dy) * 0.75f) {
+                    declined = true
+                    return false
+                }
+                if (dy < -touchSlop) {
+                    declined = true
+                    return false
+                }
+                if (dy < touchSlop * 1.4f) return false
+            }
+        }
+        return super.onInterceptTouchEvent(ev)
+    }
+}
 
 class MainActivity : AppCompatActivity() {
 
@@ -139,7 +179,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnClearUrl: ImageButton
     private lateinit var btnQr: ImageButton
     private lateinit var btnVoice: ImageButton
-    private lateinit var swipeRefresh: SwipeRefreshLayout
+    private lateinit var swipeRefresh: SmartSwipeRefreshLayout
     private lateinit var webAreaFrame: FrameLayout
     private lateinit var warmTintOverlay: View
     private lateinit var llFindBar: LinearLayout
@@ -231,6 +271,9 @@ class MainActivity : AppCompatActivity() {
     private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
         val raw = result.contents?.trim()
         if (!raw.isNullOrEmpty()) { lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl); loadUrlOrSearch(raw) }
+    }
+    private val qrPhotoLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) decodeQrFromPhotoUri(uri)
     }
     private val cameraPermForQr = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) launchQrScanner() else Toast.makeText(this, "Camera permission is required for QR scan", Toast.LENGTH_SHORT).show()
@@ -419,7 +462,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
         btnClearUrl.setOnClickListener { etUrl.setText(""); etUrl.requestFocus(); updateSuggestions("") }
-        btnQr.setOnClickListener { animateTap(it); if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) launchQrScanner() else cameraPermForQr.launch(Manifest.permission.CAMERA) }
+        btnQr.setOnClickListener { animateTap(it); showQrOptionsDialog() }
         btnVoice.setOnClickListener {
             animateTap(it)
             try { voiceLauncher.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply { putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to search...") }) }
@@ -2617,127 +2660,193 @@ class MainActivity : AppCompatActivity() {
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setDimAmount(0.60f)
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16f).toInt(), dp(10f).toInt(), dp(16f).toInt(), dp(20f).toInt())
-            background = topSheetBg(cBgMain(), 28f, cCardStroke(), 1.2f)
-        }
-
-        root.addView(View(this).apply {
-            background = roundedBg(cCardStroke(), 99f)
-            layoutParams = LinearLayout.LayoutParams(dp(44f).toInt(), dp(4.5f).toInt()).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12f).toInt() }
-        })
+        dialog.window?.setDimAmount(0.55f)
 
         val curWv = getCurrentWebView()
         val curUrl = curWv?.url ?: ""
         val isRealPage = curUrl.isNotEmpty() && !curUrl.startsWith(HOME_URL) && curUrl != "about:blank"
         val isBm = isRealPage && dbHelper.isBookmarked(curUrl)
 
-        val hdr = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14f).toInt() }
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            background = topSheetBg(cBgMain(), 26f, cCardStroke(), 1f)
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        val dot = View(this).apply {
-            background = gradientBg(accStart(), accEnd(), 6f)
-            layoutParams = LinearLayout.LayoutParams(dp(11f).toInt(), dp(11f).toInt()).apply { marginEnd = dp(9f).toInt() }
-        }
-        val hdrTxt = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            addView(TextView(this@MainActivity).apply {
-                text = if (isRealPage) getDisplayUrl(curUrl).ifBlank { "Quick Controls" } else "Tasadduque's Browser"
-                textSize = 15.5f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.parseColor(cTextPrimary()))
-            })
-            addView(TextView(this@MainActivity).apply {
-                text = "🛡 ${blockedAdsCount.get()} Ads Blocked  •  ${if (isAdBlockEnabled) "Shield Active" else "Shield Paused"}"
-                textSize = 11f; setTextColor(Color.parseColor(if (isAdBlockEnabled) "#10B981" else cTextSecondary()))
-            })
+            setPadding(dp(18f).toInt(), dp(10f).toInt(), dp(18f).toInt(), dp(22f).toInt())
         }
-        val btnCls = TextView(this).apply {
-            text = "✕"; textSize = 14f; gravity = Gravity.CENTER
-            setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 15f)
-            layoutParams = LinearLayout.LayoutParams(dp(30f).toInt(), dp(30f).toInt())
-            setOnClickListener { dialog.dismiss() }
-        }
-        hdr.addView(dot); hdr.addView(hdrTxt); hdr.addView(btnCls)
-        root.addView(hdr)
+        scroll.addView(root)
 
-        val topStrip = LinearLayout(this).apply {
+        // Minimal Grab Pill
+        root.addView(View(this).apply {
+            background = roundedBg(cCardStroke(), 99f)
+            layoutParams = LinearLayout.LayoutParams(dp(38f).toInt(), dp(4f).toInt()).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(14f).toInt() }
+        })
+
+        // Top 4 Clean Circular Quick Actions
+        val circleStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(16f).toInt() }
         }
-        fun addQuickTile(iconTxt: String, label: String, tintHex: String, active: Boolean = false, iconRes: Int? = null, onTap: () -> Unit) {
-            val tile = LinearLayout(this).apply {
+        fun addCircleBtn(symbol: String, label: String, active: Boolean = false, iconRes: Int? = null, onTap: () -> Unit) {
+            val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                setPadding(dp(2f).toInt(), dp(9f).toInt(), dp(2f).toInt(), dp(9f).toInt())
-                background = roundedBg(cCard(), 16f, if (active) accStart() else cCardStroke(), if (active) 1.5f else 1f)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3f).toInt(); marginEnd = dp(3f).toInt() }
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
-            val badgeBg = FrameLayout(this).apply {
-                background = if (active) gradientBg(accStart(), accEnd(), 14f) else roundedBg(cPillMuted(), 14f)
-                layoutParams = LinearLayout.LayoutParams(dp(36f).toInt(), dp(36f).toInt()).apply { bottomMargin = dp(4f).toInt() }
+            val orb = FrameLayout(this).apply {
+                background = if (active) gradientBg(accStart(), accEnd(), 24f) else roundedBg(cCard(), 24f, cCardStroke(), 1.1f)
+                layoutParams = LinearLayout.LayoutParams(dp(48f).toInt(), dp(48f).toInt()).apply { bottomMargin = dp(6f).toInt() }
             }
             if (iconRes != null) {
-                badgeBg.addView(ImageView(this).apply {
-                    setImageResource(iconRes); setColorFilter(if (active) Color.WHITE else Color.parseColor(tintHex))
-                    layoutParams = FrameLayout.LayoutParams(dp(18f).toInt(), dp(18f).toInt(), Gravity.CENTER)
+                orb.addView(ImageView(this).apply {
+                    setImageResource(iconRes); setColorFilter(if (active) Color.WHITE else Color.parseColor(cTextPrimary()))
+                    layoutParams = FrameLayout.LayoutParams(dp(20f).toInt(), dp(20f).toInt(), Gravity.CENTER)
                 })
             } else {
-                badgeBg.addView(TextView(this).apply {
-                    text = iconTxt; textSize = 15f; gravity = Gravity.CENTER
-                    setTextColor(if (active) Color.WHITE else Color.parseColor(tintHex))
+                orb.addView(TextView(this).apply {
+                    text = symbol; textSize = 18f; gravity = Gravity.CENTER
+                    setTextColor(if (active) Color.WHITE else Color.parseColor(cTextPrimary()))
                     layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 })
             }
-            tile.addView(badgeBg)
-            tile.addView(TextView(this).apply {
-                text = label; textSize = 10f; gravity = Gravity.CENTER; maxLines = 1
+            col.addView(orb)
+            col.addView(TextView(this).apply {
+                text = label; textSize = 11f; gravity = Gravity.CENTER; maxLines = 1
                 setTypeface(null, android.graphics.Typeface.BOLD)
                 setTextColor(Color.parseColor(if (active) accVisible() else cTextSecondary()))
             })
-            tile.setOnClickListener { animateTap(it); onTap() }
-            topStrip.addView(tile)
+            col.setOnClickListener { animateTap(orb); onTap() }
+            circleStrip.addView(col)
         }
-
-        addQuickTile(if (isBm) "★" else "☆", if (isBm) "Saved" else "Save", "#F59E0B", isBm) { toggleBookmarkForCurrentPage(); dialog.dismiss() }
-        addQuickTile("⬇", "Downloads", "#3B82F6") { dialog.dismiss(); showDownloadsDialog() }
-        addQuickTile("✎", "Notes", "#10B981") { dialog.dismiss(); showNotesDialog() }
-        addQuickTile("", "Share", "#8B5CF6", false, R.drawable.ic_share) {
+        addCircleBtn(if (isBm) "★" else "☆", if (isBm) "Saved" else "Bookmark", isBm) { toggleBookmarkForCurrentPage(); dialog.dismiss() }
+        addCircleBtn("↓", "Downloads") { dialog.dismiss(); showDownloadsDialog() }
+        addCircleBtn("", "Share", false, R.drawable.ic_share) {
             dialog.dismiss()
             if (isRealPage) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, curUrl) }, "Share URL"))
             else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
         }
-        addQuickTile("⎙", "PDF", "#EF4444") { dialog.dismiss(); printCurrentPage() }
-        root.addView(topStrip)
+        addCircleBtn("⚙", "Settings", true) { dialog.dismiss(); showSettingsDialog() }
+        root.addView(circleStrip)
 
-        val mediaCard = LinearLayout(this).apply {
+        fun makeGroupCard(): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12f).toInt(), dp(11f).toInt(), dp(12f).toInt(), dp(11f).toInt())
             background = roundedBg(cCard(), 18f, cCardStroke(), 1f)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f).toInt() }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
+        }
+        fun addDiv(card: LinearLayout) {
+            card.addView(View(this).apply {
+                setBackgroundColor(Color.parseColor(cCardStroke()))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { leftMargin = dp(46f).toInt() }
+            })
+        }
+        fun addSheetRow(card: LinearLayout, glyph: String, title: String, badge: String? = null, toggle: Boolean? = null, hasDiv: Boolean = true, onClick: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14f).toInt(), dp(12f).toInt(), dp(14f).toInt(), dp(12f).toInt())
+            }
+            row.addView(TextView(this).apply {
+                text = glyph; textSize = 15f; gravity = Gravity.CENTER
+                setTextColor(Color.parseColor(accVisible()))
+                layoutParams = LinearLayout.LayoutParams(dp(24f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10f).toInt() }
+            })
+            row.addView(TextView(this).apply {
+                text = title; textSize = 14f; setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.parseColor(cTextPrimary()))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            if (toggle != null) {
+                row.addView(makeSliderSwitch(toggle))
+            } else if (!badge.isNullOrEmpty()) {
+                row.addView(TextView(this).apply {
+                    text = badge; textSize = 11f; setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 8f)
+                    setPadding(dp(9f).toInt(), dp(3f).toInt(), dp(9f).toInt(), dp(3f).toInt())
+                })
+            } else {
+                row.addView(TextView(this).apply {
+                    text = "›"; textSize = 17f; setTextColor(Color.parseColor(cTextSecondary()))
+                })
+            }
+            row.setOnClickListener { onClick() }
+            card.addView(row)
+            if (hasDiv) addDiv(card)
+        }
+
+        // Group 1: Tools & Pages
+        val card1 = makeGroupCard()
+        addSheetRow(card1, "+", "New Tab") { dialog.dismiss(); createNewTab(HOME_URL) }
+        addSheetRow(card1, "★", "Bookmarks", "${dbHelper.getAllBookmarks().size}") { dialog.dismiss(); showBookmarksDialog() }
+        addSheetRow(card1, "✎", "Quick Notes") { dialog.dismiss(); showNotesDialog() }
+        addSheetRow(card1, "⌕", "Find in Page") {
+            dialog.dismiss()
+            if (isRealPage) {
+                setBarsVisible(true, force = true); llFindBar.animate().cancel(); llFindBar.alpha = 0f; llFindBar.visibility = View.VISIBLE; llFindBar.animate().alpha(1f).setDuration(150).start(); etFindQuery.requestFocus()
+                (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(etFindQuery, InputMethodManager.SHOW_IMPLICIT)
+            } else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
+        }
+        addSheetRow(card1, "文", "Translate Page") {
+            dialog.dismiss()
+            if (isRealPage) showTranslateDialog(curUrl) else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
+        }
+        addSheetRow(card1, "⊞", "Page QR Code") {
+            dialog.dismiss()
+            if (isRealPage) showPageQrDialog(curUrl) else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
+        }
+        addSheetRow(card1, "⎙", "Save Page as PDF", null, null, false) { dialog.dismiss(); printCurrentPage() }
+        root.addView(card1)
+
+        // Group 2: Display & Media Controls
+        val card2 = makeGroupCard()
+        addSheetRow(card2, "▶", "Floating Video (PiP)") {
+            dialog.dismiss()
+            if (isRealPage) enterPipMode() else Toast.makeText(this, "Open a video page first", Toast.LENGTH_SHORT).show()
+        }
+        addSheetRow(card2, "▢", "Desktop Site", null, isDesktopMode) {
+            isDesktopMode = !isDesktopMode
+            for (wv in tabs) applyWebViewDarkAndDesktop(wv)
+            val cur = getCurrentWebView(); val u = cur?.url ?: ""
+            if (u.isNotEmpty() && !u.startsWith(HOME_URL)) cur?.loadUrl(toDesktopOrMobileUrl(u, isDesktopMode))
+            dialog.dismiss()
+        }
+        addSheetRow(card2, "◐", "Eye-Comfort Warm Tint", null, isWarmTint) {
+            isWarmTint = !isWarmTint
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("warm_tint", isWarmTint).apply()
+            warmTintOverlay.visibility = if (isWarmTint) View.VISIBLE else View.GONE
+            dialog.dismiss()
+            Toast.makeText(this, if (isWarmTint) "Warm Tint ON" else "Warm Tint OFF", Toast.LENGTH_SHORT).show()
+        }
+        val themeLbl = when (themeMode) { 2 -> "AMOLED"; 1 -> "Dark"; else -> "Light" }
+        addSheetRow(card2, "☀", "Theme Mode", themeLbl) {
+            themeMode = (themeMode + 1) % 3; isDarkMode = themeMode > 0
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("theme_mode", themeMode).putBoolean("dark_mode_v2", isDarkMode).apply()
+            AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
+            applyTheme(); dialog.dismiss()
+        }
+
+        // Video Speed compact row inside card2
+        val spdWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f).toInt(), dp(10f).toInt(), dp(14f).toInt(), dp(10f).toInt())
         }
         val spdTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         spdTop.addView(TextView(this).apply {
-            text = "▶  Video Speed"; textSize = 12.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+            text = "Video Speed"; textSize = 13f; setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         val tvSpdVal = TextView(this).apply {
             text = "${if (videoSpeed == 1f || videoSpeed == 2f) videoSpeed.toInt().toString() else videoSpeed.toString()}x"
-            textSize = 11f; setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Color.parseColor(accVisible()))
+            textSize = 11.5f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.parseColor(accVisible()))
         }
-        spdTop.addView(tvSpdVal); mediaCard.addView(spdTop)
+        spdTop.addView(tvSpdVal); spdWrap.addView(spdTop)
 
         val speeds = floatArrayOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f)
         val spdRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f).toInt(); bottomMargin = dp(10f).toInt() }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f).toInt() }
         }
         val spdBtns = mutableListOf<TextView>()
-        fun refreshSpeedButtons() {
+        fun refreshSpd() {
             tvSpdVal.text = "${if (videoSpeed == 1f || videoSpeed == 2f) videoSpeed.toInt().toString() else videoSpeed.toString()}x"
             spdBtns.forEachIndexed { idx, b ->
                 val sel = abs(speeds[idx] - videoSpeed) < 0.05f
@@ -2750,170 +2859,60 @@ class MainActivity : AppCompatActivity() {
             val b = TextView(this).apply {
                 text = lbl; textSize = 11f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
                 setPadding(0, dp(6f).toInt(), 0, dp(6f).toInt())
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx > 0) marginStart = dp(4f).toInt()
-                }
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (idx > 0) marginStart = dp(4f).toInt() }
                 setOnClickListener {
-                    videoSpeed = spd; refreshSpeedButtons(); applyVideoSpeed(curWv, spd)
+                    videoSpeed = spd; refreshSpd(); applyVideoSpeed(curWv, spd)
                     Toast.makeText(this@MainActivity, "Video speed: $lbl", Toast.LENGTH_SHORT).show()
                 }
             }
             spdBtns.add(b); spdRow.addView(b)
         }
-        refreshSpeedButtons(); mediaCard.addView(spdRow)
+        refreshSpd(); spdWrap.addView(spdRow); card2.addView(spdWrap)
+        addDiv(card2)
 
-        mediaCard.addView(View(this).apply {
-            setBackgroundColor(Color.parseColor(cCardStroke()))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { bottomMargin = dp(9f).toInt() }
-        })
-        val warmRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        warmRow.addView(TextView(this).apply {
-            text = "🌙  Eye-Comfort Warm Tint"; textSize = 12.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+        // Text Size inline row inside card2
+        val zoomRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14f).toInt(), dp(10f).toInt(), dp(14f).toInt(), dp(10f).toInt())
+        }
+        zoomRow.addView(TextView(this).apply {
+            text = "Text Size"; textSize = 13.5f; setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        warmRow.addView(makeSliderSwitch(isWarmTint))
-        warmRow.setOnClickListener {
-            isWarmTint = !isWarmTint
-            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("warm_tint", isWarmTint).apply()
-            warmTintOverlay.visibility = if (isWarmTint) View.VISIBLE else View.GONE
-            dialog.dismiss()
-            Toast.makeText(this, if (isWarmTint) "Eye-Comfort Warm Tint ON" else "Warm Tint OFF", Toast.LENGTH_SHORT).show()
-        }
-        mediaCard.addView(warmRow); root.addView(mediaCard)
-
-        fun makeGridCell(iconTxt: String, label: String, tintHex: String, badgeText: String? = null, active: Boolean = false, onClick: () -> Unit): LinearLayout {
-            return LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(11f).toInt(), dp(10f).toInt(), dp(10f).toInt(), dp(10f).toInt())
-                background = roundedBg(cCard(), 15f, if (active) accStart() else cCardStroke(), if (active) 1.4f else 1f)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3f).toInt(); marginEnd = dp(3f).toInt() }
-                addView(TextView(this@MainActivity).apply {
-                    text = iconTxt; textSize = 13.5f; gravity = Gravity.CENTER
-                    setTextColor(Color.parseColor(if (active) accVisible() else tintHex))
-                    background = roundedBg(cPillMuted(), 9f)
-                    layoutParams = LinearLayout.LayoutParams(dp(28f).toInt(), dp(28f).toInt()).apply { marginEnd = dp(8f).toInt() }
-                })
-                addView(TextView(this@MainActivity).apply {
-                    text = label; textSize = 12.5f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                    setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.parseColor(cTextPrimary()))
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                if (!badgeText.isNullOrEmpty()) {
-                    addView(TextView(this@MainActivity).apply {
-                        text = badgeText; textSize = 10f; setTypeface(null, android.graphics.Typeface.BOLD)
-                        setTextColor(if (active) Color.WHITE else Color.parseColor(cTextSecondary()))
-                        background = if (active) gradientBg(accStart(), accEnd(), 8f) else roundedBg(cPillMuted(), 8f)
-                        setPadding(dp(7f).toInt(), dp(3f).toInt(), dp(7f).toInt(), dp(3f).toInt())
-                    })
-                }
-                setOnClickListener { onClick() }
-            }
-        }
-        fun addGridRow(c1: LinearLayout, c2: LinearLayout) {
-            root.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7f).toInt() }
-                addView(c1); addView(c2)
-            })
-        }
-
-        addGridRow(
-            makeGridCell("+", "New Tab", accVisible()) { dialog.dismiss(); createNewTab(HOME_URL) },
-            makeGridCell("📑", "Bookmarks", "#F59E0B", "${dbHelper.getAllBookmarks().size}") { dialog.dismiss(); showBookmarksDialog() }
-        )
-        addGridRow(
-            makeGridCell("🔍", "Find in Page", "#3B82F6") {
-                dialog.dismiss()
-                if (isRealPage) {
-                    setBarsVisible(true, force = true); llFindBar.animate().cancel(); llFindBar.alpha = 0f; llFindBar.visibility = View.VISIBLE; llFindBar.animate().alpha(1f).setDuration(150).start(); etFindQuery.requestFocus()
-                    (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(etFindQuery, InputMethodManager.SHOW_IMPLICIT)
-                } else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
-            },
-            makeGridCell("🌐", "Translate", "#10B981") {
-                dialog.dismiss()
-                if (isRealPage) showTranslateDialog(curUrl) else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
-            }
-        )
-        addGridRow(
-            makeGridCell("📲", "Page QR", "#8B5CF6") {
-                dialog.dismiss()
-                if (isRealPage) showPageQrDialog(curUrl) else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
-            },
-            makeGridCell("📺", "Floating PiP", "#EC4899") {
-                dialog.dismiss()
-                if (isRealPage) enterPipMode() else Toast.makeText(this, "Open a video page first", Toast.LENGTH_SHORT).show()
-            }
-        )
-        val themeLbl = when (themeMode) { 2 -> "AMOLED"; 1 -> "Dark"; else -> "Light" }
-        addGridRow(
-            makeGridCell("🖥", "Desktop", "#0EA5E9", if (isDesktopMode) "ON" else "OFF", isDesktopMode) {
-                isDesktopMode = !isDesktopMode
-                for (wv in tabs) applyWebViewDarkAndDesktop(wv)
-                val cur = getCurrentWebView(); val u = cur?.url ?: ""
-                if (u.isNotEmpty() && !u.startsWith(HOME_URL)) cur?.loadUrl(toDesktopOrMobileUrl(u, isDesktopMode))
-                dialog.dismiss()
-            },
-            makeGridCell(if (isDarkMode) "☀" else "🌙", "Theme", "#F59E0B", themeLbl, isDarkMode) {
-                themeMode = (themeMode + 1) % 3; isDarkMode = themeMode > 0
-                getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("theme_mode", themeMode).putBoolean("dark_mode_v2", isDarkMode).apply()
-                AppCompatDelegate.setDefaultNightMode(if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO)
-                applyTheme(); dialog.dismiss()
-            }
-        )
-
-        val footRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3f).toInt() }
-        }
-        val zoomPill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6f).toInt(), dp(6f).toInt(), dp(6f).toInt(), dp(6f).toInt())
-            background = roundedBg(cCard(), 15f, cCardStroke(), 1f)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8f).toInt() }
-        }
         val tvZ = TextView(this).apply {
-            text = "$textZoomPercent%"; textSize = 11.5f; setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Color.parseColor(cTextPrimary())); setPadding(dp(8f).toInt(), 0, dp(8f).toInt(), 0)
+            text = "$textZoomPercent%"; textSize = 12f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); setPadding(dp(10f).toInt(), 0, dp(10f).toInt(), 0)
         }
         fun setZoom(nz: Int) {
             textZoomPercent = nz.coerceIn(75, 160); tvZ.text = "$textZoomPercent%"
             getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putInt("text_zoom", textZoomPercent).apply()
             for (wv in tabs) wv.settings.textZoom = textZoomPercent
         }
-        zoomPill.addView(TextView(this).apply {
-            text = "A−"; textSize = 11.5f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cPillMuted(), 10f)
-            setPadding(dp(9f).toInt(), dp(5f).toInt(), dp(9f).toInt(), dp(5f).toInt())
+        zoomRow.addView(TextView(this).apply {
+            text = "A−"; textSize = 11.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cPillMuted(), 9f)
+            setPadding(dp(11f).toInt(), dp(5f).toInt(), dp(11f).toInt(), dp(5f).toInt())
             setOnClickListener { setZoom(textZoomPercent - 10) }
         })
-        zoomPill.addView(tvZ)
-        zoomPill.addView(TextView(this).apply {
-            text = "A+"; textSize = 11.5f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cPillMuted(), 10f)
-            setPadding(dp(9f).toInt(), dp(5f).toInt(), dp(9f).toInt(), dp(5f).toInt())
+        zoomRow.addView(tvZ)
+        zoomRow.addView(TextView(this).apply {
+            text = "A+"; textSize = 11.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cPillMuted(), 9f)
+            setPadding(dp(11f).toInt(), dp(5f).toInt(), dp(11f).toInt(), dp(5f).toInt())
             setOnClickListener { setZoom(textZoomPercent + 10) }
         })
+        card2.addView(zoomRow)
+        root.addView(card2)
 
-        val btnSettings = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            setPadding(dp(14f).toInt(), dp(12f).toInt(), dp(14f).toInt(), dp(12f).toInt())
-            background = gradientBg(accStart(), accEnd(), 15f)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            addView(TextView(this@MainActivity).apply {
-                text = "⚙  Settings"; textSize = 13.5f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.WHITE)
-            })
-            setOnClickListener { dialog.dismiss(); showSettingsDialog() }
-        }
-        footRow.addView(zoomPill); footRow.addView(btnSettings); root.addView(footRow)
-
-        dialog.setContentView(root)
+        dialog.setContentView(scroll)
         dialog.window?.apply {
+            decorView.setPadding(0, 0, 0, 0)
             setGravity(Gravity.BOTTOM)
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        root.animate().cancel()
-        root.alpha = 0f; root.translationY = dp(240f)
-        root.animate().alpha(1f).translationY(0f).setDuration(240).setInterpolator(DecelerateInterpolator()).start()
+        scroll.animate().cancel()
+        scroll.alpha = 0f; scroll.translationY = dp(240f)
+        scroll.animate().alpha(1f).translationY(0f).setDuration(230).setInterpolator(DecelerateInterpolator()).start()
         dialog.show()
     }
 
