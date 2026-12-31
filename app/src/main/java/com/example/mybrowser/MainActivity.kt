@@ -16,6 +16,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.media.AudioManager
 import android.graphics.Color
 import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.ColorDrawable
@@ -100,7 +101,9 @@ import java.io.FileOutputStream
 import java.io.StringReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
@@ -138,11 +141,43 @@ class SmartSwipeRefreshLayout @JvmOverloads constructor(
     }
 }
 
+class VideoSwipeContainer(
+    context: Context,
+    private val onVerticalDragStart: (isLeft: Boolean) -> Unit,
+    private val onVerticalDrag: (isLeft: Boolean, deltaRatio: Float) -> Unit,
+    private val onVerticalDragEnd: () -> Unit
+) : FrameLayout(context) {
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f; private var downY = 0f
+    private var dragging = false; private var isLeft = true
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downX = ev.x; downY = ev.y; dragging = false; isLeft = ev.x < width / 2f }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = kotlin.math.abs(ev.x - downX); val dy = kotlin.math.abs(ev.y - downY)
+                if (dy > touchSlop * 1.4f && dy > dx * 1.5f) {
+                    dragging = true; onVerticalDragStart(isLeft); return true
+                }
+            }
+        }
+        return super.onInterceptTouchEvent(ev)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> if (dragging && height > 0) onVerticalDrag(isLeft, (downY - event.y) / height)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) { dragging = false; onVerticalDragEnd() }
+        }
+        return dragging || super.onTouchEvent(event)
+    }
+}
+
 class MainActivity : AppCompatActivity() {
 
     data class AccentPreset(val name: String, val startHex: String, val endHex: String)
     data class EnginePreset(val name: String, val searchUrl: String)
-    data class SuggestionItem(val text: String, val url: String, val isHistory: Boolean)
+    data class SuggestionItem(val text: String, val url: String, val isHistory: Boolean, val isCalc: Boolean = false)
     data class NewsItem(val title: String, val url: String, val source: String, val img: String, val pubMs: Long = 0L)
 
     companion object {
@@ -214,6 +249,7 @@ class MainActivity : AppCompatActivity() {
     private val closedTabs = mutableListOf<String>()
     private val loadingTabs = mutableSetOf<WebView>()
     private val tabPreviews = mutableMapOf<WebView, Bitmap>()
+    private val tabBlockedHosts = mutableMapOf<WebView, MutableSet<String>>()
     private var videoSpeed = 1.0f
     private var isWarmTint = false
     private data class ExternalOrigin(val initialHost: String, val callingPkg: String?)
@@ -239,6 +275,7 @@ class MainActivity : AppCompatActivity() {
     private var lockOverlayView: FrameLayout? = null
     private var isDesktopMode = false
     private var isAdBlockEnabled = true
+    private var isCookieBlockEnabled = true
     private var isDiscoverEnabled = true
     private var textZoomPercent = 100
     private var accentIdx = 0
@@ -389,6 +426,7 @@ class MainActivity : AppCompatActivity() {
         isWarmTint = prefs.getBoolean("warm_tint", false)
         isAppLockEnabled = prefs.getBoolean("app_lock", false)
         isAdBlockEnabled = prefs.getBoolean("ad_block", true)
+        isCookieBlockEnabled = prefs.getBoolean("cookie_block", true)
         isDiscoverEnabled = prefs.getBoolean("discover_enabled", true)
         textZoomPercent = prefs.getInt("text_zoom", 100)
         accentIdx = prefs.getInt("accent_idx", 0).coerceIn(ACCENTS.indices)
@@ -402,6 +440,7 @@ class MainActivity : AppCompatActivity() {
         rootLayout = findViewById(R.id.rootLayout); fullscreenContainer = findViewById(R.id.fullscreenContainer)
         llTopBar = findViewById(R.id.llTopBar); llUrlPill = findViewById(R.id.llUrlPill)
         ivSecurity = findViewById(R.id.ivSecurity); etUrl = findViewById(R.id.etUrl)
+        ivSecurity.setOnClickListener { animateTap(it); showSiteInfoDialog() }
         btnClearUrl = findViewById(R.id.btnClearUrl); btnQr = findViewById(R.id.btnQr)
         btnVoice = findViewById(R.id.btnVoice)
         llFindBar = findViewById(R.id.llFindBar); etFindQuery = findViewById(R.id.etFindQuery)
@@ -1010,14 +1049,22 @@ class MainActivity : AppCompatActivity() {
                 val tvIcon: TextView = view.findViewById(R.id.tvSugIcon); val tvTitle: TextView = view.findViewById(R.id.tvSugTitle)
                 val tvSub: TextView = view.findViewById(R.id.tvSugSub); val btnFill: TextView = view.findViewById(R.id.btnSugFill)
                 val item = suggestionItems[position]
-                tvIcon.text = if (item.isHistory) "🕒" else "🔍"; tvTitle.text = item.text; tvTitle.setTextColor(Color.parseColor(cTextPrimary()))
-                if (item.isHistory && item.url.isNotEmpty()) { tvSub.visibility = View.VISIBLE; tvSub.text = item.url; tvSub.setTextColor(Color.parseColor(accStart())) }
-                else tvSub.visibility = View.GONE
+                                tvIcon.text = when { item.isCalc -> "🧮"; item.isHistory -> "🕒"; else -> "🔍" }
+                tvTitle.text = item.text; tvTitle.setTextColor(Color.parseColor(if (item.isCalc) accVisible() else cTextPrimary()))
+                when {
+                    item.isCalc -> { tvSub.visibility = View.VISIBLE; tvSub.text = "Instant Calculator • Tap to copy answer"; tvSub.setTextColor(Color.parseColor(cTextSecondary())) }
+                    item.isHistory && item.url.isNotEmpty() -> { tvSub.visibility = View.VISIBLE; tvSub.text = item.url; tvSub.setTextColor(Color.parseColor(accStart())) }
+                    else -> tvSub.visibility = View.GONE
+                }
+                btnFill.visibility = if (item.isCalc) View.GONE else View.VISIBLE
                 btnFill.setTextColor(Color.parseColor(cTextSecondary()))
                 btnFill.setOnClickListener { etUrl.setText(item.text); etUrl.setSelection(item.text.length) }
                 view.setOnClickListener {
                     lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl)
-                    if (item.isHistory && item.url.isNotEmpty()) getCurrentWebView()?.loadUrl(item.url) else loadUrlOrSearch(item.text)
+                    if (item.isCalc) {
+                        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Answer", item.url))
+                        Toast.makeText(this@MainActivity, "Copied ${item.url}", Toast.LENGTH_SHORT).show()
+                    } else if (item.isHistory && item.url.isNotEmpty()) getCurrentWebView()?.loadUrl(item.url) else loadUrlOrSearch(item.text)
                 }
                 return view
             }
@@ -1064,8 +1111,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSuggestions(query: String) {
         latestSuggestQuery = query
+        val calcItem = evalQuickMath(query)?.let { SuggestionItem("= $it", it, isHistory = false, isCalc = true) }
         val historyMatches = findHistorySuggestions(query, if (query.isEmpty()) 6 else 5)
-        showSuggestionItems(historyMatches)
+        val initialList = if (calcItem != null) listOf(calcItem) + historyMatches else historyMatches
+        showSuggestionItems(initialList)
         if (query.length < 2) return
         suggestExecutor.execute {
             val liveList = mutableListOf<SuggestionItem>()
@@ -1076,17 +1125,217 @@ class MainActivity : AppCompatActivity() {
                 val arr = JSONArray(body).optJSONArray(1)
                 if (arr != null) for (i in 0 until minOf(arr.length(), 6)) arr.optString(i, "").trim().takeIf { it.isNotEmpty() }?.let { liveList.add(SuggestionItem(it, "", false)) }
             } catch (_: Exception) {}
-            runOnUiThread { if (etUrl.hasFocus() && latestSuggestQuery == query) showSuggestionItems((historyMatches + liveList).distinctBy { it.text.lowercase() }.take(8)) }
+            runOnUiThread { if (etUrl.hasFocus() && latestSuggestQuery == query) showSuggestionItems((initialList + liveList).distinctBy { it.text.lowercase() }.take(8)) }
         }
+    }
+
+        private fun evalQuickMath(raw: String): String? {
+        val s = raw.trim().replace("×", "*").replace("÷", "/").replace(" ", "")
+        if (s.length < 3 || !s.any { it == '+' || it == '-' || it == '*' || it == '/' }) return null
+        if (!s.all { it.isDigit() || it in "+-*/()." }) return null
+        return try {
+            var pos = 0
+            fun peek(): Char = if (pos < s.length) s[pos] else '\u0000'
+            fun parseExpr(): Double {
+                fun parseTerm(): Double {
+                    fun parseFactor(): Double {
+                        var sign = 1.0
+                        if (peek() == '+') pos++ else if (peek() == '-') { sign = -1.0; pos++ }
+                        if (peek() == '(') {
+                            pos++
+                            val v = parseExpr()
+                            if (peek() != ')') throw IllegalArgumentException()
+                            pos++
+                            return sign * v
+                        }
+                        val start = pos
+                        while (pos < s.length && (s[pos].isDigit() || s[pos] == '.')) pos++
+                        if (start == pos) throw IllegalArgumentException()
+                        return sign * s.substring(start, pos).toDouble()
+                    }
+                    var v = parseFactor()
+                    while (peek() == '*' || peek() == '/') {
+                        val op = peek(); pos++
+                        val r = parseFactor()
+                        v = if (op == '*') v * r else { if (r == 0.0) throw ArithmeticException(); v / r }
+                    }
+                    return v
+                }
+                var v = parseTerm()
+                while (peek() == '+' || peek() == '-') {
+                    val op = peek(); pos++
+                    val r = parseTerm()
+                    v = if (op == '+') v + r else v - r
+                }
+                return v
+            }
+            val res = parseExpr()
+            if (pos != s.length || res.isNaN() || res.isInfinite()) return null
+            if (abs(res - res.toLong()) < 1e-9 && abs(res) < 1e15) res.toLong().toString()
+            else String.format(java.util.Locale.US, "%.6f", res).trimEnd('0').trimEnd('.')
+        } catch (_: Exception) { null }
+    }
+
+    private fun cleanTrackingUrl(rawUrl: String): String {
+        if (!rawUrl.startsWith("http://", true) && !rawUrl.startsWith("https://", true)) return rawUrl
+        return try {
+            val uri = Uri.parse(rawUrl)
+            val names = uri.queryParameterNames
+            if (names.isEmpty()) return rawUrl
+            val trackKeys = setOf("fbclid", "gclid", "dclid", "msclkid", "igsh", "igshid", "si", "mc_cid", "mc_eid", "yclid", "_hsenc", "_hsmi", "ref_src", "ref_url", "spm", "sca_esv", "ved", "ei")
+            val kept = names.filter { k ->
+                val kl = k.lowercase()
+                !kl.startsWith("utm_") && kl !in trackKeys
+            }
+            if (kept.size == names.size) return rawUrl
+            val b = uri.buildUpon().clearQuery()
+            for (k in kept) for (v in uri.getQueryParameters(k)) b.appendQueryParameter(k, v)
+            b.build().toString()
+        } catch (_: Exception) { rawUrl }
+    }
+
+    private fun injectCookieBlocker(wv: WebView?) {
+        if (!isCookieBlockEnabled || wv == null || wv.url?.startsWith(HOME_URL) == true) return
+        val js = "(function(){try{var sels=['#onetrust-banner-sdk','#CybotCookiebotDialog','.cc-window','.qc-cmp2-container','#truste-consent-track','[id*=\"cookie-banner\" i]','[id*=\"cookie-consent\" i]','[class*=\"cookie-banner\" i]','[class*=\"cookie-consent\" i]','[aria-label*=\"cookie\" i]'];var hidden=0;function sweep(){sels.forEach(function(s){document.querySelectorAll(s).forEach(function(el){var t=(el.innerText||'').toLowerCase();if(t.indexOf('password')!==-1||t.indexOf('otp')!==-1||el.offsetHeight>window.innerHeight*0.75)return;el.style.setProperty('display','none','important');hidden++;});});document.querySelectorAll('div,section,aside').forEach(function(el){if(el.offsetHeight<40||el.offsetHeight>window.innerHeight*0.55)return;var st=getComputedStyle(el);if(st.position!=='fixed'&&st.position!=='sticky')return;var t=(el.innerText||'').toLowerCase();if(t.length<900&&t.indexOf('cookie')!==-1&&(t.indexOf('accept')!==-1||t.indexOf('consent')!==-1||t.indexOf('agree')!==-1)&&t.indexOf('password')===-1){el.style.setProperty('display','none','important');hidden++;}});if(hidden>0){if(getComputedStyle(document.body).overflow==='hidden')document.body.style.overflow='auto';if(getComputedStyle(document.documentElement).overflow==='hidden')document.documentElement.style.overflow='auto';}}sweep();setTimeout(sweep,900);}catch(e){}})();"
+        wv.evaluateJavascript(js, null)
+    }
+
+    private fun showSiteInfoDialog() {
+        val wv = getCurrentWebView() ?: return
+        val curUrl = wv.url ?: HOME_URL
+        val isHome = curUrl.startsWith(HOME_URL) || curUrl == "about:blank"
+        val isHttps = curUrl.startsWith("https://") && !isHome
+        val host = try { Uri.parse(curUrl).host ?: curUrl } catch (_: Exception) { curUrl }
+        val blockedSet = synchronized(tabBlockedHosts) { tabBlockedHosts[wv]?.toList() ?: emptyList() }
+
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt(), dp(16f).toInt())
+            background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f)
+        }
+        val hdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
+        }
+        hdr.addView(TextView(this).apply {
+            text = if (isHome) "Tasadduque's Browser" else host.removePrefix("www.")
+            textSize = 16.5f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.parseColor(cTextPrimary()))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        hdr.addView(TextView(this).apply {
+            text = "✕"; textSize = 14f; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 14f)
+            layoutParams = LinearLayout.LayoutParams(dp(28f).toInt(), dp(28f).toInt())
+            setOnClickListener { dialog.dismiss() }
+        })
+        root.addView(hdr)
+
+        val secCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(13f).toInt(), dp(11f).toInt(), dp(13f).toInt(), dp(11f).toInt())
+            background = roundedBg(cCard(), 15f, if (isHttps) "#10B981" else cCardStroke(), 1.1f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f).toInt() }
+        }
+        secCard.addView(TextView(this).apply {
+            text = when { isHome -> "🏠  Local Browser Start Page"; isHttps -> "🔒  Connection is Secure (HTTPS)"; else -> "⚠  Not Secure (HTTP)" }
+            textSize = 13.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(when { isHome -> accVisible(); isHttps -> "#10B981"; else -> "#EF4444" }))
+        })
+        secCard.addView(TextView(this).apply {
+            text = if (isHome) "Local offline-ready start screen" else cleanTrackingUrl(curUrl)
+            textSize = 11f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(Color.parseColor(cTextSecondary()))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3f).toInt() }
+        })
+        root.addView(secCard)
+
+        val trkCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(13f).toInt(), dp(11f).toInt(), dp(13f).toInt(), dp(11f).toInt())
+            background = roundedBg(cCard(), 15f, cCardStroke(), 1f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f).toInt() }
+        }
+        trkCard.addView(TextView(this).apply {
+            text = "🛡  Trackers & Ads Blocked Here: ${blockedSet.size}"
+            textSize = 13f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.parseColor(cTextPrimary()))
+        })
+        trkCard.addView(TextView(this).apply {
+            text = if (blockedSet.isEmpty()) "No trackers blocked on this page." else blockedSet.take(6).joinToString(", ") + if (blockedSet.size > 6) " +${blockedSet.size - 6} more" else ""
+            textSize = 11.5f; setTextColor(Color.parseColor(cTextSecondary()))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f).toInt() }
+        })
+        root.addView(trkCard)
+
+        val ckRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13f).toInt(), dp(10f).toInt(), dp(13f).toInt(), dp(10f).toInt())
+            background = roundedBg(cCard(), 15f, cCardStroke(), 1f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f).toInt() }
+        }
+        ckRow.addView(TextView(this).apply {
+            text = "🍪  Auto-Hide Cookie Popups"; textSize = 13f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        ckRow.addView(makeSliderSwitch(isCookieBlockEnabled))
+        ckRow.setOnClickListener {
+            isCookieBlockEnabled = !isCookieBlockEnabled
+            getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putBoolean("cookie_block", isCookieBlockEnabled).apply()
+            dialog.dismiss()
+            if (isCookieBlockEnabled && !isHome) injectCookieBlocker(wv)
+            Toast.makeText(this, if (isCookieBlockEnabled) "Cookie Blocker ON" else "Cookie Blocker OFF", Toast.LENGTH_SHORT).show()
+        }
+        root.addView(ckRow)
+
+        if (!isHome) {
+            val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            btnRow.addView(TextView(this).apply {
+                text = "Copy Clean Link"; textSize = 12.5f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cPillMuted(), 12f)
+                setPadding(0, dp(10f).toInt(), 0, dp(10f).toInt())
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6f).toInt() }
+                setOnClickListener {
+                    (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Clean URL", cleanTrackingUrl(curUrl)))
+                    Toast.makeText(this@MainActivity, "Clean link copied!", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                }
+            })
+            btnRow.addView(TextView(this).apply {
+                text = "Clear Cookies"; textSize = 12.5f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.WHITE); background = gradientBg(accStart(), accEnd(), 12f)
+                setPadding(0, dp(10f).toInt(), 0, dp(10f).toInt())
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6f).toInt() }
+                setOnClickListener {
+                    CookieManager.getInstance().removeAllCookies { _ ->
+                        CookieManager.getInstance().flush()
+                        runOnUiThread { wv.reload(); Toast.makeText(this@MainActivity, "Cookies cleared & reloaded", Toast.LENGTH_SHORT).show() }
+                    }
+                    dialog.dismiss()
+                }
+            })
+            root.addView(btnRow)
+        }
+
+        dialog.setContentView(root)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        animateDialogEntry(root); dialog.show()
     }
 
     private fun extractGoogleQuery(url: String?): String? {
         if (url.isNullOrEmpty()) return null
         return try {
-            val uri = Uri.parse(url); val host = uri.host ?: ""
-            if ((host.contains("google.") || host.contains("bing.") || host.contains("brave.")) && uri.path?.contains("/search") == true) uri.getQueryParameter("q")?.takeIf { it.isNotBlank() }
-            else if (host.contains("duckduckgo.com")) uri.getQueryParameter("q")?.takeIf { it.isNotBlank() }
-            else null
+            val uri = Uri.parse(url); val host = (uri.host ?: "").lowercase()
+            val q = when {
+                host.contains("google.") || host.contains("bing.") || host.contains("brave.") || host.contains("duckduckgo.") || host.contains("ecosia.") || host.contains("startpage.") -> {
+                    uri.getQueryParameter("q")?.takeIf { it.isNotBlank() }
+                        ?: uri.fragment?.split("&")?.firstOrNull { it.startsWith("q=") }?.substringAfter("q=")?.let { URLDecoder.decode(it, "UTF-8") }?.takeIf { it.isNotBlank() }
+                }
+                host.contains("yahoo.") -> uri.getQueryParameter("p")?.takeIf { it.isNotBlank() }
+                else -> null
+            }
+            q
         } catch (_: Exception) { null }
     }
 
@@ -1238,9 +1487,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun hideCustomVideoView() {
         val view = customView ?: return
-        fullscreenContainer.removeView(view); fullscreenContainer.visibility = View.GONE; rootLayout.visibility = View.VISIBLE
+        fullscreenContainer.removeAllViews(); fullscreenContainer.visibility = View.GONE; rootLayout.visibility = View.VISIBLE
         customViewCallback?.onCustomViewHidden(); customView = null; customViewCallback = null
         requestedOrientation = preFullscreenOrientation
+        window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
         updateSystemBarsMode()
     }
 
@@ -2230,8 +2480,8 @@ class MainActivity : AppCompatActivity() {
         btnDlImg.visibility = if (!imgUrl.isNullOrEmpty()) View.VISIBLE else View.GONE; animateDialogEntry(root)
         btnOpen.setOnClickListener { createNewTab(target); dialog.dismiss() }
         btnDlImg.setOnClickListener { val img = imgUrl ?: return@setOnClickListener; if (img.startsWith("data:")) saveDataUrlToDownloads(img, "image/jpeg", "image_${System.currentTimeMillis() / 1000}.jpg") else startSystemDownload(img, null, "image/jpeg", URLUtil.guessFileName(img, null, "image/jpeg")); dialog.dismiss() }
-        btnCopy.setOnClickListener { (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Link", target)); Toast.makeText(this, "Copied!", Toast.LENGTH_SHORT).show(); dialog.dismiss() }
-        btnShare.setOnClickListener { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, target) }, "Share via")); dialog.dismiss() }
+        btnCopy.setOnClickListener { val cl = cleanTrackingUrl(target); (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Link", cl)); Toast.makeText(this, "Copied!", Toast.LENGTH_SHORT).show(); dialog.dismiss() }
+        btnShare.setOnClickListener { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, cleanTrackingUrl(target)) }, "Share via")); dialog.dismiss() }
         dialog.show()
     }
 
@@ -2337,7 +2587,7 @@ class MainActivity : AppCompatActivity() {
         }
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                if (isAdBlockEnabled && isAdHost(request?.url)) { blockedAdsCount.incrementAndGet(); return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0))) }
+                if (isAdBlockEnabled && isAdHost(request?.url)) { blockedAdsCount.incrementAndGet(); if (view != null) { val h = request?.url?.host?.removePrefix("www."); if (!h.isNullOrBlank()) synchronized(tabBlockedHosts) { tabBlockedHosts.getOrPut(view) { Collections.synchronizedSet(linkedSetOf()) }.add(h) } }; return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0))) }
                 return super.shouldInterceptRequest(view, request)
             }
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -2353,7 +2603,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 return handleExternalSchemeOrIntent(view, targetUrl)
             }
-            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { super.onPageStarted(view, url, favicon); if (view != null) { loadingTabs.add(view); view.setBackgroundColor(if (url?.startsWith(HOME_URL) == true) Color.parseColor(cBgMain()) else Color.WHITE) }; if (view == getCurrentWebView()) { swipeRefresh.isRefreshing = false; scrollDownAcc = 0; scrollUpAcc = 0; setBarsVisible(true, force = true); updateNavButtons() } }
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { super.onPageStarted(view, url, favicon); if (view != null) { loadingTabs.add(view); synchronized(tabBlockedHosts) { tabBlockedHosts[view]?.clear() }; view.setBackgroundColor(if (url?.startsWith(HOME_URL) == true) Color.parseColor(cBgMain()) else Color.WHITE) }; if (view == getCurrentWebView()) { swipeRefresh.isRefreshing = false; scrollDownAcc = 0; scrollUpAcc = 0; setBarsVisible(true, force = true); if (!etUrl.hasFocus() && !url.isNullOrEmpty()) { suppressSuggestChange = true; etUrl.setText(getDisplayUrl(url)); suppressSuggestChange = false }; updateNavButtons() } }
             override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                 super.onPageFinished(view, loadedUrl); if (view != null) loadingTabs.remove(view)
                 if (!loadedUrl.isNullOrEmpty() && loadedUrl != "about:blank") {
@@ -2369,6 +2619,7 @@ class MainActivity : AppCompatActivity() {
                         view?.evaluateJavascript("document.contentType") { ct -> if (ct?.contains("pdf", true) == true) openInlinePdf(loadedUrl, null, URLUtil.guessFileName(loadedUrl, null, "application/pdf")) }
                         if (view?.tag != loadedUrl) { view?.tag = loadedUrl; saveHistoryAndCloud(extractGoogleQuery(loadedUrl) ?: (view?.title?.ifBlank { loadedUrl } ?: loadedUrl), loadedUrl) }
                         if (videoSpeed != 1.0f) applyVideoSpeed(view, videoSpeed)
+                        injectCookieBlocker(view)
                         if (view == getCurrentWebView()) view?.postDelayed({ captureTabPreview(view) }, 220)
                     }
                 }
@@ -2412,13 +2663,53 @@ class MainActivity : AppCompatActivity() {
                         .setNegativeButton("Deny") { _, _ -> request.deny() }.setOnCancelListener { request.deny() }.show()
                 }
             }
-            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                if (customView != null) { callback?.onCustomViewHidden(); return }
+                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                if (customView != null || view == null) { callback?.onCustomViewHidden(); return }
                 customView = view; customViewCallback = callback
                 preFullscreenOrientation = requestedOrientation
                 rootLayout.visibility = View.GONE
                 fullscreenContainer.removeAllViews()
-                fullscreenContainer.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+                val osdPill = TextView(this@MainActivity).apply {
+                    textSize = 15f; setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.WHITE); background = roundedBg("#B30F172A", 99f, "#33FFFFFF", 1f)
+                    setPadding(dp(18f).toInt(), dp(9f).toInt(), dp(18f).toInt(), dp(9f).toInt())
+                    visibility = View.GONE
+                    layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+                }
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                var startBright = 0.5f; var startVol = 0
+
+                val wrap = VideoSwipeContainer(
+                    this@MainActivity,
+                    onVerticalDragStart = { isLeft ->
+                        if (isLeft) {
+                            val curB = window.attributes.screenBrightness
+                            startBright = if (curB in 0.01f..1.0f) curB else 0.5f
+                        } else {
+                            startVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        }
+                    },
+                    onVerticalDrag = { isLeft, ratio ->
+                        if (isLeft) {
+                            val nb = (startBright + ratio * 1.1f).coerceIn(0.05f, 1.0f)
+                            window.attributes = window.attributes.apply { screenBrightness = nb }
+                            osdPill.text = "☀  ${(nb * 100).toInt()}%"
+                        } else {
+                            val nv = (startVol + Math.round(ratio * maxVol * 1.1f)).coerceIn(0, maxVol)
+                            am.setStreamVolume(AudioManager.STREAM_MUSIC, nv, 0)
+                            osdPill.text = "🔊  ${(nv * 100 / maxVol)}%"
+                        }
+                        osdPill.animate().cancel(); osdPill.alpha = 1f; osdPill.visibility = View.VISIBLE
+                    },
+                    onVerticalDragEnd = {
+                        osdPill.animate().alpha(0f).setStartDelay(550).setDuration(220).withEndAction { osdPill.visibility = View.GONE }.start()
+                    }
+                )
+                wrap.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                fullscreenContainer.addView(wrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                fullscreenContainer.addView(osdPill)
                 fullscreenContainer.visibility = View.VISIBLE
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 updateSystemBarsMode()
@@ -2492,7 +2783,7 @@ class MainActivity : AppCompatActivity() {
         val u = tabs[index].url ?: ""
         if (u.isNotEmpty() && !u.startsWith(HOME_URL) && u != "about:blank") { closedTabs.add(u); if (closedTabs.size > 15) closedTabs.removeAt(0) }
         if (tabs.size <= 1) { tabPreviews.remove(tabs[0])?.recycle(); loadHomePage(tabs[0]); switchToTab(0); return }
-        val wv = tabs.removeAt(index); loadingTabs.remove(wv); externalAppTabs.remove(wv); tabPreviews.remove(wv)?.recycle(); webContainer.removeView(wv); wv.destroy()
+        val wv = tabs.removeAt(index); loadingTabs.remove(wv); externalAppTabs.remove(wv); tabPreviews.remove(wv)?.recycle(); synchronized(tabBlockedHosts) { tabBlockedHosts.remove(wv) }; webContainer.removeView(wv); wv.destroy()
         switchToTab(if (index >= tabs.size) tabs.size - 1 else index)
     }
 
@@ -2812,7 +3103,7 @@ class MainActivity : AppCompatActivity() {
         btnCloseAll.setOnClickListener {
             while (tabs.size > 1) {
                 val wv = tabs.removeAt(tabs.lastIndex)
-                loadingTabs.remove(wv); externalAppTabs.remove(wv); tabPreviews.remove(wv)?.recycle(); webContainer.removeView(wv); wv.destroy()
+                loadingTabs.remove(wv); externalAppTabs.remove(wv); tabPreviews.remove(wv)?.recycle(); synchronized(tabBlockedHosts) { tabBlockedHosts.remove(wv) }; webContainer.removeView(wv); wv.destroy()
             }
             tabPreviews.remove(tabs[0])?.recycle(); loadHomePage(tabs[0]); switchToTab(0); dialog.dismiss()
         }
@@ -3116,7 +3407,7 @@ class MainActivity : AppCompatActivity() {
         addCircleBtn("↓", "Downloads") { dialog.dismiss(); showDownloadsDialog() }
         addCircleBtn("", "Share", false, R.drawable.ic_share) {
             dialog.dismiss()
-            if (isRealPage) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, curUrl) }, "Share URL"))
+            if (isRealPage) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, cleanTrackingUrl(curUrl)) }, "Share URL"))
             else Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
         }
         addCircleBtn("⚙", "Settings", true) { dialog.dismiss(); showSettingsDialog() }
@@ -4420,7 +4711,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         suggestExecutor.shutdownNow()
-        tabPreviews.values.forEach { if (!it.isRecycled) it.recycle() }; tabPreviews.clear(); tabs.forEach { it.destroy() }; tabs.clear()
+        tabPreviews.values.forEach { if (!it.isRecycled) it.recycle() }; tabPreviews.clear(); synchronized(tabBlockedHosts) { tabBlockedHosts.clear() }; tabs.forEach { it.destroy() }; tabs.clear()
         super.onDestroy()
     }
 }
