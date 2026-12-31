@@ -1053,7 +1053,7 @@ class MainActivity : AppCompatActivity() {
                 tvTitle.text = item.text; tvTitle.setTextColor(Color.parseColor(if (item.isCalc) accVisible() else cTextPrimary()))
                 when {
                     item.isCalc -> { tvSub.visibility = View.VISIBLE; tvSub.text = "Instant Calculator • Tap to copy answer"; tvSub.setTextColor(Color.parseColor(cTextSecondary())) }
-                    item.isHistory && item.url.isNotEmpty() -> { tvSub.visibility = View.VISIBLE; tvSub.text = item.url; tvSub.setTextColor(Color.parseColor(accStart())) }
+                    item.isHistory && item.url.isNotEmpty() && extractGoogleQuery(item.url) == null -> { tvSub.visibility = View.VISIBLE; tvSub.text = item.url; tvSub.setTextColor(Color.parseColor(accStart())) }
                     else -> tvSub.visibility = View.GONE
                 }
                 btnFill.visibility = if (item.isCalc) View.GONE else View.VISIBLE
@@ -1092,13 +1092,28 @@ class MainActivity : AppCompatActivity() {
         return null
     }
 
+    private fun isBadTitle(t: String): Boolean {
+        val tl = t.trim().lowercase()
+        return tl.isEmpty() || tl == "mybrowser.local" || tl == "about:blank" ||
+            tl.contains("web page not available") || tl.contains("webpage not available") ||
+            tl.contains("page not reachable") || tl.contains("you're offline")
+    }
+
     private fun findHistorySuggestions(query: String, limit: Int): List<SuggestionItem> {
         val q = query.trim().lowercase()
         val tokens = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val all = dbHelper.getAllHistory().mapNotNull { h ->
-            val label = (extractGoogleQuery(h.url) ?: h.title.ifBlank { h.url }).trim()
-            if (label.isEmpty()) null else Triple(label, h.url, "${label.lowercase()} ${h.title.lowercase()} ${h.url.lowercase()}")
-        }.distinctBy { it.first.lowercase() }
+            val uLow = h.url.lowercase()
+            if (uLow.startsWith(HOME_URL) || uLow.startsWith("https://mybrowser.local") || uLow == "about:blank") return@mapNotNull null
+            val sq = extractGoogleQuery(h.url)?.trim()
+            val cleanTitle = if (!isBadTitle(h.title)) h.title.trim() else getDisplayUrl(h.url).ifBlank { h.url }
+            val label = (sq ?: cleanTitle).trim()
+            if (label.isEmpty() || isBadTitle(label)) null
+            else Triple(label, h.url, "${label.lowercase()} ${cleanTitle.lowercase()} ${h.url.lowercase()}")
+        }.distinctBy { (lbl, url, _) ->
+            if (extractGoogleQuery(url) != null) "q:${lbl.lowercase()}"
+            else "u:${url.lowercase().trimEnd('/')}"
+        }
         if (tokens.isEmpty()) return all.take(limit).map { SuggestionItem(it.first, it.second, true) }
         return all.filter { (_, _, hay) -> tokens.all { hay.contains(it) } }
             .sortedWith(compareBy<Triple<String, String, String>>(
@@ -2617,7 +2632,10 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (!loadedUrl.startsWith(HOME_URL)) {
                         view?.evaluateJavascript("document.contentType") { ct -> if (ct?.contains("pdf", true) == true) openInlinePdf(loadedUrl, null, URLUtil.guessFileName(loadedUrl, null, "application/pdf")) }
-                        if (view?.tag != loadedUrl) { view?.tag = loadedUrl; saveHistoryAndCloud(extractGoogleQuery(loadedUrl) ?: (view?.title?.ifBlank { loadedUrl } ?: loadedUrl), loadedUrl) }
+                        if (view?.tag != loadedUrl) { view?.tag = loadedUrl; val rawT = view?.title?.trim() ?: ""
+                            val safeT = extractGoogleQuery(loadedUrl) ?: (if (!isBadTitle(rawT)) rawT else getDisplayUrl(loadedUrl).ifBlank { loadedUrl })
+                            if (!loadedUrl.startsWith("https://mybrowser.local", true) && !isBadTitle(rawT)) saveHistoryAndCloud(safeT, loadedUrl)
+                            else if (extractGoogleQuery(loadedUrl) != null) saveHistoryAndCloud(safeT, loadedUrl) }
                         if (videoSpeed != 1.0f) applyVideoSpeed(view, videoSpeed)
                         injectCookieBlocker(view)
                         if (view == getCurrentWebView()) view?.postDelayed({ captureTabPreview(view) }, 220)
