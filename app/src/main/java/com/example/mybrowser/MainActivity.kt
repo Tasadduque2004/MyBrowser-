@@ -83,6 +83,11 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import com.journeyapps.barcodescanner.ScanContract
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.label.ImageLabeling
+import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.journeyapps.barcodescanner.ScanOptions
 import org.json.JSONArray
 import org.json.JSONObject
@@ -257,6 +262,8 @@ class MainActivity : AppCompatActivity() {
     private var pendingChooserParams: WebChromeClient.FileChooserParams? = null
     private var cameraPhotoUri: Uri? = null
     private var cameraPhotoFile: File? = null
+    private var smartPhotoUri: Uri? = null
+    private var smartPhotoFile: File? = null
     private var pendingWebPermissionRequest: PermissionRequest? = null
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -274,7 +281,16 @@ class MainActivity : AppCompatActivity() {
         if (!raw.isNullOrEmpty()) handleScannedCode(raw)
     }
     private val qrPhotoLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) decodeQrFromPhotoUri(uri)
+        if (uri != null) analyzeImageSmartLens(uri)
+    }
+    private val smartCameraLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = smartPhotoUri; val f = smartPhotoFile
+        smartPhotoUri = null; smartPhotoFile = null
+        if (ok && u != null && f != null && f.exists() && f.length() > 0) analyzeImageSmartLens(u, f)
+        else f?.delete()
+    }
+    private val cameraPermForLens = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launchSmartCameraPhoto() else Toast.makeText(this, "Camera permission is required", Toast.LENGTH_SHORT).show()
     }
     private val cameraPermForQr = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) launchQrScanner() else Toast.makeText(this, "Camera permission is required for QR scan", Toast.LENGTH_SHORT).show()
@@ -626,7 +642,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
         }
         hdr.addView(TextView(this).apply {
-            text = "Camera & Scanner"; textSize = 17f; setTypeface(null, android.graphics.Typeface.BOLD)
+            text = "Smart Camera & Scanner"; textSize = 17f; setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         hdr.addView(TextView(this).apply {
@@ -656,16 +672,16 @@ class MainActivity : AppCompatActivity() {
             root.addView(row)
         }
 
-        addOpt("Scan QR, Barcode & UPI (Camera)", "QR codes, product barcodes, ISBN, Wi-Fi & UPI", true) {
-            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) launchQrScanner()
-            else cameraPermForQr.launch(Manifest.permission.CAMERA)
+        addOpt("Smart Camera (Photo → Everything)", "Capture any object, book, text, QR or barcode", true) {
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) launchSmartCameraPhoto()
+            else cameraPermForLens.launch(Manifest.permission.CAMERA)
         }
-        addOpt("Scan from Gallery Photo", "Decode QR or Barcode from a saved screenshot", false) {
+        addOpt("Analyze Gallery Photo", "Detect objects, extract text, or scan QR from photo", false) {
             qrPhotoLauncher.launch("image/*")
         }
-        addOpt("Search by Photo (Google Lens)", "Identify objects, products, or translate from photo", false) {
-            lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl)
-            loadUrlOrSearch("https://images.google.com/")
+        addOpt("Live QR, Barcode & UPI Scanner", "Fast instant scan for QR, product barcodes & UPI", false) {
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) launchQrScanner()
+            else cameraPermForQr.launch(Manifest.permission.CAMERA)
         }
 
         dialog.setContentView(root)
@@ -673,36 +689,245 @@ class MainActivity : AppCompatActivity() {
         animateDialogEntry(root); dialog.show()
     }
 
-    private fun decodeQrFromPhotoUri(uri: Uri) {
+    private fun launchSmartCameraPhoto() {
+        try {
+            val file = File(cacheDir, "lens_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            smartPhotoFile = file; smartPhotoUri = uri
+            smartCameraLauncher.launch(uri)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Could not open camera", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun analyzeImageSmartLens(uri: Uri, tempFile: File? = null) {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f).toInt(), dp(16f).toInt(), dp(16f).toInt(), dp(16f).toInt())
+            background = roundedBg(cBgMain(), 24f, cCardStroke(), 1.2f)
+        }
+        val hdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f).toInt() }
+        }
+        hdr.addView(TextView(this).apply {
+            text = "Smart Lens"; textSize = 17f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        hdr.addView(TextView(this).apply {
+            text = "✕"; textSize = 14f; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 14f)
+            layoutParams = LinearLayout.LayoutParams(dp(28f).toInt(), dp(28f).toInt())
+            setOnClickListener { dialog.dismiss() }
+        })
+        root.addView(hdr)
+
+        val previewFrame = FrameLayout(this).apply {
+            background = roundedBg(cCard(), 14f, cCardStroke(), 1f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150f).toInt()).apply { bottomMargin = dp(10f).toInt() }
+        }
+        val ivPreview = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        previewFrame.addView(ivPreview); root.addView(previewFrame)
+
+        val pb = ProgressBar(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(28f).toInt(), dp(28f).toInt()).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(6f).toInt() }
+        }
+        val tvStatus = TextView(this).apply {
+            text = "Scanning objects, text & codes..."; textSize = 12f; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor(cTextSecondary()))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f).toInt() }
+        }
+        root.addView(pb); root.addView(tvStatus)
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.40).toInt())
+        }
+        val resultsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(resultsBox); root.addView(scroll)
+
+        dialog.setOnDismissListener { tempFile?.delete() }
+        dialog.setContentView(root)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        animateDialogEntry(root); dialog.show()
+
+        var barcodeResult: String? = null
+        var ocrText = ""
+        val objectLabels = mutableListOf<String>()
+        var remaining = 3
+
+        fun renderIfDone() {
+            remaining--
+            if (remaining > 0 || !dialog.isShowing) return
+            pb.visibility = View.GONE; tvStatus.visibility = View.GONE
+            tempFile?.delete()
+            resultsBox.removeAllViews()
+
+            val code = barcodeResult
+            if (!code.isNullOrEmpty()) {
+                val cCardView = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(12f).toInt(), dp(10f).toInt(), dp(12f).toInt(), dp(10f).toInt())
+                    background = roundedBg(cCard(), 14f, accStart(), 1.4f)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f).toInt() }
+                }
+                cCardView.addView(TextView(this).apply {
+                    text = "QR / BARCODE DETECTED"; textSize = 10f; setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.parseColor(accVisible()))
+                })
+                cCardView.addView(TextView(this).apply {
+                    text = code; textSize = 13f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTextColor(Color.parseColor(cTextPrimary()))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3f).toInt(); bottomMargin = dp(8f).toInt() }
+                })
+                cCardView.addView(TextView(this).apply {
+                    text = "Open / Use Code"; textSize = 12.5f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.WHITE); background = gradientBg(accStart(), accEnd(), 10f)
+                    setPadding(0, dp(8f).toInt(), 0, dp(8f).toInt())
+                    setOnClickListener { dialog.dismiss(); handleScannedCode(code) }
+                })
+                resultsBox.addView(cCardView)
+            }
+
+            if (objectLabels.isNotEmpty()) {
+                resultsBox.addView(TextView(this).apply {
+                    text = "DETECTED OBJECTS (TAP TO SEARCH)"; textSize = 10.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.parseColor(cTextSecondary()))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6f).toInt() }
+                })
+                for (pair in objectLabels.chunked(2)) {
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6f).toInt() }
+                    }
+                    pair.forEachIndexed { i, lbl ->
+                        row.addView(TextView(this).apply {
+                            text = "🔍  $lbl"; textSize = 12.5f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+                            setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cCard(), 12f, cCardStroke(), 1f)
+                            setPadding(dp(8f).toInt(), dp(9f).toInt(), dp(8f).toInt(), dp(9f).toInt())
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                if (i == 0 && pair.size > 1) marginEnd = dp(6f).toInt()
+                            }
+                            setOnClickListener {
+                                dialog.dismiss(); lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl)
+                                loadUrlOrSearch(lbl)
+                            }
+                        })
+                    }
+                    resultsBox.addView(row)
+                }
+            }
+
+            if (ocrText.isNotEmpty()) {
+                resultsBox.addView(TextView(this).apply {
+                    text = "EXTRACTED TEXT"; textSize = 10.5f; setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.parseColor(cTextSecondary()))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f).toInt(); bottomMargin = dp(6f).toInt() }
+                })
+                resultsBox.addView(TextView(this).apply {
+                    text = ocrText; textSize = 12.5f; setTextIsSelectable(true)
+                    setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cCard(), 12f, cCardStroke(), 1f)
+                    setPadding(dp(11f).toInt(), dp(9f).toInt(), dp(11f).toInt(), dp(9f).toInt())
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f).toInt() }
+                })
+                val actRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                actRow.addView(TextView(this).apply {
+                    text = "Copy"; textSize = 12f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cPillMuted(), 10f)
+                    setPadding(0, dp(9f).toInt(), 0, dp(9f).toInt())
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5f).toInt() }
+                    setOnClickListener {
+                        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Extracted Text", ocrText))
+                        Toast.makeText(this@MainActivity, "Text copied!", Toast.LENGTH_SHORT).show()
+                    }
+                })
+                actRow.addView(TextView(this).apply {
+                    text = "Translate"; textSize = 12f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.parseColor(cTextPrimary())); background = roundedBg(cPillMuted(), 10f)
+                    setPadding(0, dp(9f).toInt(), 0, dp(9f).toInt())
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5f).toInt() }
+                    setOnClickListener {
+                        dialog.dismiss(); lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl)
+                        loadUrlOrSearch("https://translate.google.com/?sl=auto&tl=hi&text=${URLEncoder.encode(ocrText.take(400), "UTF-8")}")
+                    }
+                })
+                actRow.addView(TextView(this).apply {
+                    text = "Search Web"; textSize = 12f; gravity = Gravity.CENTER; setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.WHITE); background = gradientBg(accStart(), accEnd(), 10f)
+                    setPadding(0, dp(9f).toInt(), 0, dp(9f).toInt())
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f)
+                    setOnClickListener {
+                        dialog.dismiss(); lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl)
+                        loadUrlOrSearch(ocrText.replace("\n", " ").take(120))
+                    }
+                })
+                resultsBox.addView(actRow)
+            }
+
+            if (code.isNullOrEmpty() && objectLabels.isEmpty() && ocrText.isEmpty()) {
+                resultsBox.addView(TextView(this).apply {
+                    text = "Nothing clear detected in this photo. Try a closer or brighter shot."; textSize = 13f; gravity = Gravity.CENTER
+                    setTextColor(Color.parseColor(cTextSecondary())); setPadding(dp(10f).toInt(), dp(18f).toInt(), dp(10f).toInt(), dp(18f).toInt())
+                })
+            }
+        }
+
+        // Task 1: Preview Bitmap + ZXing Barcode/QR
         Thread {
-            var decoded: String? = null
+            var thumb: Bitmap? = null
             try {
                 val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
                 val maxDim = maxOf(opts.outWidth, opts.outHeight).coerceAtLeast(1)
-                val decOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = (maxDim / 1400).coerceAtLeast(1) }
+                val decOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = (maxDim / 1200).coerceAtLeast(1) }
                 val bmp = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, decOpts) }
                 if (bmp != null) {
                     val w = bmp.width; val h = bmp.height
-                    val pixels = IntArray(w * h)
-                    bmp.getPixels(pixels, 0, w, 0, 0, w, h)
-                    bmp.recycle()
+                    val pixels = IntArray(w * h); bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+                    thumb = bmp
                     val source = RGBLuminanceSource(w, h, pixels)
                     val hints = mapOf(DecodeHintType.TRY_HARDER to true)
                     val reader = MultiFormatReader()
-                    decoded = try {
+                    barcodeResult = try {
                         reader.decode(BinaryBitmap(HybridBinarizer(source)), hints).text?.trim()
                     } catch (_: Exception) {
                         reader.reset()
-                        reader.decode(BinaryBitmap(GlobalHistogramBinarizer(source)), hints).text?.trim()
+                        try { reader.decode(BinaryBitmap(GlobalHistogramBinarizer(source)), hints).text?.trim() } catch (_: Exception) { null }
                     }
                 }
             } catch (_: Exception) {}
             runOnUiThread {
-                if (!decoded.isNullOrEmpty()) handleScannedCode(decoded!!)
-                else Toast.makeText(this@MainActivity, "No QR or Barcode found in this photo", Toast.LENGTH_SHORT).show()
+                if (thumb != null && dialog.isShowing) ivPreview.setImageBitmap(thumb)
+                renderIfDone()
             }
         }.start()
+
+        // ML Kit InputImage (handles camera EXIF rotation automatically)
+        val mlImage = try { InputImage.fromFilePath(this, uri) } catch (_: Exception) { null }
+        if (mlImage == null) {
+            renderIfDone(); renderIfDone()
+            return
+        }
+
+        // Task 2: Object / Image Labeling
+        val labeler = ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS)
+        labeler.process(mlImage)
+            .addOnSuccessListener { labels ->
+                labels.filter { it.confidence >= 0.58f }.take(6).forEach { objectLabels.add(it.text) }
+            }
+            .addOnCompleteListener { labeler.close(); renderIfDone() }
+
+        // Task 3: OCR Text Recognition
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        recognizer.process(mlImage)
+            .addOnSuccessListener { res -> ocrText = res.text.trim() }
+            .addOnCompleteListener { recognizer.close(); renderIfDone() }
     }
 
     private fun launchQrScanner() {
@@ -713,6 +938,7 @@ class MainActivity : AppCompatActivity() {
             setOrientationLocked(false)
         })
     }
+
     private fun isColorTooDark(hex: String): Boolean {
         return try {
             val c = Color.parseColor(hex)
