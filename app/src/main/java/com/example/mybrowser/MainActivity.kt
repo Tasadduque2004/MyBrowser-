@@ -543,6 +543,94 @@ class MainActivity : AppCompatActivity() {
         btnQr.visibility = if (showClear) View.GONE else View.VISIBLE
         btnVoice.visibility = if (showClear) View.GONE else View.VISIBLE
     }
+    private fun showQrOptionsDialog() {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f).toInt(), dp(18f).toInt(), dp(18f).toInt(), dp(16f).toInt())
+            background = roundedBg(cBgMain(), 22f, cCardStroke(), 1.2f)
+        }
+        val hdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12f).toInt() }
+        }
+        hdr.addView(TextView(this).apply {
+            text = "Scan QR Code"; textSize = 17f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(cTextPrimary())); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        hdr.addView(TextView(this).apply {
+            text = "✕"; textSize = 14f; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor(cTextSecondary())); background = roundedBg(cPillMuted(), 14f)
+            layoutParams = LinearLayout.LayoutParams(dp(28f).toInt(), dp(28f).toInt())
+            setOnClickListener { dialog.dismiss() }
+        })
+        root.addView(hdr)
+
+        fun addOpt(title: String, sub: String, primary: Boolean, onTap: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14f).toInt(), dp(12f).toInt(), dp(14f).toInt(), dp(12f).toInt())
+                background = if (primary) gradientBg(accStart(), accEnd(), 15f) else roundedBg(cCard(), 15f, cCardStroke(), 1f)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f).toInt() }
+            }
+            row.addView(TextView(this).apply {
+                text = title; textSize = 14f; setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(if (primary) Color.WHITE else Color.parseColor(cTextPrimary()))
+            })
+            row.addView(TextView(this).apply {
+                text = sub; textSize = 11.5f
+                setTextColor(if (primary) Color.parseColor("#E2E8F0") else Color.parseColor(cTextSecondary()))
+            })
+            row.setOnClickListener { dialog.dismiss(); onTap() }
+            root.addView(row)
+        }
+
+        addOpt("Scan with Camera", "Point your camera at a QR code", true) {
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) launchQrScanner()
+            else cameraPermForQr.launch(Manifest.permission.CAMERA)
+        }
+        addOpt("Scan from Photo", "Pick a screenshot or image from Gallery", false) {
+            qrPhotoLauncher.launch("image/*")
+        }
+
+        dialog.setContentView(root)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.86).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        animateDialogEntry(root); dialog.show()
+    }
+
+    private fun decodeQrFromPhotoUri(uri: Uri) {
+        Thread {
+            var decoded: String? = null
+            try {
+                val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+                val maxDim = maxOf(opts.outWidth, opts.outHeight).coerceAtLeast(1)
+                val decOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = (maxDim / 1200).coerceAtLeast(1) }
+                val bmp = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, decOpts) }
+                if (bmp != null) {
+                    val w = bmp.width; val h = bmp.height
+                    val pixels = IntArray(w * h)
+                    bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+                    bmp.recycle()
+                    val source = RGBLuminanceSource(w, h, pixels)
+                    val bitmap = BinaryBitmap(HybridBinarizer(source))
+                    val hints = mapOf(DecodeHintType.TRY_HARDER to true)
+                    decoded = MultiFormatReader().decode(bitmap, hints).text?.trim()
+                }
+            } catch (_: Exception) {}
+            runOnUiThread {
+                if (!decoded.isNullOrEmpty()) {
+                    lvSuggestions.visibility = View.GONE; hideKeyboard(etUrl); loadUrlOrSearch(decoded!!)
+                } else {
+                    Toast.makeText(this@MainActivity, "No QR code found in this photo", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
     private fun launchQrScanner() {
         qrLauncher.launch(ScanOptions().apply { setDesiredBarcodeFormats(ScanOptions.QR_CODE); setPrompt("Place QR code inside the box"); setBeepEnabled(true); setOrientationLocked(false) })
     }
