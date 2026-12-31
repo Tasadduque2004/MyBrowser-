@@ -712,7 +712,6 @@ class MainActivity : AppCompatActivity() {
             setBeepEnabled(true)
             setOrientationLocked(false)
         })
-    })
     }
     private fun isColorTooDark(hex: String): Boolean {
         return try {
