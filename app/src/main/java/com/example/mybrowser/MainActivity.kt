@@ -4357,6 +4357,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun showClipboardPill(clipUrl: String) {
         val parent = webAreaFrame
+        lastClipPrompted = clipUrl
+        getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).edit().putString("last_clip_prompted", clipUrl).apply()
         clipBannerView?.let { parent.removeView(it) }
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; elevation = dp(10f)
@@ -4366,26 +4368,37 @@ class MainActivity : AppCompatActivity() {
                 leftMargin = dp(14f).toInt(); rightMargin = dp(14f).toInt(); bottomMargin = dp(12f).toInt()
             }
         }
+        fun dismissPill() {
+            if (clipBannerView !== pill) return
+            clipBannerView = null
+            pill.animate().alpha(0f).translationY(dp(16f)).setDuration(180).withEndAction { parent.removeView(pill) }.start()
+        }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f).toInt() } }
         col.addView(TextView(this).apply { text = "Link you copied"; textSize = 10.5f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.parseColor(accVisible())) })
         col.addView(TextView(this).apply { text = getDisplayUrl(clipUrl).ifBlank { clipUrl }; textSize = 12.5f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setTextColor(Color.parseColor(cTextPrimary())) })
         val btnGo = TextView(this).apply {
             text = "Open"; textSize = 12f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.WHITE)
             background = gradientBg(accStart(), accEnd(), 10f); setPadding(dp(12f).toInt(), dp(6f).toInt(), dp(12f).toInt(), dp(6f).toInt())
-            setOnClickListener { lastClipPrompted = clipUrl; parent.removeView(pill); clipBannerView = null; loadUrlOrSearch(clipUrl) }
+            setOnClickListener { dismissPill(); loadUrlOrSearch(clipUrl) }
         }
         val btnDis = TextView(this).apply {
             text = "✕"; textSize = 13f; gravity = Gravity.CENTER; setTextColor(Color.parseColor(cTextSecondary()))
             layoutParams = LinearLayout.LayoutParams(dp(28f).toInt(), dp(28f).toInt()).apply { marginStart = dp(4f).toInt() }
-            setOnClickListener { lastClipPrompted = clipUrl; parent.removeView(pill); clipBannerView = null }
+            setOnClickListener { dismissPill() }
         }
         pill.addView(col); pill.addView(btnGo); pill.addView(btnDis)
+        pill.alpha = 0f; pill.translationY = dp(18f)
         parent.addView(pill); clipBannerView = pill
+        pill.animate().alpha(1f).translationY(0f).setDuration(200).start()
+        pill.postDelayed({ dismissPill() }, 5000L)
     }
 
     private fun checkClipboardForLink() {
         if (isAppLockEnabled && !isAppUnlocked) return
         try {
+            if (lastClipPrompted.isEmpty()) {
+                lastClipPrompted = getSharedPreferences("mybrowser_prefs", Context.MODE_PRIVATE).getString("last_clip_prompted", "") ?: ""
+            }
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim() ?: return
             if ((clip.startsWith("http://", true) || clip.startsWith("https://", true)) && !clip.contains(" ") && clip != lastClipPrompted && clip != getCurrentWebView()?.url) {
